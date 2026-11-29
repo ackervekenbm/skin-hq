@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // When a temporarily locked item can be sold on the Market. Steam puts the
 // date in the owner's item text, "Tradable/Marketable After …", either as a
 // [date]<unix seconds>[/date] token or as text that steamcommunity already

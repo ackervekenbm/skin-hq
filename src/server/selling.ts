@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Selling and re-listing. Every step that changes the market goes through
 // here, so a plain sell and the sell half of a relist track pending
 // confirmations the same way.

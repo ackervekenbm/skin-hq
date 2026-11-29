@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Renders the app icons from the SVG below into public/. Run after changing
 // the design: `npm run icons`, then commit the PNGs.
 

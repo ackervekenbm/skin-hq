@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { isIP } from 'node:net'
 
 // The API has no login of its own, so any website open in the same browser

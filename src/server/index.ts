@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import express from 'express'
 import { existsSync } from 'node:fs'
 import path from 'node:path'

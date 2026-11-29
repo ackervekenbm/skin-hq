@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Server-side currency helpers. The market fee math those depend on lives in
 // shared/fees.ts, which the client also uses.
 

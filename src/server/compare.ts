@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { latestPriceSnapshots, listItems, listMyListings, type PriceSnapshotRow } from './db'
 import { csfloatNetFromPrice, steamNetFromBuyerPrice, toUsdCents } from './fees'
 
