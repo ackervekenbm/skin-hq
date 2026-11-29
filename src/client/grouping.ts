@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 export interface RarityGroup<T> {
   key: string
   label: string

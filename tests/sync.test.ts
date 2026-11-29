@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow } from '../src/server/db'
 

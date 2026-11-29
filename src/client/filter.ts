@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Search and status filter for the inventory grid.
 
 import { wearOf } from './format'

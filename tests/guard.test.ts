@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { describe, expect, it } from 'vitest'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from '../src/server/guard'
 

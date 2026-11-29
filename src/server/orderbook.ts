@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Decodes the Steam Market orderbook that the React SSR listing page embeds.
 //
 // The classic listing page (Market_LoadOrderSpread globals) is gone; Steam now

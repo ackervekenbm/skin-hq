@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 process.env.SKINHQ_RELIST_GAP_MS = '0'

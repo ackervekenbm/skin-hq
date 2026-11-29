@@ -17,7 +17,7 @@
     "build:client": "vite build",
     "build:server": "tsup src/server/index.ts --format esm --platform node --target node22 --out-dir dist-server --external better-sqlite3 --external steamcommunity --clean",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-headers.mjs",
     "lint:fix": "eslint . --fix",
     "icons": "node scripts/gen-icons.mjs"
   },

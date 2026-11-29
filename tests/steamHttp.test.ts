@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Callback = (err: Error | null, response: { statusCode: number } | undefined, body: unknown) => void

@@ -1,3 +1,6 @@
+/* Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+   All rights reserved. */
+
 /* ── Theme tokens ──────────────────────────────────────────
    The base :root block is the fallback; each [data-theme] block
    swaps the whole skin. Pick one in the header (persisted in

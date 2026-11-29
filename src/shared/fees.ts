@@ -1,3 +1,6 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
 // Seller/buyer fee math for the Steam and CSFloat markets.
 //
 // Values verified against public fee schedules (Sep 2026):
