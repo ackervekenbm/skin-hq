@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { bestCashOut, csfloatNetFromPrice, steamBuyerPriceFromSeller, steamNetFromBuyerPrice, usdToEurCents } from '../src/server/fees'
+import { bestCashOut, csfloatNetFromPrice, plausibleRate, steamBuyerPriceFromSeller, steamNetFromBuyerPrice, usdToEurCents } from '../src/server/fees'
 import { skinportNetFromPrice } from '../src/shared/fees'
 
 describe('steamBuyerPriceFromSeller', () => {
@@ -51,6 +51,15 @@ describe('skinportNetFromPrice', () => {
     expect(skinportNetFromPrice(10000)).toBe(9200)
     expect(skinportNetFromPrice(596)).toBe(548)
     expect(skinportNetFromPrice(0)).toBe(0)
+  })
+})
+
+describe('plausibleRate', () => {
+  it('keeps a believable rate and replaces anything else with 1.1', () => {
+    expect(plausibleRate(1.17)).toBe(1.17)
+    expect(plausibleRate(Number('1,10'))).toBe(1.1)
+    expect(plausibleRate(0)).toBe(1.1)
+    expect(plausibleRate(110)).toBe(1.1)
   })
 })
 

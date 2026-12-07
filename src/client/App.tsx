@@ -29,6 +29,7 @@ import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type Pe
 
 interface AuthStatus {
   loggedIn: boolean
+  providers?: string[]
   steamid: string | null
   accountName?: string | null
   pendingLogin?: 'approval' | 'email' | 'mobile' | null
@@ -742,7 +743,7 @@ export default function App() {
                   <span className="k" title="Median of sales in the last 24h">
                     Median
                   </span>
-                  <span className="v price">{steam?.median_cents != null ? formatAmount(steam.median_cents, 'EUR') : '—'}</span>
+                  <span className="v price">{steam?.median_cents != null ? formatAmount(steam.median_cents) : '—'}</span>
                   {steam?.volume != null && <span className="vol">×{steam.volume}</span>}
                 </div>
               )}
@@ -751,7 +752,7 @@ export default function App() {
                   <span className="k" title="Best current buy offer">
                     Buy depth
                   </span>
-                  <span className="v">{formatAmount(steam.highest_buy_cents, 'EUR')}</span>
+                  <span className="v">{formatAmount(steam.highest_buy_cents)}</span>
                   {steam?.buy_count != null && <span className="vol">×{steam.buy_count}</span>}
                 </div>
               )}
@@ -762,16 +763,17 @@ export default function App() {
                 <span className="k">Floor</span>
                 <span className="v price">{formatGridPrice(csfloat)}</span>
               </div>
-              {best && (
-                <div className="c-row sub">
-                  <span className="k" title="Most you'd receive after each market's seller fee (Steam pays out wallet money)">
-                    Best net
-                  </span>
-                  <span className="v">{formatAmount(best.net_cents, 'EUR')}</span>
-                  <span className="vol">{VENUE_LABEL[best.venue]}</span>
-                </div>
-              )}
             </section>
+            {best?.runnerUp && (
+              <div className="c-row sub c-best">
+                <span className="k" title="Most you'd receive after each market's seller fee (Steam pays out wallet money)">
+                  Best net
+                </span>
+                <span className="v">
+                  {formatAmount(best.net_cents)} · {VENUE_LABEL[best.venue]}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -799,7 +801,7 @@ export default function App() {
                       <span className="k" title="Current lowest listed price">
                         Floor
                       </span>
-                      <span className="v price">{k.steam_cents != null ? formatAmount(k.steam_cents, 'EUR') : '—'}</span>
+                      <span className="v price">{k.steam_cents != null ? formatAmount(k.steam_cents) : '—'}</span>
                     </div>
                     {(k.steam_median_cents != null || k.steam_volume != null) && (
                       <div className="c-row sub">
@@ -807,7 +809,7 @@ export default function App() {
                           Median
                         </span>
                         <span className="v price">
-                          {k.steam_median_cents != null ? formatAmount(k.steam_median_cents, 'EUR') : '—'}
+                          {k.steam_median_cents != null ? formatAmount(k.steam_median_cents) : '—'}
                         </span>
                         {k.steam_volume != null && <span className="vol">×{k.steam_volume}</span>}
                       </div>
@@ -817,7 +819,7 @@ export default function App() {
                         <span className="k" title="Best current buy offer">
                           Buy depth
                         </span>
-                        <span className="v">{formatAmount(k.steam_buy_cents, 'EUR')}</span>
+                        <span className="v">{formatAmount(k.steam_buy_cents)}</span>
                         {k.steam_buy_count != null && <span className="vol">×{k.steam_buy_count}</span>}
                       </div>
                     )}
@@ -826,7 +828,7 @@ export default function App() {
                     <h4>CSFloat</h4>
                     <div className="c-row">
                       <span className="k">Floor</span>
-                      <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents, 'EUR') : '—'}</span>
+                      <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents) : '—'}</span>
                     </div>
                   </section>
                 </div>
@@ -973,7 +975,7 @@ export default function App() {
                     <tbody>
                       <tr>
                         <td>Floor (buyer pays)</td>
-                        <td>{compare.steam.lowest_cents != null ? formatAmount(compare.steam.lowest_cents, 'EUR') : '—'}</td>
+                        <td>{compare.steam.lowest_cents != null ? formatAmount(compare.steam.lowest_cents) : '—'}</td>
                       </tr>
                       <tr>
                         <td>Volume 24h</td>
@@ -981,7 +983,7 @@ export default function App() {
                       </tr>
                       <tr>
                         <td>Top buy order</td>
-                        <td>{compare.steam.highest_buy_cents != null ? formatAmount(compare.steam.highest_buy_cents, 'EUR') : '—'}</td>
+                        <td>{compare.steam.highest_buy_cents != null ? formatAmount(compare.steam.highest_buy_cents) : '—'}</td>
                       </tr>
                       <tr>
                         <td>Buy order quantity</td>
@@ -989,7 +991,7 @@ export default function App() {
                       </tr>
                       <tr className="net">
                         <td>Net after ~15% fee</td>
-                        <td>{compare.steam.net_cents != null ? formatAmount(compare.steam.net_cents, 'EUR') : '—'}</td>
+                        <td>{compare.steam.net_cents != null ? formatAmount(compare.steam.net_cents) : '—'}</td>
                       </tr>
                       {compare.steam.error && (
                         <tr>
@@ -1008,11 +1010,11 @@ export default function App() {
                       <tbody>
                         <tr>
                           <td>Floor (buyer pays)</td>
-                          <td>{compare.csfloat.lowest_cents != null ? formatAmount(compare.csfloat.lowest_cents, 'EUR') : '—'}</td>
+                          <td>{compare.csfloat.lowest_cents != null ? formatAmount(compare.csfloat.lowest_cents) : '—'}</td>
                         </tr>
                         <tr>
                           <td title="Fetched with the Refresh prices button only">Top buy order (on refresh)</td>
-                          <td>{compare.csfloat.highest_buy_cents != null ? formatAmount(compare.csfloat.highest_buy_cents, 'EUR') : '—'}</td>
+                          <td>{compare.csfloat.highest_buy_cents != null ? formatAmount(compare.csfloat.highest_buy_cents) : '—'}</td>
                         </tr>
                         <tr>
                           <td>Float ref</td>
@@ -1032,7 +1034,7 @@ export default function App() {
                         </tr>
                         <tr className="net">
                           <td>Net after 2% fee</td>
-                          <td>{compare.csfloat.net_cents != null ? formatAmount(compare.csfloat.net_cents, 'EUR') : '—'}</td>
+                          <td>{compare.csfloat.net_cents != null ? formatAmount(compare.csfloat.net_cents) : '—'}</td>
                         </tr>
                         {compare.csfloat.error && (
                           <tr>
@@ -1051,8 +1053,8 @@ export default function App() {
                 </div>
               </div>
               <p className="muted footnote">
-                All prices in EUR; CSFloat converted from USD at the ECB reference rate. Steam proceeds stay in your wallet
-                (not cash); CSFloat is a real cash-out.
+                All prices in EUR; CSFloat converted from USD at the ECB daily rate (or FX_EUR_USD while it can't be fetched).
+                Steam proceeds stay in your wallet (not cash); CSFloat is a real cash-out.
               </p>
             </>
           )}
@@ -1513,13 +1515,13 @@ export default function App() {
               </div>
             </section>
 
-            {grid && (
+            {status?.providers && (
               <section className="settings-sec">
                 <span className="settings-heading">Price sources</span>
                 <div className="settings-row">
                   <span className="muted">
-                    {grid.providers.map((p) => VENUE_LABEL[p as Venue] ?? p).join(', ')}.
-                    {!grid.providers.includes('csfloat') && ` ${CSFLOAT_OFF}`}
+                    {status.providers.map((p) => VENUE_LABEL[p as Venue] ?? p).join(', ')}.
+                    {!status.providers.includes('csfloat') && ` ${CSFLOAT_OFF}`}
                   </span>
                 </div>
               </section>

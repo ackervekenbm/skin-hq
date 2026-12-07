@@ -66,8 +66,7 @@ describe('formatEuro / formatAmount', () => {
   })
 
   it('routes the currency symbol correctly', () => {
-    expect(formatAmount(1250, 'EUR')).toBe('€12.50')
-    expect(formatAmount(1250, 'USD')).toBe('$12.50')
+    expect(formatAmount(1250)).toBe('€12.50')
   })
 })
 

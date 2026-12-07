@@ -117,9 +117,17 @@ describe('Steam provider', () => {
     expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: 1300, highest_buy_cents: null, error: undefined })
   })
 
-  it('reports no listing data when both fail', async () => {
-    steamMock.priceOverview.mockRejectedValue(new Error('HTTP error 429'))
+  it("passes Steam's error on when both fail, preferring a 429", async () => {
+    steamMock.priceOverview.mockRejectedValue(new Error('HTTP error 500'))
     steamMock.marketOrderSpread.mockRejectedValue(new Error('HTTP error 429'))
+    expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: null, error: 'HTTP error 429' })
+    steamMock.marketOrderSpread.mockRejectedValue(new Error('currency mismatch'))
+    expect(await (await steam()).getItem(HASH)).toMatchObject({ error: 'HTTP error 500' })
+  })
+
+  it('reports no listing data when Steam answers without a price', async () => {
+    steamMock.priceOverview.mockResolvedValue({ success: false })
+    steamMock.marketOrderSpread.mockResolvedValue(null)
     expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: null, error: 'no listing data' })
   })
 })
