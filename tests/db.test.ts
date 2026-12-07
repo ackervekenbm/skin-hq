@@ -314,3 +314,20 @@ describe('prunePriceSnapshots', () => {
     }
   })
 })
+
+describe('loadSession', () => {
+  it('clears a session stored under another key instead of throwing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    db.saveSession({ accountName: 'me', steamid: '76561198000000000', cookies: ['a=b'] })
+    expect(db.loadSession()?.cookies).toEqual(['a=b'])
+    process.env.SKINHQ_SESSION_KEY = 'a-different-key'
+    try {
+      expect(db.loadSession()).toBeNull()
+      expect(db.db.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 })
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      process.env.SKINHQ_SESSION_KEY = 'test-key-for-db-tests'
+      warn.mockRestore()
+    }
+  })
+})
