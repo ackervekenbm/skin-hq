@@ -41,7 +41,7 @@ export function formatGridPrice(p: GridPrice | null | undefined): string {
     // data" — surface that state instead of a bare dash.
     return p && p.had_error === 0 ? 'no listings' : '—'
   }
-  return formatAmount(p.lowest_cents, p.provider === 'csfloat' ? 'USD' : 'EUR')
+  return formatAmount(p.lowest_cents, 'EUR')
 }
 
 export function formatFloat(f: number | null | undefined): string {

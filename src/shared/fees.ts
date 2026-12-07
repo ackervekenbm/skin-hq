@@ -1,7 +1,8 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-// Seller/buyer fee math for the Steam and CSFloat markets.
+// Seller/buyer fee math for the Steam, CSFloat and Skinport markets, and which
+// of them nets the most (bestCashOut). Sources sit next to each constant.
 //
 // Values verified against public fee schedules (Sep 2026):
 //   Steam:  5% Steam transaction fee + 10% CS2 publisher fee, each floored to
@@ -10,15 +11,23 @@
 //           floor, sale medians) is the buyer-facing total; the seller receives
 //           the net.
 //   CSFloat: 2% seller fee deducted from the sale price; 0% buyer side.
+//   Skinport: 8% seller fee deducted from the sale price.
 //
 // Lives in shared/ because the client needs the same numbers the server uses:
 // the sell box takes a seller ask, while every price we display (floor,
 // median, top buy) is buyer-facing, so turning one into the other has to use
 // this math or the quick-price chips are quietly wrong.
 
+// Steam: 5% Steam Transaction Fee + the game's fee (10% for CS2), each at least
+// 0.01 (https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B).
 const STEAM_NET_PCT = 0.05
 const STEAM_GAME_PCT = 0.1
 const STEAM_MIN_FEE_CENTS = 1
+// CSFloat: 2% seller fee on the sale price, nothing on the buyer side (https://csfloat.com/faq).
+export const CSFLOAT_SELLER_FEE = 0.02
+// Skinport: 8% seller fee (https://skinport.com/blog/lower-fees-for-everybody); the
+// 2% private-sale rate and any high-value tier are ignored.
+export const SKINPORT_SELLER_FEE = 0.08
 
 export function steamBuyerPriceFromSeller(sellerCents: number): number {
   const net = Math.floor(sellerCents * STEAM_NET_PCT)
@@ -43,8 +52,46 @@ export function steamNetFromBuyerPrice(buyerCents: number): number {
   return lo
 }
 
-// CSFloat 2% seller fee, deducted from the sale price.
-export function csfloatNetFromPrice(priceCents: number): number {
-  if (!Number.isFinite(priceCents) || priceCents <= 0) return 0
-  return Math.floor(priceCents * 0.98)
+const netAfter = (cents: number, fee: number): number => (Number.isFinite(cents) && cents > 0 ? Math.floor(cents * (1 - fee)) : 0)
+export const csfloatNetFromPrice = (priceCents: number): number => netAfter(priceCents, CSFLOAT_SELLER_FEE)
+export const skinportNetFromPrice = (priceCents: number): number => netAfter(priceCents, SKINPORT_SELLER_FEE)
+
+export type Venue = 'steam' | 'csfloat' | 'skinport'
+const VENUES: Venue[] = ['steam', 'csfloat', 'skinport']
+const NET_FROM_PRICE: Record<Venue, (cents: number) => number> = {
+  steam: steamNetFromBuyerPrice,
+  csfloat: csfloatNetFromPrice,
+  skinport: skinportNetFromPrice,
+}
+
+/**
+ * Where selling nets the most. Stable contract (the grid, the detail view and
+ * purchase-price P&L read it), all amounts in EUR cents:
+ * - `venue` / `net_cents`: the venue with the highest net after its seller fee;
+ * - `runnerUp`: the next best venue, null when only one venue has a price;
+ * - `deltaPercent`: how much more `venue` nets than `runnerUp` (0 at a tie), null without a runner-up.
+ * Null when no venue has a price. Ties go to the earlier venue in steam, csfloat, skinport order.
+ * Steam's net is wallet money, the others pay out cash; callers say so.
+ */
+export interface BestCashOut {
+  venue: Venue
+  net_cents: number
+  runnerUp: Venue | null
+  deltaPercent: number | null
+}
+
+/** `lowest` holds each venue's lowest buyer-facing price in EUR cents (null or missing = no price). */
+export function bestCashOut(lowest: Partial<Record<Venue, number | null>>): BestCashOut | null {
+  // Nets of 0 are dropped, so a runner-up never divides by zero.
+  const nets = VENUES.map((venue) => ({ venue, net: NET_FROM_PRICE[venue](lowest[venue] ?? 0) }))
+    .filter((n) => n.net > 0)
+    .sort((a, b) => b.net - a.net) // stable: ties keep VENUES order
+  if (!nets.length) return null
+  const [best, next] = nets
+  return {
+    venue: best.venue,
+    net_cents: best.net,
+    runnerUp: next?.venue ?? null,
+    deltaPercent: next ? ((best.net - next.net) / next.net) * 100 : null,
+  }
 }

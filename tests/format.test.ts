@@ -93,9 +93,9 @@ describe('formatGridPrice', () => {
     expect(formatGridPrice({ ...base, had_error: 0 })).toBe('no listings')
   })
 
-  it('formats a real lowest price with the provider currency', () => {
+  it('formats a real lowest price in euros for every provider', () => {
     expect(formatGridPrice({ ...base, provider: 'steam', lowest_cents: 2450 })).toBe('€24.50')
-    expect(formatGridPrice({ ...base, provider: 'csfloat', lowest_cents: 2450 })).toBe('$24.50')
+    expect(formatGridPrice({ ...base, provider: 'csfloat', lowest_cents: 2450 })).toBe('€24.50')
   })
 })
 

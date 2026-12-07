@@ -30,6 +30,8 @@ old.exec(`
   );
   INSERT INTO items VALUES ('A1', 730, '2', 'AK-47 | Vulcan (Field-Tested)', 'AK-47 | Vulcan', 'Rifle', 'icon', 1, 1, '{}', '2026-01-01T00:00:00Z');
   INSERT INTO price_snapshots (market_hash_name, provider, lowest_cents, fetched_at) VALUES ('AK-47 | Vulcan (Field-Tested)', 'steam', 1250, '2026-01-01T00:00:00Z');
+  -- Stored in USD cents before prices became EUR-only.
+  INSERT INTO price_snapshots (market_hash_name, provider, lowest_cents, fetched_at) VALUES ('AK-47 | Vulcan (Field-Tested)', 'csfloat', 1100, '2026-01-01T00:00:00Z');
 `)
 old.close()
 
@@ -50,6 +52,14 @@ describe('opening an old database', () => {
     expect(columns(db, 'my_listings')).toContain('listingid')
   })
 
+  it('drops the old USD CSFloat prices once', async () => {
+    const { db, insertPriceSnapshot, latestPriceSnapshots } = await import('../src/server/db')
+    expect(latestPriceSnapshots().byItem.get('AK-47 | Vulcan (Field-Tested)')?.has('csfloat')).toBe(false)
+    expect(db.pragma('user_version', { simple: true })).toBe(1)
+    // A fresh EUR row, which the next start must leave alone.
+    insertPriceSnapshot({ market_hash_name: 'AK-47 | Vulcan (Field-Tested)', provider: 'csfloat', lowest_cents: 1000, had_error: 0 })
+  })
+
   it('accepts floats on the upgraded rows', async () => {
     const { getItem, upsertItems } = await import('../src/server/db')
     const row = getItem('A1')!
@@ -66,5 +76,6 @@ describe('opening an old database', () => {
     expect(columns(second.db, 'items')).toEqual(before.items)
     expect(columns(second.db, 'price_snapshots')).toEqual(before.snaps)
     expect(second.getItem('A1')?.own_float).toBe(0.25)
+    expect(second.latestPriceSnapshots().byItem.get('AK-47 | Vulcan (Field-Tested)')?.get('csfloat')?.lowest_cents).toBe(1000)
   })
 })

@@ -23,7 +23,7 @@ import {
 } from './format'
 import { Clock } from './Clock'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
-import { steamBuyerPriceFromSeller } from '../shared/fees'
+import { bestCashOut, steamBuyerPriceFromSeller, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
 import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type PendingView } from './itemState'
 
@@ -75,11 +75,23 @@ interface GridResponse {
   counts: { inventory: number; marketable: number; listed: number; pending: number }
   sync: SyncStatus
   items: GridItem[]
+  providers: string[]
+}
+
+const VENUE_LABEL: Record<Venue, string> = { steam: 'Steam', csfloat: 'CSFloat', skinport: 'Skinport' }
+const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
+
+/** "CSFloat nets 4.2% more than Steam." for the detail view; null with a single venue. */
+function verdictText(best: BestCashOut | null): string | null {
+  if (!best?.runnerUp || best.deltaPercent == null) return null
+  const wallet = best.venue === 'steam' || best.runnerUp === 'steam' ? ' (before wallet-vs-cash trade-offs)' : ''
+  return best.deltaPercent === 0
+    ? `${VENUE_LABEL[best.venue]} and ${VENUE_LABEL[best.runnerUp]} net the same${wallet}.`
+    : `${VENUE_LABEL[best.venue]} nets ${best.deltaPercent.toFixed(1)}% more than ${VENUE_LABEL[best.runnerUp]}${wallet}.`
 }
 
 interface CompareSide {
-  provider: 'steam' | 'csfloat'
-  currency: 'EUR' | 'USD'
+  provider: Venue
   lowest_cents: number | null
   net_cents: number | null
   volume: number | null
@@ -101,9 +113,7 @@ interface CompareRow {
   listing_price_cents: number | null
   steam: CompareSide
   csfloat: CompareSide | null
-  netUsd: { steam: number | null; csfloat: number | null }
-  deltaPercent: number | null
-  bestVenue: 'steam' | 'csfloat' | null
+  best: BestCashOut | null
 }
 
 interface LogLine {
@@ -634,6 +644,7 @@ export default function App() {
     const state = itemState(item)
     const steam = item.prices.steam
     const csfloat = item.prices.csfloat
+    const best = bestCashOut({ steam: steam?.lowest_cents, csfloat: csfloat?.lowest_cents })
     const stickers = parseStickers(csfloat?.stickers)
     const ownStickersRaw = item.own
       ? (() => {
@@ -751,6 +762,15 @@ export default function App() {
                 <span className="k">Floor</span>
                 <span className="v price">{formatGridPrice(csfloat)}</span>
               </div>
+              {best && (
+                <div className="c-row sub">
+                  <span className="k" title="Most you'd receive after each market's seller fee (Steam pays out wallet money)">
+                    Best net
+                  </span>
+                  <span className="v">{formatAmount(best.net_cents, 'EUR')}</span>
+                  <span className="vol">{VENUE_LABEL[best.venue]}</span>
+                </div>
+              )}
             </section>
           </div>
         </div>
@@ -806,7 +826,7 @@ export default function App() {
                     <h4>CSFloat</h4>
                     <div className="c-row">
                       <span className="k">Floor</span>
-                      <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents, 'USD') : '—'}</span>
+                      <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents, 'EUR') : '—'}</span>
                     </div>
                   </section>
                 </div>
@@ -936,7 +956,7 @@ export default function App() {
               className="btn btn-ghost btn-sm"
               onClick={() => void refreshItemPrices(item)}
               disabled={refreshingPrices}
-              title="Fetch this item's prices from Steam and CSFloat now"
+              title="Fetch this item's prices from every price source now"
             >
               {refreshingPrices ? 'Refreshing…' : 'Refresh prices'}
             </button>
@@ -945,13 +965,7 @@ export default function App() {
             <p className="muted">{compareLoading ? 'Loading prices…' : 'No price data for this item yet.'}</p>
           ) : (
             <>
-              {compare.bestVenue && compare.deltaPercent != null && (
-                <p className="verdict">
-                  {compare.bestVenue === 'csfloat'
-                    ? `CSFloat nets ${Math.abs(compare.deltaPercent).toFixed(1)}% more than Steam.`
-                    : `Steam nets ${Math.abs(compare.deltaPercent).toFixed(1)}% more than CSFloat (before wallet-vs-cash trade-offs).`}
-                </p>
-              )}
+              {verdictText(compare.best) && <p className="verdict">{verdictText(compare.best)}</p>}
               <div className="compare-cols">
                 <div className="compare-col">
                   <h3>Steam ({compare.listed ? 'listed' : 'not listed'})</h3>
@@ -994,7 +1008,11 @@ export default function App() {
                       <tbody>
                         <tr>
                           <td>Floor (buyer pays)</td>
-                          <td>{compare.csfloat.lowest_cents != null ? formatAmount(compare.csfloat.lowest_cents, 'USD') : '—'}</td>
+                          <td>{compare.csfloat.lowest_cents != null ? formatAmount(compare.csfloat.lowest_cents, 'EUR') : '—'}</td>
+                        </tr>
+                        <tr>
+                          <td title="Fetched with the Refresh prices button only">Top buy order (on refresh)</td>
+                          <td>{compare.csfloat.highest_buy_cents != null ? formatAmount(compare.csfloat.highest_buy_cents, 'EUR') : '—'}</td>
                         </tr>
                         <tr>
                           <td>Float ref</td>
@@ -1014,7 +1032,7 @@ export default function App() {
                         </tr>
                         <tr className="net">
                           <td>Net after 2% fee</td>
-                          <td>{compare.csfloat.net_cents != null ? formatAmount(compare.csfloat.net_cents, 'USD') : '—'}</td>
+                          <td>{compare.csfloat.net_cents != null ? formatAmount(compare.csfloat.net_cents, 'EUR') : '—'}</td>
                         </tr>
                         {compare.csfloat.error && (
                           <tr>
@@ -1026,13 +1044,15 @@ export default function App() {
                       </tbody>
                     </table>
                   ) : (
-                    <p className="muted">No CSFloat data synced for this item yet.</p>
+                    <p className="muted">
+                      {grid && !grid.providers.includes('csfloat') ? CSFLOAT_OFF : 'No CSFloat data synced for this item yet.'}
+                    </p>
                   )}
                 </div>
               </div>
               <p className="muted footnote">
-                Steam prices in EUR, CSFloat in USD; nets converted with a fixed rate for comparison. Steam proceeds stay in your
-                wallet (not cash); CSFloat is a real cash-out.
+                All prices in EUR; CSFloat converted from USD at the ECB reference rate. Steam proceeds stay in your wallet
+                (not cash); CSFloat is a real cash-out.
               </p>
             </>
           )}
@@ -1492,6 +1512,18 @@ export default function App() {
                 ))}
               </div>
             </section>
+
+            {grid && (
+              <section className="settings-sec">
+                <span className="settings-heading">Price sources</span>
+                <div className="settings-row">
+                  <span className="muted">
+                    {grid.providers.map((p) => VENUE_LABEL[p as Venue] ?? p).join(', ')}.
+                    {!grid.providers.includes('csfloat') && ` ${CSFLOAT_OFF}`}
+                  </span>
+                </div>
+              </section>
+            )}
 
             <section className="settings-sec">
               <span className="settings-heading">About</span>

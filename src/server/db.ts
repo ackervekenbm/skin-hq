@@ -83,8 +83,9 @@ db.exec(`
 
   // Migrations for pre-P1-B databases: add the liquidity/float columns that
   // the original price_snapshots table did not have, plus the own-item float
-  // columns on items. Idempotent. Only ever add nullable columns here: a
-  // running install upgrades in place on start (tests/dbMigration.test.ts
+  // columns on items. Idempotent. Only add nullable columns here, or a data
+  // fix gated on PRAGMA user_version that runs once in a transaction (below):
+  // a running install upgrades in place on start (tests/dbMigration.test.ts
   // opens an old-schema file and starts twice on it).
   const cols = (db.prepare('PRAGMA table_info(price_snapshots)').all() as Array<{ name: string }>).map((c) => c.name)
   const addCol = (name: string, ddl: string): void => {
@@ -102,6 +103,16 @@ db.exec(`
   addItemCol('own_float', 'own_float REAL')
   addItemCol('own_seed', 'own_seed INTEGER')
   addItemCol('own_stickers', 'own_stickers TEXT')
+
+  // Data fixes, each run once. 1: CSFloat snapshots held USD cents and nothing
+  // marked them; prices are stored in EUR now, so drop them (each item's next
+  // price pass, or a manual refresh, fetches them again in EUR).
+  if ((db.pragma('user_version', { simple: true }) as number) < 1) {
+    db.transaction(() => {
+      db.prepare("DELETE FROM price_snapshots WHERE provider = 'csfloat'").run()
+      db.pragma('user_version = 1')
+    })()
+  }
 
 export interface StoredSession {
   accountName: string
