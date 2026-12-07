@@ -35,5 +35,5 @@ jobs:
       - name: Type-check, lint and build
         run: npm run build
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit tests with coverage thresholds
+        run: npm run test:coverage

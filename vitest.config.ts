@@ -7,5 +7,13 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.d.ts', 'src/client/main.tsx'],
+      reporter: ['text-summary', 'text', 'html'],
+      // A ratchet, not a goal: raise these as coverage grows, never lower them.
+      thresholds: { statements: 34, branches: 29, functions: 28, lines: 34 },
+    },
   },
 })

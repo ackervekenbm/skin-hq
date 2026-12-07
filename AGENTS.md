@@ -15,6 +15,7 @@ Vite frontend (`src/client/`), shared types in `src/types/`.
 npm install       # install deps (uses package-lock.json, commit it)
 npm run build     # = typecheck && lint && vite build && tsup server  ← the verify step
 npm test          # vitest unit tests (tests/, node env)
+npm run test:coverage  # the same with v8 coverage; fails under the thresholds
 ```
 
 Installs are **script-free**: `.npmrc` sets `ignore-scripts=true`.
@@ -27,8 +28,9 @@ needs an install script cannot be added without revisiting `.npmrc`.
 
 **Verification for every change is `npm run build && npm test`** (`npm run
 build` = typecheck && lint && vite build && tsup server). CI runs the `check`
-job (`npm ci && npm run build && npm test`) on every PR, and a green `check`
-is required to merge. Every PR also runs the **smoke** job
+job (`npm ci && npm run build && npm run test:coverage`) on every PR, and a green `check`
+is required to merge. The coverage thresholds in `vitest.config.ts` are a
+ratchet: raise them when a change adds tests, never lower them. Every PR also runs the **smoke** job
 (`.github/workflows/docker-build.yml`): build the image, boot it, and check
 that the app runs as `node`, takes over a root-owned data volume (without
 following a planted symlink) and works with `--user 1000:1000`.

@@ -88,6 +88,7 @@ Settings, HTTPS, backups, updates, rollback and troubleshooting are all in
 | --- | --- |
 | `npm run dev` | Vite dev server (5173) + API watch (3000), proxied together |
 | `npm run build` | Type-check, lint, production build (client `dist/` + server `dist-server/`) |
+| `npm test` / `test:coverage` | Unit tests; `test:coverage` also writes a coverage report to `coverage/` and fails if coverage drops |
 | `npm run start` | Run the built server (serves `dist/` + `/api`) |
 | `npm run lint` / `lint:fix` | ESLint (flat config; js + typescript-eslint + react-hooks + react-refresh + node globals for server) |
 | `npm run icons` | Re-render the app icons in `public/` from `scripts/gen-icons.mjs` (commit the PNGs) |
