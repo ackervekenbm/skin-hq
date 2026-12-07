@@ -12,7 +12,8 @@ const dbMock = vi.hoisted(() => ({
 
 vi.mock('../src/server/db', () => dbMock)
 
-import { nextPropertiesPage, parsePriceToCents, classifyProbe } from '../src/server/steam'
+import { parsePriceToCents, classifyProbe } from '../src/server/steam'
+import { nextPropertiesPage } from '../src/server/steamWeb'
 
 describe('parsePriceToCents', () => {
   it.each([

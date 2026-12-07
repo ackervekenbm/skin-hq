@@ -7,7 +7,7 @@ actions are prepared by the app but confirmed by you on your phone in the
 Steam Mobile app. No maFile, no 2FA/Steam Guard automation.
 
 One npm package: Express + better-sqlite3 backend (`src/server/`), React +
-Vite frontend (`src/client/`), shared types in `src/types/`.
+Vite frontend (`src/client/`), code shared by both in `src/shared/`.
 
 ## Build, lint, verify
 
@@ -132,12 +132,21 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   each day for 90 days. `latestPriceSnapshots` returns the newest successful
   row (the newest failed one only when none succeeded), so a 429 never hides a
   good price and failed items count as stale for the next sync.
-- `src/server/steam.ts` — `steamcommunity` singleton. `login()` with a Steam
-  Guard code entered in the UI; `setCookies()` to restore a stored session.
-  Raw market POST/GETs (`sellitem`, `removelisting`, `mylistings`, price
-  endpoints) go through the library's `httpRequestPost`/`httpRequestGet` so
-  the cookie jar is always in play. Session cookies are stored encrypted
+- `src/server/steam.ts` — Steam app logic: `login()` via `steam-session`
+  (Steam Guard code or phone approval entered in the UI), restore of the
+  stored session, the session probe (`GET /my`), inventory (`getInventory`,
+  floats pass), `sellitem`/`removelisting`/`mylistings`, and the cookie-less
+  price fetches (`fetchText`). Session cookies are stored encrypted
   (AES-256-GCM, key from `SKINHQ_SESSION_KEY` env).
+- `src/server/steamWeb.ts` — the Steam Community web session on native
+  `fetch`: an in-memory cookie jar fed by `steam-session`'s web cookies (only
+  ever sent to `https://steamcommunity.com`; `Set-Cookie` never replaces
+  `steamLoginSecure`/`sessionid`), `httpJson` (GETs back off on 429/4xx/5xx
+  except 403 and follow at most 3 same-host redirects; POSTs are never
+  retried, so a sell can't go out twice), `loggedIn()` for the probe and the
+  inventory pager (`inventoryContents`, which throws rather than return a
+  partial list). A login redirect or a 403 `null` inventory triggers
+  `probeSessionNow()`; only the probe clears a session.
 - `src/server/price.ts` — pluggable price providers. Steam provider
   combines `priceoverview` with the SSR orderbook (`marketOrderSpread`);
   CSFloat provider is a best-effort raw fetch. Provider interface:
@@ -158,8 +167,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `Market_LoadOrderSpread` HTML globals and the `itemordershistogram`
   endpoint that needs `item_nameid` are both gone).
 - `src/server/locks.ts` — pure: when a temporarily locked item becomes
-  marketable (`unlockDate`, from the owner text's `[date]` token or
-  steamcommunity's `cache_expiration`), stored as `unlocks_at` in the item's
+  marketable (`unlockDate`, from the owner text's `[date]` token or its
+  "Tradable/Marketable After" date text, read in UTC), stored as `unlocks_at` in the item's
   raw JSON. `buildGrid` shows sellable, listed, pending and locked items
   (locked only under the Locked filter) and drops items that can never be sold
   from the grid and the counts.
@@ -183,8 +192,6 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `__BUILD_TIME__`, `__REPO__` from the image build's `COMMIT_SHA` /
   `BUILD_TIME` / `GITHUB_REPOSITORY` args ("development build" without them)
   and `__LICENSE__` from `package.json`'s `license` ("not chosen yet" while empty).
-- `src/types/steamcommunity.d.ts` — ambient declarations for
-  `steamcommunity@3.50.3` (ships no types). Declare only what we use.
 - Vite dev proxies `/api` → `http://127.0.0.1:3000`; `npm run dev` runs the
   API (`tsx watch`) and the UI (`vite`) together.
 
@@ -198,8 +205,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   and be installed in the runtime image. Its bundled musl prebuild serves
   `node:22-alpine`; a major that changes the native ABI or drops a musl
   prebuild is caught by the smoke job before merge.
-- Steam sessions are cookie-based and do not survive forever; handle
-  `sessionExpired` and surface a re-login prompt.
+- Steam sessions are cookie-based and do not survive forever; the probe
+  detects an expired one and the UI surfaces a re-login prompt.
 
 ## Dependencies / Dependabot
 

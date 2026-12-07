@@ -7,5 +7,5 @@
     "moduleResolution": "NodeNext",
     "types": ["node"]
   },
-  "include": ["src/server", "src/types"]
+  "include": ["src/server"]
 }

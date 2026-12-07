@@ -11,13 +11,29 @@ describe('unlockDate', () => {
     expect(unlockDate(item)).toBe('2026-11-27T00:00:00.000Z')
   })
 
-  it("falls back to the date steamcommunity parsed from Steam's text", () => {
-    expect(unlockDate({ marketable: false, cache_expiration: '2026-11-27T08:00:00.000Z' })).toBe('2026-11-27T08:00:00.000Z')
-    expect(unlockDate({ marketable: false, cache_expiration: 'not a date' })).toBeNull()
+  const text = (value: string) => ({ marketable: false, owner_descriptions: [{ value: ' ' }, { value }] })
+  const now = new Date('2026-12-07T00:00:00Z')
+
+  it('reads the day-first text in UTC, as the next occurrence of that date', () => {
+    expect(unlockDate(text('Tradable/Marketable After 17 Dec @ 3:00am'), now)).toBe('2026-12-17T03:00:00.000Z')
+    expect(unlockDate(text('Tradable/Marketable After 17 Jul @ 12:30pm'), now)).toBe('2027-07-17T12:30:00.000Z')
+    expect(unlockDate(text('Tradable/Marketable After 1 Jan @ 12:05AM'), now)).toBe('2027-01-01T00:05:00.000Z')
+    expect(unlockDate(text('Tradable/Marketable After 17 Foo @ 3:00am'), now)).toBeNull()
+  })
+
+  it('reads the legacy month-first text in UTC', () => {
+    expect(unlockDate(text('Tradable/Marketable After Jul 11, 2025 (2:00:00)'), now)).toBe('2025-07-11T02:00:00.000Z')
+    expect(unlockDate(text('Tradable/Marketable After Foo 11, 2025 (2:00:00)'), now)).toBeNull()
+    expect(unlockDate(text('Tradable/Marketable After the next update'), now)).toBeNull()
+  })
+
+  it('ignores date-like text without the "Tradable/Marketable After" prefix', () => {
+    expect(unlockDate(text('Available after 17 Jul @ 3:00am, maybe'), now)).toBeNull()
+    expect(unlockDate(text('Sealed Graffiti, after Jul 11, 2025 (2:00:00)'), now)).toBeNull()
   })
 
   it('is null for a sellable item, and for one that can never be sold', () => {
-    expect(unlockDate({ marketable: 1, cache_expiration: '2026-11-27T08:00:00.000Z' })).toBeNull()
+    expect(unlockDate({ marketable: 1, owner_descriptions: [{ value: 'Tradable/Marketable After 17 Jul @ 3:00am' }] })).toBeNull()
     expect(unlockDate({ marketable: 0, owner_descriptions: [{ value: 'Not Marketable' }] })).toBeNull()
   })
 })
