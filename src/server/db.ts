@@ -126,7 +126,14 @@ export function loadSession(): StoredSession | null {
     | { account_name: string; steamid: string; cookies_enc: string }
     | undefined
   if (!row) return null
-  return { accountName: row.account_name, steamid: row.steamid, cookies: JSON.parse(decryptSecret(row.cookies_enc)) }
+  try {
+    return { accountName: row.account_name, steamid: row.steamid, cookies: JSON.parse(decryptSecret(row.cookies_enc)) }
+  } catch (err) {
+    // Usually a changed SKINHQ_SESSION_KEY: start signed out instead of crashing.
+    console.warn('[db] Stored session could not be decrypted, clearing', (err as Error).message)
+    clearSession()
+    return null
+  }
 }
 
 export function clearSession(): void {
