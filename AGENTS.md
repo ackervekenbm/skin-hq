@@ -26,7 +26,7 @@ discards the shipped binary. protobufjs's postinstall only prints a warning, so
 skipping it is safe. The Dockerfile relies on this; a dependency that genuinely
 needs an install script cannot be added without revisiting `.npmrc`.
 
-**Verification for every change is `npm run build && npm test`** (`npm run
+**Verification for every change is `npm run build && npm run test:coverage`** (`npm run
 build` = typecheck && lint && vite build && tsup server). CI runs the `check`
 job (`npm ci && npm run build && npm run test:coverage`) on every PR, and a green `check`
 is required to merge. The coverage thresholds in `vitest.config.ts` are a
@@ -101,7 +101,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   branch** button, or a rebase). CodeQL scans every PR, and Dependabot security
   updates open their own PRs.
 - After merging, GitHub auto-deletes the head branch (`delete-branch-on-merge` is on).
-- Pattern: create branch → implement → update README/docs → `npm run build && npm test` → push → `gh pr create`
+- Pattern: create branch → implement → update README/docs → `npm run build && npm run test:coverage` → push → `gh pr create`
   → merge once the checks pass. Use `gh pr merge --squash` when asked to merge.
 - **Never merge your own PR.** Ready PRs are handed over to a reviewer to merge;
   if the author merges, the other party reviews the squash only after the fact.

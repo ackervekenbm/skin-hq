@@ -8,7 +8,7 @@ Fixes #
 
 - [ ] 🧪 Checks pass locally
   - [ ] `npm run build`
-  - [ ] `npm test`
+  - [ ] `npm run test:coverage`
   - [ ] Tests added or updated
 - [ ] 📖 Docs updated, or not affected
   - [ ] README
