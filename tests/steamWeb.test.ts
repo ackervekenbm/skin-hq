@@ -314,7 +314,7 @@ describe('inventoryContents', () => {
     const pages: Record<string, unknown> = {
       '': { success: 1, assets: [asset('1', 'a'), { currencyid: '9', classid: 'c' }], descriptions: [desc('a')], more_items: 1, more_start_assetid: 'm1', last_assetid: 'l1' },
       m1: { success: 1, assets: [asset('2', 'b')], descriptions: [desc('b')], more_items: true, last_assetid: 'l2' },
-      l2: { success: 1, assets: [asset('3', 'a')], descriptions: [desc('a')] },
+      l2: { success: 1, assets: [asset('3', 'a')], descriptions: [] },
     }
     routes[INV] = (u) => json(pages[u.searchParams.get('start_assetid') ?? ''])
     const items = await inventoryContents('2')
@@ -323,6 +323,8 @@ describe('inventoryContents', () => {
       ['2', 3],
       ['3', 4],
     ])
+    // Page 3 repeats no description: the one from page 1 still applies.
+    expect(items[2].name).toBe('na')
     expect(fetchMock.mock.calls.map(([u]) => u.search)).toEqual(['?l=english&count=1000', '?l=english&count=1000&start_assetid=m1', '?l=english&count=1000&start_assetid=l2'])
     expect(headersOf().Referer).toBe(`${ORIGIN}/profiles/${ID}/inventory`)
   })

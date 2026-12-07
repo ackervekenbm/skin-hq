@@ -142,22 +142,26 @@ describe('inventory', () => {
   }
 
   it('reads the same items the steamcommunity library did (golden)', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-07T00:00:00Z') })
+    // Fake clock: the float pass's 700 ms pauses and the boot probe run instantly.
+    vi.useFakeTimers({ now: new Date('2026-12-07T00:00:00Z') })
     const steam = await load()
     routes['https://steamcommunity.com/inventory/'] = servePages
-    const { items } = await steam.getInventory()
+    const pending = steam.getInventory()
+    await vi.runAllTimersAsync()
+    const { items } = await pending
     expect(JSON.parse(JSON.stringify(items))).toEqual(golden)
     const first = callsTo('https://steamcommunity.com/inventory/')[0]
     expect(first[0].href).toBe('https://steamcommunity.com/inventory/76561198000000000/730/2?l=english&count=1000')
     expect(header(first[1], 'Referer')).toBe('https://steamcommunity.com/profiles/76561198000000000/inventory')
-  }, 10_000)
+  })
 
   it('asks the probe, and does not log out on its own, when our inventory answers 403 null', async () => {
     const steam = await load()
     routes['https://steamcommunity.com/inventory/'] = () => json(null, 403)
     await expect(steam.activeSellability(['1'])).rejects.toThrow('Not Logged In')
     expect(callsTo('https://steamcommunity.com/inventory/')).toHaveLength(1)
-    await vi.waitFor(() => expect(callsTo('https://steamcommunity.com/my')).toHaveLength(1))
+    // toHaveBeenCalled, not a count: an earlier test's boot probe may land here too.
+    await vi.waitFor(() => expect(callsTo('https://steamcommunity.com/my').length).toBeGreaterThan(0))
     expect(db.clearSession).not.toHaveBeenCalled()
     expect(steam.authStatus().loggedIn).toBe(true)
   })
@@ -169,6 +173,15 @@ describe('inventory', () => {
     await expect(steam.activeSellability(['1'])).rejects.toThrow('Not Logged In')
     await vi.waitFor(() => expect(db.clearSession).toHaveBeenCalled())
     expect(steam.authStatus()).toMatchObject({ loggedIn: false, session: { state: 'dead' } })
+  })
+
+  it('refreshes context 2 even when context 16 is throttled, one request per context', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = (url) => (url.pathname.endsWith('/16') ? new Response('', { status: 429 }) : servePages(url))
+    await expect(steam.refreshInventoryContexts()).resolves.toEqual({ total: 6 })
+    expect(callsTo('https://steamcommunity.com/inventory/').map(([u]) => u.pathname.split('/').pop())).toEqual(['2', '2', '16'])
+    const persisted = db.upsertItems.mock.calls.flatMap(([rows]) => rows as Array<{ assetid: string; contextid: string }>)
+    expect(persisted.map((r) => r.contextid)).toEqual(Array(6).fill('2'))
   })
 
   it('reports which wanted assets are still sellable', async () => {

@@ -116,6 +116,60 @@
     "unlocks_at": null
   },
   {
+    "assetid": "40000000006",
+    "contextid": "2",
+    "name": "Unknown",
+    "market_hash_name": "",
+    "type": "",
+    "icon_url": "",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 0,
+    "pos": 6,
+    "tags": [],
+    "descriptions": [],
+    "unlocks_at": null
+  },
+  {
+    "assetid": "40000000007",
+    "contextid": "2",
+    "name": "AK-47 | Redline",
+    "market_hash_name": "AK-47 | Redline (Field-Tested)",
+    "type": "Classified Rifle",
+    "icon_url": "icon-ak",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 7,
+    "pos": 7,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_Rifle",
+        "name": "Rifle",
+        "category": "Type"
+      },
+      {
+        "internal_name": "Rarity_Legendary_Weapon",
+        "name": "Classified",
+        "category": "Rarity"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Field-Tested"
+      },
+      {
+        "type": "html",
+        "value": " "
+      },
+      {
+        "type": "html",
+        "value": "<br><div id=\"sticker_info\" class=\"sticker_info\"><center><img width=64 height=48 src=\"https://cdn.example.com/lefty.png\" title=\"Sticker: Lefty (CT)\"><br>Sticker: Lefty (CT)</center></div>"
+      }
+    ],
+    "unlocks_at": "2026-11-27T00:00:00.000Z"
+  },
+  {
     "assetid": "40000000005",
     "contextid": "16",
     "name": "M4A4 | Howl",

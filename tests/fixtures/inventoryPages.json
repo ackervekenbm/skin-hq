@@ -61,7 +61,9 @@
     {
       "assets": [
         { "appid": 730, "contextid": "2", "assetid": "40000000003", "classid": "310778", "amount": "1" },
-        { "appid": 730, "contextid": "2", "assetid": "40000000004", "classid": "310779", "instanceid": "188530139", "amount": "1" }
+        { "appid": 730, "contextid": "2", "assetid": "40000000004", "classid": "310779", "instanceid": "188530139", "amount": "1" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000006", "classid": "999999", "instanceid": "0", "amount": "1" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000007", "classid": "310776", "instanceid": "302028390", "amount": "1" }
       ],
       "descriptions": [
         {

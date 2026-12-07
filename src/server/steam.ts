@@ -8,7 +8,7 @@ import { decodeSsrOrderbook } from './orderbook'
 import { attachedFromDescriptions, inspectFromProperties, type OwnItemFloat } from './floats'
 import { unlockDate } from './locks'
 import * as steamWeb from './steamWeb'
-import { BROWSER_UA, httpJson, nextPropertiesPage, type SteamItem } from './steamWeb'
+import type { SteamItem } from './steamWeb'
 
 export const APPID = 730
 export const CONTEXTID = '2'
@@ -226,7 +226,7 @@ export async function login(accountName: string, password: string): Promise<Logi
     clearPendingLogin(pendingLogin.session)
   }
 
-  const session = new LoginSession(EAuthTokenPlatformType.MobileApp, { userAgent: BROWSER_UA })
+  const session = new LoginSession(EAuthTokenPlatformType.MobileApp, { userAgent: steamWeb.BROWSER_UA })
   session.on('error', () => {
     // Required sink; typed failures also surface through finishLogin's handler
   })
@@ -453,7 +453,7 @@ function attachNames(info: OwnItemFloat, descriptions: InventoryItem['descriptio
 }
 
 // Pages through the logged-in CS2 inventory JSON capturing asset_properties.
-// Uses the cookie-jar transport (httpJson) so Steam rate-limits apply your
+// Uses the cookie-jar transport (steamWeb.httpJson) so Steam rate-limits apply your
 // session; sequential with a small delay between pages. Both the active
 // (context 2) and listed (context 16) inventories are covered — fits a
 // best-effort pass: a failure on one context still yields the other.
@@ -481,8 +481,8 @@ async function collectContextProps(steamid64: string, contextid: string, into: M
   let startAssetid: string | undefined
   for (let page = 0; page < 50; page++) {
     const url = startAssetid ? `${base}&count=100&start_assetid=${startAssetid}` : `${base}&count=100`
-    const resp = await httpJson('get', url)
-    const { entries, next } = nextPropertiesPage(resp.body)
+    const resp = await steamWeb.httpJson('get', url)
+    const { entries, next } = steamWeb.nextPropertiesPage(resp.body)
     for (const entry of entries) {
       const info = inspectFromProperties(entry)
       if (info) into.set(info.assetid, info)
@@ -534,7 +534,7 @@ async function fetchText(url: string, qs: Record<string, unknown> = {}, retries 
   }
   let lastErr: Error | null = null
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const res = await fetch(u, { headers: { 'User-Agent': BROWSER_UA, Accept: '*/*' } })
+    const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*' } })
     if (res.status === 429) {
       lastErr = new Error('HTTP error 429')
       await sleep(1000 * 2 ** attempt)
@@ -606,7 +606,7 @@ export interface SellResult {
 
 export async function sellItem(assetid: string, priceCents: number, contextid = CONTEXTID): Promise<SellResult> {
   requireSession()
-  const res = await httpJson('post', 'https://steamcommunity.com/market/sellitem/', {
+  const res = await steamWeb.httpJson('post', 'https://steamcommunity.com/market/sellitem/', {
     form: {
       sessionid: steamWeb.sessionId(),
       appid: String(APPID),
@@ -628,7 +628,7 @@ export async function sellItem(assetid: string, priceCents: number, contextid = 
 
 export async function cancelListing(listingid: string): Promise<{ success: boolean }> {
   requireSession()
-  const res = await httpJson('post', `https://steamcommunity.com/market/removelisting/${listingid}/`, {
+  const res = await steamWeb.httpJson('post', `https://steamcommunity.com/market/removelisting/${listingid}/`, {
     form: { sessionid: steamWeb.sessionId() },
     headers: { Referer: 'https://steamcommunity.com/market/' },
   })
@@ -653,14 +653,14 @@ export async function getMyListings(): Promise<{ total: number; listings: Listin
   const MAX_PAGES = 20
 
   const fetchPage = async (start: number): Promise<{ total: number; rows: ListingRow[] }> => {
-    let res = await httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
+    let res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
       qs: { query: '', start, count: pageSize, norender: 1 },
     })
     if (res.status !== 200) {
       // Steam's mylistings endpoint can transiently return HTTP 400 (empty body)
       // when the account is being paced. One short retry, then a clear error.
       await sleep(3000)
-      res = await httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
+      res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
         qs: { query: '', start, count: pageSize, norender: 1 },
       })
     }

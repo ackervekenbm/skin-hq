@@ -279,6 +279,8 @@ export async function inventoryContents(contextid: string, retries = 0): Promise
   const seen = new Set<string>()
   let start: string | null = null
   let pos = 1
+  // Across pages: a later page need not repeat a description (as the library's lookup did).
+  const descriptions = new Map<string, Raw>()
   for (let page = 0; page < MAX_INVENTORY_PAGES; page++) {
     let body: Raw
     try {
@@ -303,7 +305,7 @@ export async function inventoryContents(contextid: string, retries = 0): Promise
     if (!body.success || !Array.isArray(body.assets) || !Array.isArray(body.descriptions)) {
       throw new Error(String(body.error ?? body.Error ?? 'Malformed response'))
     }
-    const descriptions = new Map((body.descriptions as Raw[]).map((d) => [`${d.classid}_${d.instanceid || '0'}`, d]))
+    for (const d of body.descriptions as Raw[]) descriptions.set(`${d.classid}_${d.instanceid || '0'}`, d)
     for (const asset of body.assets as Raw[]) {
       const p = pos++
       if (asset.currencyid) continue
