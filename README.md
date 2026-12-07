@@ -1,77 +1,147 @@
-# SkinHQ
+<h1 align="center">
+  <img src="docs/banner.png" width="860" alt="SkinHQ: your CS2 inventory, priced and listed on the Steam Market, from one screen">
+</h1>
 
-A local, single-user **CS2 listing workspace**. Pull your Steam inventory,
-see what your skins are really worth (Steam Market floor + order book vs.
-cash-out marketplaces like CSFloat/Buff/Skinport), and manage your Steam
-Market listings from one screen.
+<p align="center">
+  A local, single-user listing workspace for your Counter-Strike 2 skins.
+</p>
 
-**Semi-auto confirmations**: the app prepares listing changes, but you confirm
-them on your phone in the Steam Mobile app — no automated 2FA, no maFile.
+<p align="center">
+  <a href="https://github.com/ackervekenbm/skin-hq/actions/workflows/ci.yml"><img src="https://github.com/ackervekenbm/skin-hq/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/ackervekenbm/skin-hq/actions/workflows/docker-build.yml"><img src="https://github.com/ackervekenbm/skin-hq/actions/workflows/docker-build.yml/badge.svg?branch=main" alt="Docker image"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey" alt="License: all rights reserved"></a>
+  <a href="https://github.com/ackervekenbm/skin-hq/pkgs/container/skin-hq"><img src="https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white" alt="Image on GHCR"></a>
+</p>
 
-## Features
+SkinHQ pulls your Steam inventory, shows what your skins are really worth
+(the Steam Market floor and order book next to cash-out marketplaces such as
+CSFloat), and manages your Steam Market listings from one
+screen.
 
-- **Inventory view** — every CS2 item you can sell, with name, icon,
-  wear/float and market status. Search by name, wear (also FN/MW/FT/WW/BS),
-  rarity or attached sticker/charm, and show only sellable, listed, awaiting or
-  locked items. Locked items (recently bought or traded) show when Steam lets
-  you sell them. Items that can never be sold on the Market (medals, coins,
-  default graffiti, storage units) are left out.
-- **Price comparison** — per item: Steam lowest + volume, buy-order depth,
-  and third-party listings (net after fees) on the pluggable provider.
-  **Refresh prices** in an item's detail view fetches that one item right
-  away instead of waiting for the next sync (once every 30 s per item, and
-  not while a sync is running, to stay under Steam's limits).
-- **Listing manager** — your active Steam Market listings; sell/cancel with
-  a "awaiting your confirmation in Steam Mobile" flow. To change the price
-  of a listed item, type the new one and press **Relist**: the app cancels
-  the old listing and lists it again for you to approve.
-- **SQLite cache** — everything synced by paced background jobs; the UI
-  never blocks on live Steam calls. Prices are kept for 90 days (one per day,
-  plus the newest), so the file stays small. A failed price fetch keeps the
-  last good price on screen and is retried at the next sync.
-- **About** — Settings shows which build is running (commit and build time)
-  with links to the source, the issue tracker, the author and the license.
-- **Home screen** — add it to your phone's home screen (Share → Add to Home
-  Screen on iPhone): it gets its own icon and opens full screen.
+Confirmations stay **semi-auto**: the app prepares listing changes, but you
+confirm them on your phone in the Steam Mobile app. No automated 2FA, no
+maFile.
 
-## Requirements
+## Highlights
 
-- Node.js **22+** for development/build
-- A Steam account with CS2 items and **Steam Mobile** installed (for
-  confirmations)
-- Docker (optional, for containerized hosting)
+- 🎒 **Your whole inventory.** Every CS2 item you can sell, with name, icon, wear/float and market status, grouped by rarity or as a flat list.
+- 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
+- 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side.
+- 🏷️ **Listing manager.** Sell, cancel and relist at a new price, then approve it in Steam Mobile.
+- ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
+- 📱 **On your phone too.** Add it to your home screen and it opens full screen with its own icon.
+- 🎨 **Four styles:** Onyx, Dusk, Ember and Blue.
+- 🔒 **Yours.** One SQLite file on your own machine. Your password is never stored, and your Steam session is encrypted with a key only you have.
 
-## Quick start (development)
+## Quick start
+
+You need **Docker**, a Steam account with CS2 items, and the **Steam Mobile**
+app (for Steam Guard codes and confirmations).
 
 ```bash
-npm install
-npm run dev
+echo "SKINHQ_SESSION_KEY=$(openssl rand -hex 32)" > skin-hq.env
+docker run -d --name skin-hq -p 8090:3000 -v skin-hq-data:/app/data \
+  --env-file skin-hq.env \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
+  --restart unless-stopped ghcr.io/ackervekenbm/skin-hq:latest
 ```
 
-Open <http://localhost:5173>. Enter your Steam account name, password and a
-current Steam Guard code from the Steam Mobile app on the first screen. The
-session is stored encrypted in `data/skin-hq.db` so you don't re-login every
-time.
+Open <http://localhost:8090> and sign in with your Steam account name and
+password, then approve the sign-in or enter the Steam Guard code from the
+Steam Mobile app. The image
+is public and built for `amd64` and `arm64`, so any 64-bit OS works.
 
-> Credentials go **only** to `steamcommunity.com` (via the `steamcommunity`
-> library). Nothing is logged and nothing is sent anywhere else. The
-> password is never persisted — only the resulting session cookies, encrypted
-> with a key you supply via `SKINHQ_SESSION_KEY`.
+Keep `skin-hq.env`: its key encrypts your stored Steam session, and a new
+container needs the same key to use it. For Compose, OpenMediaVault and other setups, see
+[Deployment](#deployment).
+
+## Features in detail
+
+<details>
+<summary><strong>Inventory, search and filters</strong></summary>
+
+- **Every CS2 item you can sell**, with name, icon, wear/float and market status. **Group by rarity** or switch to a **Flat list**.
+- **Search** by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm.
+- **Filters** show all items but the locked ones, or only sellable, listed, awaiting or locked items.
+- **Locked items** (recently bought or traded) show when Steam lets you sell them.
+- Items that can never be sold on the Market (medals, coins, default graffiti, storage units) are left out.
+
+</details>
+
+<details>
+<summary><strong>Price comparison</strong></summary>
+
+- Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after fees) from CSFloat. The CSFloat column fills in once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)).
+- The detail view says which side nets you more. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
+- **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits).
+
+</details>
+
+<details>
+<summary><strong>Selling, cancelling and relisting</strong></summary>
+
+- Your active Steam Market listings, with **Sell** and **Cancel** and an "awaiting your confirmation in Steam Mobile" state until you approve them on your phone.
+- To change the price of a listed item, type the new one and press **Relist**: the app cancels the old listing and lists it again for you to approve.
+
+</details>
+
+<details>
+<summary><strong>Sync and the cache</strong></summary>
+
+- Everything is synced by paced background jobs into a local SQLite cache, so the screen never waits on live Steam calls. The server syncs on its own every 60 minutes by default, and **Sync now** runs one right away.
+- Prices are kept for 90 days (one per day, plus the newest), so the file stays small.
+- A failed price fetch keeps the last good price on screen and is retried at the next sync.
+
+</details>
+
+<details>
+<summary><strong>Settings, styles and your phone</strong></summary>
+
+- **Settings** shows the signed-in account with **Log out**, and the UI style: Onyx, Dusk, Ember or Blue.
+- At the bottom, **About** shows which build is running (commit and build time), with links to the source, the issue tracker and the author.
+- **Home screen:** add it to your phone's home screen (Share → Add to Home Screen on iPhone): it gets its own icon and opens full screen.
+
+</details>
+
+<details>
+<summary><strong>How it works</strong></summary>
+
+1. **Login.** You enter your Steam account name and password, then approve the sign-in or enter the Steam Guard code from the Steam Mobile app. The app logs into steamcommunity.com and stores the session cookies, encrypted, in SQLite.
+2. **Sync.** Your inventory is fetched from Steam; prices are gathered through paced background requests to the Steam Market and CSFloat.
+3. **Sell.** Pick an item and a price; the app posts the listing to Steam and shows "awaiting confirmation in Steam Mobile". Once you confirm it there, the app sees the live listing.
+
+</details>
+
+## Where your data lives
+
+Everything is in one SQLite file, `skin-hq.db` in the data folder
+(`/app/data` in the container, `data/` when you run it from a checkout): your
+Steam session and the inventory, price and listings cache. The browser keeps
+only your UI style.
+
+- **Your credentials go only to Steam** (`steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session cookies.
+- **The session cookies are encrypted** with the key you supply in `SKINHQ_SESSION_KEY`. The key lives in your `.env` (or your container settings) only, never in the repo. When you run it from a checkout without `SKINHQ_SESSION_KEY`, the app makes a key for you and keeps it in `data/.dev-session-key`.
+- **The dev server listens on `127.0.0.1` only;** the Docker container is reached on port `8090` of your host by default.
+- **It only answers to known names:** `localhost`, IP addresses and the host names you list in `SKINHQ_ALLOWED_HOSTS`, so a hostile website can't reach it by pointing its own name at your server (DNS rebinding).
 
 ## Deployment
 
 SkinHQ is **one Node process**: it serves the app, the API and the background
-sync, and runs anywhere Docker or Node 22+ does, on a 64-bit OS.
+sync, and runs anywhere Docker or Node 22+ does, on a 64-bit OS. Pick a route
+in [docs/deploy/](docs/deploy/README.md):
 
 | Route | Good for |
 | --- | --- |
-| [Prebuilt Docker image](docs/deploy/docker-image.md) | Anything with Docker: `amd64`/`arm64`, no build, easy updates and rollback |
+| [Prebuilt Docker image](docs/deploy/docker-image.md) (start here) | Anything with Docker: `amd64`/`arm64`, no build, easy updates and rollback |
 | [OpenMediaVault](docs/deploy/openmediavault.md) | The OMV Compose plugin, all from the web UI |
 | [Docker, built from a checkout](docs/deploy/from-source-docker.md) | Running a version you changed yourself |
 | [Bare Node](docs/deploy/from-source-node.md) | A host that already runs Node 22+ (systemd) |
 
-Settings, HTTPS, backups, updates, rollback and troubleshooting are all in
-**[docs/deploy/](docs/deploy/README.md)**. Three rules apply to every route:
+Settings, updating, rollback and backups are in
+[operations.md](docs/deploy/operations.md); HTTPS behind a reverse proxy in
+[https.md](docs/deploy/https.md); fixes in
+[troubleshooting.md](docs/deploy/troubleshooting.md). Three rules apply to
+every route:
 
 - **Keep it on your LAN or tailnet.** SkinHQ has no login and holds your
   signed-in Steam session, so anyone who can open it can sell your items
@@ -82,74 +152,95 @@ Settings, HTTPS, backups, updates, rollback and troubleshooting are all in
   and the cache; updates keep it as long as the new container uses the same
   folder or volume.
 
-## Scripts
+## Development
+
+You need Node 22 or newer.
+
+```bash
+npm install
+npm run dev                 # API on :3000, app on :5173 (open this one)
+```
+
+Open <http://localhost:5173> and sign in. The session is stored encrypted in
+`data/skin-hq.db`, so you don't sign in again every time.
 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Vite dev server (5173) + API watch (3000), proxied together |
 | `npm run build` | Type-check, lint, production build (client `dist/` + server `dist-server/`) |
-| `npm test` / `test:coverage` | Unit tests; `test:coverage` also writes a coverage report to `coverage/` and fails if coverage drops |
+| `npm test` / `test:coverage` | Unit tests (Vitest); `test:coverage` also writes a coverage report to `coverage/` and fails if coverage drops |
 | `npm run start` | Run the built server (serves `dist/` + `/api`) |
-| `npm run lint` / `lint:fix` | ESLint (flat config; js + typescript-eslint + react-hooks + react-refresh + node globals for server) |
+| `npm run lint` / `lint:fix` | ESLint, plus the copyright-header check |
 | `npm run icons` | Re-render the app icons in `public/` from `scripts/gen-icons.mjs` (commit the PNGs) |
+| `npm run banner` | Re-render the README banner `docs/banner.png` from `scripts/banner.mjs` (commit the PNG) |
 
-## Project structure
+Every change is checked with `npm run build && npm run test:coverage`; CI runs the same on
+each pull request.
+
+<details>
+<summary><strong>Project structure</strong></summary>
 
 ```
 ├── Dockerfile / docker-compose.yml / .env.example   # containerized hosting
-├── .github/
-│   ├── workflows/ci.yml           # PR checks (type-check + lint + build)
-│   └── dependabot.yml             # weekly dependency-update PRs
-├── eslint.config.js / tsconfig.json / tsconfig.server.json / vite.config.ts
+├── docker-entrypoint.sh           # hands the data folder to the app user, then drops root
+├── .github/workflows/
+│   ├── ci.yml                     # PR check: type-check, lint, build, tests
+│   └── docker-build.yml           # smoke-test the image, then publish it to GHCR
+├── .github/dependabot.yml         # weekly dependency-update PRs
+├── vite.config.ts / vitest.config.ts / tsconfig*.json / eslint.config.js
 ├── index.html                     # app shell
 ├── public/                        # favicon, home-screen icons, web app manifest
-├── scripts/gen-icons.mjs          # renders the icons (`npm run icons`)
-├── docs/deploy/                   # deployment guides, one per route (image, OMV, source, Node) + HTTPS, operations, troubleshooting
+├── scripts/                       # icons, README banner, copyright-header check
+├── docs/                          # deployment guides (docs/deploy/) and the README banner
+├── tests/                         # unit tests (Vitest)
 └── src/
-    ├── server/                    # Express + SQLite + Steam session + price providers
-    │   ├── index.ts               # bootstrap + routes
-    │   ├── db.ts                  # better-sqlite3 init
-    │   ├── steam.ts               # steamcommunity session + raw market calls
-    │   ├── price.ts               # pluggable price providers
-    │   └── crypto.ts              # AES-256-GCM session-cookie encryption
-    ├── client/                    # React UI (spike harness → Phase 1 grid)
-    ├── types/steamcommunity.d.ts  # ambient types for steamcommunity
+    ├── server/                    # Express API, SQLite cache, Steam session, background sync
+    │   ├── index.ts               # startup + routes
+    │   ├── db.ts                  # SQLite tables and queries
+    │   ├── steam.ts               # Steam session + market calls
+    │   ├── sync.ts                # background sync: inventory, listings, prices
+    │   ├── price.ts               # price providers (Steam, CSFloat)
+    │   ├── orderbook.ts           # reads the Steam order book
+    │   ├── compare.ts / fees.ts   # Steam vs. CSFloat, net after fees
+    │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
+    │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
+    │   ├── guard.ts               # allowed host names, no cross-site writes
+    │   └── crypto.ts              # session-cookie encryption
+    ├── client/                    # React UI: grid, filters, grouping, item details, settings
+    ├── shared/fees.ts             # market fees, used by server and client
+    ├── types/steamcommunity.d.ts  # types for the Steam library
     └── vite-env.d.ts              # build-info constants
 ```
 
-## How it works
+Tech stack: React 19 · TypeScript · Vite · Express 5 · better-sqlite3 ·
+Vitest. Architecture and conventions are in [AGENTS.md](AGENTS.md).
 
-1. **Login** — you enter Steam account + password + Steam Guard code. The
-   app logs into steamcommunity.com and stores the session cookies
-   (encrypted) in SQLite.
-2. **Sync** — inventory is fetched via `getUserInventoryContents(730, 2)`;
-   prices are gathered through paced background requests to Steam Market
-   endpoints and the pluggable third-party provider.
-3. **Sell** — pick an item and a price; the app posts the sell listing to
-   Steam and shows "awaiting confirmation in Steam Mobile". Once you confirm
-   there, the app's polling sees the live listing.
+</details>
 
-## Privacy notes
-
-- Credentials are sent only to Steam; the password is never stored.
-- Session cookies are encrypted at rest with your `SKINHQ_SESSION_KEY`; the
-  key lives in your `.env` only, never in the repo.
-- The dev server binds to `127.0.0.1`; the Docker container exposes `8090`
-  on your local host by default.
-- The app only answers to `localhost`, IP addresses and the host names you
-  list in `SKINHQ_ALLOWED_HOSTS`, so a hostile website can't reach it by
-  pointing its own name at your server (DNS rebinding).
-
-## Future ideas
+<details>
+<summary><strong>Future ideas</strong></summary>
 
 - Watchlist alerts ("floor dropped below your ask")
 - Bulk relist rules ("match floor minus X%")
 - Price-history charts
 - Sticker/float appraiser
-- Cash-out marketplace comparison details (net after fees)
 
----
+Planned work is tracked in the [issues](https://github.com/ackervekenbm/skin-hq/issues).
 
-This README is part of the repo and is kept in sync as the app evolves —
-when features, commands, or structure change, this file is updated to match.
-Planned work is tracked in the GitHub issues.
+</details>
+
+## Contributing
+
+Bug reports and ideas are welcome: [open an issue](https://github.com/ackervekenbm/skin-hq/issues/new).
+Every change starts with an issue and lands as one squash-merged pull request
+with `Fixes #<n>`; `npm run build && npm run test:coverage` must pass, and the README and
+docs change in the same pull request when what they describe changes. The
+details are in [AGENTS.md](AGENTS.md).
+
+## License
+
+Copyright © 2026 Bram Van Den Ackerveken. All rights reserved.
+
+There is no open-source license: you can read the code, but not reuse it.
+
+SkinHQ is not affiliated with or endorsed by Valve or Steam.
