@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && node scripts/check-headers.mjs",
     "lint:fix": "eslint . --fix",
-    "icons": "node scripts/gen-icons.mjs"
+    "icons": "node scripts/gen-icons.mjs",
+    "banner": "node scripts/banner.mjs"
   },
   "dependencies": {
     "@csfloat/cs2-inspect-serializer": "^1.1.6",
