@@ -106,7 +106,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <details>
 <summary><strong>How it works</strong></summary>
 
-1. **Login.** You enter your Steam account name and password, then approve the sign-in or enter the Steam Guard code from the Steam Mobile app. The app logs into steamcommunity.com and stores the session cookies, encrypted, in SQLite.
+1. **Login.** You enter your Steam account name and password, then approve the sign-in or enter the Steam Guard code from the Steam Mobile app. The app signs in through Steam's login service and stores the resulting session cookies, encrypted, in SQLite.
 2. **Sync.** Your inventory is fetched from Steam; prices are gathered through paced background requests to the Steam Market and CSFloat.
 3. **Sell.** Pick an item and a price; the app posts the listing to Steam and shows "awaiting confirmation in Steam Mobile". Once you confirm it there, the app sees the live listing.
 
@@ -119,7 +119,7 @@ Everything is in one SQLite file, `skin-hq.db` in the data folder
 Steam session and the inventory, price and listings cache. The browser keeps
 only your UI style.
 
-- **Your credentials go only to Steam** (`steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session cookies.
+- **Your credentials go only to Steam** (its login service, then `steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session cookies.
 - **The session cookies are encrypted** with the key you supply in `SKINHQ_SESSION_KEY`. The key lives in your `.env` (or your container settings) only, never in the repo. When you run it from a checkout without `SKINHQ_SESSION_KEY`, the app makes a key for you and keeps it in `data/.dev-session-key`.
 - **The dev server listens on `127.0.0.1` only;** the Docker container is reached on port `8090` of your host by default.
 - **It only answers to known names:** `localhost`, IP addresses and the host names you list in `SKINHQ_ALLOWED_HOSTS`, so a hostile website can't reach it by pointing its own name at your server (DNS rebinding).
@@ -197,7 +197,8 @@ each pull request.
     ├── server/                    # Express API, SQLite cache, Steam session, background sync
     │   ├── index.ts               # startup + routes
     │   ├── db.ts                  # SQLite tables and queries
-    │   ├── steam.ts               # Steam session + market calls
+    │   ├── steam.ts               # Steam login, inventory + market calls
+    │   ├── steamWeb.ts            # Steam session cookies + requests
     │   ├── sync.ts                # background sync: inventory, listings, prices
     │   ├── price.ts               # price providers (Steam, CSFloat)
     │   ├── orderbook.ts           # reads the Steam order book
@@ -208,7 +209,6 @@ each pull request.
     │   └── crypto.ts              # session-cookie encryption
     ├── client/                    # React UI: grid, filters, grouping, item details, settings
     ├── shared/fees.ts             # market fees, used by server and client
-    ├── types/steamcommunity.d.ts  # types for the Steam library
     └── vite-env.d.ts              # build-info constants
 ```
 

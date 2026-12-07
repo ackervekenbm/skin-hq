@@ -1,68 +1,208 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import pages from './fixtures/inventoryPages.json'
+// What steamcommunity@3.50.3 (CEconItem + its inventory pager) made of
+// inventoryPages.json, run through getInventory under TZ=UTC on 2026-12-07.
+// Captured before the library was removed (#76); the new parser must match it.
+import golden from './fixtures/inventoryGolden.json'
 
-type Callback = (err: Error | null, response: { statusCode: number } | undefined, body: unknown) => void
-
-const http = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
-
-vi.mock('../src/server/db', () => ({
+const db = vi.hoisted(() => ({
   clearSession: vi.fn(),
-  loadSession: vi.fn(() => undefined),
+  loadSession: vi.fn(),
   saveSession: vi.fn(),
   upsertItems: vi.fn(),
   getItem: vi.fn(),
+  pruneItemsExcept: vi.fn(() => 0),
 }))
+vi.mock('../src/server/db', () => db)
 
-vi.mock('steamcommunity', () => ({
-  default: class {
-    steamID = { getSteamID64: () => '76561198000000000' }
-    on(): void {}
-    getSessionID(): string {
-      return 'sid'
-    }
-    httpRequestPost(_uri: string, _opts: unknown, cb: Callback): void {
-      http.post(cb)
-    }
-    httpRequestGet(_uri: string, _opts: unknown, cb: Callback): void {
-      http.get(cb)
-    }
-  },
-}))
+// A row saved by the steamcommunity-based version: steam-session's MobileApp web cookies.
+const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiI3NjU2MTE5ODAwMDAwMDAwMCJ9.c2ln'
+const OLD_ROW = { accountName: 'bram', steamid: '76561198000000000', cookies: [`steamLoginSecure=76561198000000000%7C%7C${JWT}`, 'sessionid=abc'] }
 
-import { cancelListing, sellItem } from '../src/server/steam'
+type Route = (url: URL, init: RequestInit) => Response | Promise<Response>
+let routes: Record<string, Route>
+const fetchMock = vi.fn(async (input: URL, init: RequestInit) => {
+  const route = Object.entries(routes).find(([prefix]) => input.href.startsWith(prefix))
+  if (!route) throw new Error(`unexpected fetch ${input.href}`)
+  return route[1](input, init)
+})
 
-// What steamcommunity does for a non-2xx answer: an "HTTP error <n>" plus the
-// parsed body.
-const refuse = (status: number, body: unknown) => (cb: Callback) => cb(new Error(`HTTP error ${status}`), { statusCode: status }, body)
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+const callsTo = (prefix: string) => fetchMock.mock.calls.filter(([u]) => u.href.startsWith(prefix))
+const header = (init: RequestInit, name: string) => (init.headers as Record<string, string>)[name]
+
+async function load(row: unknown = OLD_ROW) {
+  db.loadSession.mockReturnValue(row)
+  vi.resetModules()
+  return import('../src/server/steam')
+}
 
 beforeEach(() => {
-  http.post.mockReset()
+  vi.clearAllMocks()
+  vi.stubGlobal('fetch', fetchMock)
+  routes = { 'https://steamcommunity.com/my': () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/profiles/76561198000000000' } }) }
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('a session stored by the previous version', () => {
+  it('restores as logged in and sends its cookies unchanged', async () => {
+    const steam = await load()
+    expect(steam.authStatus()).toMatchObject({ loggedIn: true, steamid: '76561198000000000', accountName: 'bram' })
+    routes['https://steamcommunity.com/market/sellitem/'] = () => json({ success: true, requires_confirmation: 1, needs_mobile_confirmation: true })
+    await steam.sellItem('123', 150)
+    const [[url, init]] = callsTo('https://steamcommunity.com/market/sellitem/')
+    expect(url.href).toBe('https://steamcommunity.com/market/sellitem/')
+    expect(header(init, 'Cookie')).toContain(`steamLoginSecure=76561198000000000%7C%7C${JWT}`)
+    expect(header(init, 'Cookie')).toContain('sessionid=abc')
+    expect(header(init, 'Referer')).toBe('https://steamcommunity.com/profiles/76561198000000000/inventory')
+    expect(header(init, 'Origin')).toBe('https://steamcommunity.com')
+    expect(Object.fromEntries(init.body as URLSearchParams)).toEqual({ sessionid: 'abc', appid: '730', contextid: '2', assetid: '123', amount: '1', price: '150' })
+  })
+
+  it('clears a stored row whose login cookie is unreadable', async () => {
+    const steam = await load({ ...OLD_ROW, cookies: ['steamLoginSecure=garbage', 'sessionid=abc'] })
+    expect(db.clearSession).toHaveBeenCalled()
+    expect(steam.authStatus().loggedIn).toBe(false)
+  })
+
+  it('sends no session cookie after logout', async () => {
+    const steam = await load()
+    // requireSession blocks the app's calls, so look at the jar through the probe's own request.
+    const steamWeb = await import('../src/server/steamWeb')
+    await steamWeb.loggedIn()
+    expect(header(callsTo('https://steamcommunity.com/my').at(-1)![1], 'Cookie')).toContain('steamLoginSecure')
+    steam.logout()
+    expect(steam.authStatus().loggedIn).toBe(false)
+    await expect(steam.sellItem('123', 150)).rejects.toThrow('Not logged in to Steam')
+    await steamWeb.loggedIn()
+    const [, init] = callsTo('https://steamcommunity.com/my').at(-1)!
+    expect(header(init, 'Cookie')).not.toContain('steamLoginSecure')
+    expect(header(init, 'Cookie')).not.toContain('sessionid')
+  })
 })
 
 describe('market POSTs', () => {
   it("shows Steam's reason for a refused sell, without retrying it", async () => {
-    http.post.mockImplementation(refuse(502, { success: false, message: 'You have too many listings pending confirmation.' }))
-    const res = await sellItem('123', 150)
-    expect(res).toMatchObject({ success: false, message: 'You have too many listings pending confirmation.' })
-    expect(http.post).toHaveBeenCalledTimes(1)
+    const steam = await load()
+    routes['https://steamcommunity.com/market/sellitem/'] = () => json({ success: false, message: 'You have too many listings pending confirmation.' }, 502)
+    await expect(steam.sellItem('123', 150)).resolves.toMatchObject({ success: false, message: 'You have too many listings pending confirmation.' })
+    expect(callsTo('https://steamcommunity.com/market/sellitem/')).toHaveLength(1)
   })
 
   it('reports a refused cancel as unsuccessful instead of throwing', async () => {
-    http.post.mockImplementation(refuse(500, {}))
-    await expect(cancelListing('456')).resolves.toEqual({ success: false })
-    expect(http.post).toHaveBeenCalledTimes(1)
+    const steam = await load()
+    routes['https://steamcommunity.com/market/removelisting/'] = () => json({}, 500)
+    await expect(steam.cancelListing('456')).resolves.toEqual({ success: false })
+    const [[url, init]] = callsTo('https://steamcommunity.com/market/removelisting/')
+    expect(url.pathname).toBe('/market/removelisting/456/')
+    expect(Object.fromEntries(init.body as URLSearchParams)).toEqual({ sessionid: 'abc' })
   })
 
-  it('still fails when Steam sends no JSON to explain itself', async () => {
-    http.post.mockImplementation(refuse(502, undefined))
-    await expect(sellItem('123', 150)).rejects.toThrow('HTTP error 502')
-    expect(http.post).toHaveBeenCalledTimes(1)
+  it('still fails when Steam sends no JSON to explain itself, without retrying', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/sellitem/'] = () => new Response('<html>Bad Gateway</html>', { status: 502 })
+    await expect(steam.sellItem('123', 150)).rejects.toThrow('HTTP error 502')
+    expect(callsTo('https://steamcommunity.com/market/sellitem/')).toHaveLength(1)
+  })
+
+  it('does not retry a sell that failed on the network', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/sellitem/'] = () => {
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } })
+    }
+    await expect(steam.sellItem('123', 150)).rejects.toThrow('fetch failed (ECONNRESET)')
+    expect(callsTo('https://steamcommunity.com/market/sellitem/')).toHaveLength(1)
+  })
+
+  it('treats a cancel that went through with a non-JSON body as done', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/removelisting/'] = () => new Response('', { status: 200 })
+    await expect(steam.cancelListing('456')).resolves.toEqual({ success: true })
   })
 
   it('passes a successful sell through', async () => {
-    http.post.mockImplementation((cb: Callback) => cb(null, { statusCode: 200 }, { success: true, requires_confirmation: 1, needs_mobile_confirmation: true }))
-    await expect(sellItem('123', 150)).resolves.toMatchObject({ success: true, needs_mobile_confirmation: true })
+    const steam = await load()
+    routes['https://steamcommunity.com/market/sellitem/'] = () => json({ success: true, requires_confirmation: 1, needs_mobile_confirmation: true })
+    await expect(steam.sellItem('123', 150)).resolves.toMatchObject({ success: true, needs_mobile_confirmation: true })
+  })
+})
+
+describe('inventory', () => {
+  const servePages = (url: URL) => {
+    const contextid = /\/inventory\/\d+\/730\/(\d+)/.exec(url.pathname)![1]
+    const list = (pages as Record<string, unknown[]>)[contextid]
+    return json(url.searchParams.get('start_assetid') ? list[1] : list[0])
+  }
+
+  it('reads the same items the steamcommunity library did (golden)', async () => {
+    // Fake clock: the float pass's 700 ms pauses and the boot probe run instantly.
+    vi.useFakeTimers({ now: new Date('2026-12-07T00:00:00Z') })
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = servePages
+    const pending = steam.getInventory()
+    await vi.runAllTimersAsync()
+    const { items } = await pending
+    expect(JSON.parse(JSON.stringify(items))).toEqual(golden)
+    const first = callsTo('https://steamcommunity.com/inventory/')[0]
+    expect(first[0].href).toBe('https://steamcommunity.com/inventory/76561198000000000/730/2?l=english&count=1000')
+    expect(header(first[1], 'Referer')).toBe('https://steamcommunity.com/profiles/76561198000000000/inventory')
+  })
+
+  it('asks the probe, and does not log out on its own, when our inventory answers 403 null', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = () => json(null, 403)
+    await expect(steam.activeSellability(['1'])).rejects.toThrow('Not Logged In')
+    expect(callsTo('https://steamcommunity.com/inventory/')).toHaveLength(1)
+    // toHaveBeenCalled, not a count: an earlier test's boot probe may land here too.
+    await vi.waitFor(() => expect(callsTo('https://steamcommunity.com/my').length).toBeGreaterThan(0))
+    expect(db.clearSession).not.toHaveBeenCalled()
+    expect(steam.authStatus().loggedIn).toBe(true)
+  })
+
+  it('logs out when the probe confirms the session is gone', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/login/home/?goto=' } })
+    routes['https://steamcommunity.com/my'] = () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/login/home/?goto=%2Fmy' } })
+    await expect(steam.activeSellability(['1'])).rejects.toThrow('Not Logged In')
+    await vi.waitFor(() => expect(db.clearSession).toHaveBeenCalled())
+    expect(steam.authStatus()).toMatchObject({ loggedIn: false, session: { state: 'dead' } })
+  })
+
+  it('refreshes context 2 even when context 16 is throttled, one request per context', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = (url) => (url.pathname.endsWith('/16') ? new Response('', { status: 429 }) : servePages(url))
+    await expect(steam.refreshInventoryContexts()).resolves.toEqual({ total: 6 })
+    expect(callsTo('https://steamcommunity.com/inventory/').map(([u]) => u.pathname.split('/').pop())).toEqual(['2', '2', '16'])
+    const persisted = db.upsertItems.mock.calls.flatMap(([rows]) => rows as Array<{ assetid: string; contextid: string }>)
+    expect(persisted.map((r) => r.contextid)).toEqual(Array(6).fill('2'))
+  })
+
+  it('reports which wanted assets are still sellable', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/inventory/'] = servePages
+    const result = await steam.activeSellability(['40000000001', '40000000004', 'gone'])
+    expect([...result]).toEqual([
+      ['40000000001', false],
+      ['40000000004', true],
+    ])
+  })
+})
+
+describe('session probe', () => {
+  it('maps the /my answer onto the probe state', async () => {
+    const steam = await load()
+    await expect(steam.probeSessionNow()).resolves.toBe('valid')
+    routes['https://steamcommunity.com/my'] = () => new Response(null, { status: 429 })
+    await expect(steam.probeSessionNow()).resolves.toBe('throttled')
+    routes['https://steamcommunity.com/my'] = () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/' } })
+    await expect(steam.probeSessionNow()).resolves.toBe('unknown')
+    expect(steam.authStatus().loggedIn).toBe(true)
   })
 })

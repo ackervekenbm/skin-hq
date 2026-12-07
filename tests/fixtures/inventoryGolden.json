@@ -1,0 +1,198 @@
+[
+  {
+    "assetid": "40000000001",
+    "contextid": "2",
+    "name": "AK-47 | Redline",
+    "market_hash_name": "AK-47 | Redline (Field-Tested)",
+    "type": "Classified Rifle",
+    "icon_url": "icon-ak",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 7,
+    "pos": 1,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_Rifle",
+        "name": "Rifle",
+        "category": "Type"
+      },
+      {
+        "internal_name": "Rarity_Legendary_Weapon",
+        "name": "Classified",
+        "category": "Rarity"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Field-Tested"
+      },
+      {
+        "type": "html",
+        "value": " "
+      },
+      {
+        "type": "html",
+        "value": "<br><div id=\"sticker_info\" class=\"sticker_info\"><center><img width=64 height=48 src=\"https://cdn.example.com/lefty.png\" title=\"Sticker: Lefty (CT)\"><br>Sticker: Lefty (CT)</center></div>"
+      }
+    ],
+    "unlocks_at": "2026-11-27T00:00:00.000Z",
+    "own_float": 0.2725275754928589,
+    "own_seed": 332,
+    "own_stickers": "{\"stickers\":[],\"keychains\":[]}"
+  },
+  {
+    "assetid": "40000000002",
+    "contextid": "2",
+    "name": "AWP | Asiimov",
+    "market_hash_name": "AWP | Asiimov (Battle-Scarred)",
+    "type": "Covert Sniper Rifle",
+    "icon_url": "icon-awp",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 7,
+    "pos": 3,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_SniperRifle",
+        "name": "Sniper Rifle",
+        "category": "Type"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Battle-Scarred",
+        "color": "99ccff"
+      }
+    ],
+    "unlocks_at": "2027-07-17T03:00:00.000Z"
+  },
+  {
+    "assetid": "40000000003",
+    "contextid": "2",
+    "name": "Kilowatt Case",
+    "market_hash_name": "Kilowatt Case",
+    "type": "Base Grade Container",
+    "icon_url": "icon-case",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 0,
+    "pos": 4,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_WeaponCase",
+        "name": "Container",
+        "category": "Type"
+      }
+    ],
+    "descriptions": [],
+    "unlocks_at": "2027-07-11T02:00:00.000Z"
+  },
+  {
+    "assetid": "40000000004",
+    "contextid": "2",
+    "name": "Glock-18 | Water Elemental",
+    "market_hash_name": "Glock-18 | Water Elemental (Minimal Wear)",
+    "type": "Restricted Pistol",
+    "icon_url": "icon-glock",
+    "tradable": true,
+    "marketable": true,
+    "marketable_restriction": 0,
+    "pos": 5,
+    "tags": [
+      {
+        "internal_name": "weapon_glock",
+        "name": "Glock-18",
+        "category": "Weapon"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Minimal Wear"
+      }
+    ],
+    "unlocks_at": null
+  },
+  {
+    "assetid": "40000000006",
+    "contextid": "2",
+    "name": "Unknown",
+    "market_hash_name": "",
+    "type": "",
+    "icon_url": "",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 0,
+    "pos": 6,
+    "tags": [],
+    "descriptions": [],
+    "unlocks_at": null
+  },
+  {
+    "assetid": "40000000007",
+    "contextid": "2",
+    "name": "AK-47 | Redline",
+    "market_hash_name": "AK-47 | Redline (Field-Tested)",
+    "type": "Classified Rifle",
+    "icon_url": "icon-ak",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 7,
+    "pos": 7,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_Rifle",
+        "name": "Rifle",
+        "category": "Type"
+      },
+      {
+        "internal_name": "Rarity_Legendary_Weapon",
+        "name": "Classified",
+        "category": "Rarity"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Field-Tested"
+      },
+      {
+        "type": "html",
+        "value": " "
+      },
+      {
+        "type": "html",
+        "value": "<br><div id=\"sticker_info\" class=\"sticker_info\"><center><img width=64 height=48 src=\"https://cdn.example.com/lefty.png\" title=\"Sticker: Lefty (CT)\"><br>Sticker: Lefty (CT)</center></div>"
+      }
+    ],
+    "unlocks_at": "2026-11-27T00:00:00.000Z"
+  },
+  {
+    "assetid": "40000000005",
+    "contextid": "16",
+    "name": "M4A4 | Howl",
+    "market_hash_name": "M4A4 | Howl (Factory New)",
+    "type": "Contraband Rifle",
+    "icon_url": "icon-m4",
+    "tradable": false,
+    "marketable": false,
+    "marketable_restriction": 0,
+    "pos": 1,
+    "tags": [
+      {
+        "internal_name": "CSGO_Type_Rifle",
+        "name": "Rifle",
+        "category": "Type"
+      }
+    ],
+    "descriptions": [
+      {
+        "type": "html",
+        "value": "Exterior: Factory New"
+      }
+    ],
+    "unlocks_at": null
+  }
+]

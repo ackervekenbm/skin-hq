@@ -1,0 +1,109 @@
+{
+  "2": [
+    {
+      "assets": [
+        { "appid": 730, "contextid": "2", "assetid": "40000000001", "classid": "310776", "instanceid": "302028390", "amount": "1" },
+        { "appid": 730, "contextid": "2", "currencyid": "999", "classid": "900", "instanceid": "0", "amount": "5" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000002", "classid": "310777", "instanceid": "480085569", "amount": "1" }
+      ],
+      "descriptions": [
+        {
+          "appid": 730, "classid": "310776", "instanceid": "302028390", "currency": 0, "background_color": "",
+          "icon_url": "icon-ak", "tradable": 0, "marketable": 0, "commodity": 0,
+          "name": "AK-47 | Redline", "name_color": "D2D2D2", "type": "Classified Rifle",
+          "market_name": "AK-47 | Redline (Field-Tested)", "market_hash_name": "AK-47 | Redline (Field-Tested)",
+          "market_tradable_restriction": 7, "market_marketable_restriction": 7,
+          "descriptions": [
+            { "type": "html", "value": "Exterior: Field-Tested", "name": "exterior_wear" },
+            { "type": "html", "value": " ", "name": "blank" },
+            { "type": "html", "value": "<br><div id=\"sticker_info\" class=\"sticker_info\"><center><img width=64 height=48 src=\"https://cdn.example.com/lefty.png\" title=\"Sticker: Lefty (CT)\"><br>Sticker: Lefty (CT)</center></div>", "name": "sticker_info" }
+          ],
+          "owner_descriptions": [
+            { "type": "html", "value": " " },
+            { "type": "html", "value": "Tradable/Marketable After [date]1795737600[/date]", "color": "ff4040" }
+          ],
+          "tags": [
+            { "category": "Type", "internal_name": "CSGO_Type_Rifle", "localized_category_name": "Type", "localized_tag_name": "Rifle" },
+            { "category": "Rarity", "internal_name": "Rarity_Legendary_Weapon", "localized_category_name": "Quality", "localized_tag_name": "Classified", "color": "d32ce6" }
+          ]
+        },
+        {
+          "appid": 730, "classid": "310777", "instanceid": "480085569", "currency": 0, "background_color": "",
+          "icon_url": "icon-awp", "tradable": 0, "marketable": 0, "commodity": 0,
+          "name": "AWP | Asiimov", "name_color": "D2D2D2", "type": "Covert Sniper Rifle",
+          "market_name": "AWP | Asiimov (Battle-Scarred)", "market_hash_name": "AWP | Asiimov (Battle-Scarred)",
+          "market_marketable_restriction": "7",
+          "descriptions": [{ "type": "html", "value": "Exterior: Battle-Scarred", "color": "99ccff" }],
+          "owner_descriptions": [
+            { "type": "html", "value": " " },
+            { "type": "html", "value": "Tradable/Marketable After 17 Jul @ 3:00am", "color": "ff4040" }
+          ],
+          "tags": [{ "category": "Type", "internal_name": "CSGO_Type_SniperRifle", "name": "Sniper Rifle" }]
+        },
+        { "appid": 730, "classid": "900", "instanceid": "0", "currency": 1, "name": "Coins", "type": "", "tradable": 1, "marketable": 0 }
+      ],
+      "asset_properties": [
+        {
+          "appid": 730, "contextid": "2", "assetid": "40000000001",
+          "asset_properties": [
+            { "propertyid": 1, "int_value": "332", "name": "Pattern Template" },
+            { "propertyid": 2, "float_value": "0.272527575492858887", "name": "Wear Rating" },
+            { "propertyid": 6, "string_value": "88983C261E354089909FA87281A089B88CB03419267C8BC8448AE09EF890B9EB1FF4", "name": "Item Certificate" }
+          ]
+        }
+      ],
+      "more_items": 1,
+      "last_assetid": "40000000002",
+      "total_inventory_count": 4,
+      "success": 1,
+      "rwgrsn": -2
+    },
+    {
+      "assets": [
+        { "appid": 730, "contextid": "2", "assetid": "40000000003", "classid": "310778", "amount": "1" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000004", "classid": "310779", "instanceid": "188530139", "amount": "1" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000006", "classid": "999999", "instanceid": "0", "amount": "1" },
+        { "appid": 730, "contextid": "2", "assetid": "40000000007", "classid": "310776", "instanceid": "302028390", "amount": "1" }
+      ],
+      "descriptions": [
+        {
+          "appid": 730, "classid": "310778", "currency": 0, "icon_url": "icon-case", "tradable": 0, "marketable": 0, "commodity": 1,
+          "name": "Kilowatt Case", "type": "Base Grade Container",
+          "market_name": "Kilowatt Case", "market_hash_name": "Kilowatt Case",
+          "owner_descriptions": [{ "type": "html", "value": "Tradable/Marketable After Jul 11, 2027 (2:00:00)", "color": "ff4040" }],
+          "tags": [{ "category": "Type", "internal_name": "CSGO_Type_WeaponCase", "localized_category_name": "Type", "localized_tag_name": "Container" }]
+        },
+        {
+          "appid": 730, "classid": "310779", "instanceid": "188530139", "currency": 0, "icon_url": "icon-glock", "tradable": 1, "marketable": 1, "commodity": 0,
+          "name": "Glock-18 | Water Elemental", "type": "Restricted Pistol",
+          "market_name": "Glock-18 | Water Elemental (Minimal Wear)", "market_hash_name": "Glock-18 | Water Elemental (Minimal Wear)",
+          "market_tradable_restriction": 7, "market_marketable_restriction": 0,
+          "descriptions": [{ "type": "html", "value": "Exterior: Minimal Wear" }],
+          "tags": [{ "category": "Weapon", "internal_name": "weapon_glock", "localized_category_name": "Weapon", "localized_tag_name": "Glock-18" }]
+        }
+      ],
+      "total_inventory_count": 4,
+      "success": 1,
+      "rwgrsn": -2
+    }
+  ],
+  "16": [
+    {
+      "assets": [
+        { "appid": 730, "contextid": "16", "assetid": "40000000005", "classid": "310780", "instanceid": "0", "amount": "1" }
+      ],
+      "descriptions": [
+        {
+          "appid": 730, "classid": "310780", "instanceid": "0", "currency": 0, "icon_url": "icon-m4", "tradable": 0, "marketable": 0, "commodity": 0,
+          "name": "M4A4 | Howl", "type": "Contraband Rifle",
+          "market_name": "M4A4 | Howl (Factory New)", "market_hash_name": "M4A4 | Howl (Factory New)",
+          "descriptions": [{ "type": "html", "value": "Exterior: Factory New" }],
+          "tags": [{ "category": "Type", "internal_name": "CSGO_Type_Rifle", "localized_category_name": "Type", "localized_tag_name": "Rifle" }]
+        }
+      ],
+      "total_inventory_count": 1,
+      "success": 1,
+      "rwgrsn": -2
+    }
+  ]
+}
