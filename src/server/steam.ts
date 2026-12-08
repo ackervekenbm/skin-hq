@@ -3,7 +3,7 @@
 
 import { EAuthSessionGuardType, EAuthTokenPlatformType, LoginSession } from 'steam-session'
 import type { StartSessionResponse } from 'steam-session/dist/interfaces-external'
-import { clearSession, getItem, loadSession, pruneItemsExcept, saveSession, upsertItems } from './db'
+import { clearSession, getItem, listItems, loadSession, pruneItemsExcept, saveSession, upsertItems } from './db'
 import { decodeSsrOrderbook } from './orderbook'
 import { attachedFromDescriptions, inspectFromProperties, type OwnItemFloat } from './floats'
 import { unlockDate } from './locks'
@@ -346,18 +346,29 @@ function mapItem(item: SteamItem, contextid: string): InventoryItem {
   }
 }
 
+// An empty answer while items are still stored in that context is often a Steam
+// hiccup or a briefly private inventory, so read once more before it may prune
+// them (#132). A second empty answer is trusted: everything really left.
+async function readContext(contextid: string): Promise<SteamItem[]> {
+  const items = await steamWeb.inventoryContents(contextid, 3)
+  if (items.length > 0 || !listItems().some((r) => r.contextid === contextid)) return items
+  console.warn(`[inventory] context ${contextid} came back empty while items are stored there, reading it again`)
+  await sleep(700)
+  return steamWeb.inventoryContents(contextid, 3)
+}
+
 export async function getInventory(): Promise<{ items: InventoryItem[]; total: number }> {
   requireSession()
   const byId = new Map<string, InventoryItem>()
 
-  const inv2 = await steamWeb.inventoryContents(CONTEXTID, 3)
+  const inv2 = await readContext(CONTEXTID)
   for (const item of inv2) byId.set(item.assetid, mapItem(item, CONTEXTID))
 
   let sawEverything = false
   try {
     // Context 16 (currently listed/on-market items) is an enhancement — a
     // transient failure here must not fail the whole inventory sync.
-    const inv16 = await steamWeb.inventoryContents('16', 3)
+    const inv16 = await readContext('16')
     for (const item of inv16) if (!byId.has(item.assetid)) byId.set(item.assetid, mapItem(item, '16'))
     sawEverything = true
   } catch (err) {
@@ -368,9 +379,9 @@ export async function getInventory(): Promise<{ items: InventoryItem[]; total: n
 
   const items = [...byId.values()]
   persistItems(items)
-  // Only a read that saw both contexts knows what left. An empty answer is
-  // treated as a Steam glitch, never as "everything is gone".
-  if (sawEverything && items.length > 0) {
+  // Only a read that saw both contexts knows what left (empty answers were
+  // confirmed by readContext).
+  if (sawEverything) {
     const pruned = pruneItemsExcept(items.map((i) => i.assetid))
     if (pruned > 0) console.info(`[inventory] removed ${pruned} item(s) no longer in the inventory`)
   }
