@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { bestCashOut, csfloatNetFromPrice, plausibleRate, steamBuyerPriceFromSeller, steamNetFromBuyerPrice, usdToEurCents } from '../src/server/fees'
-import { skinportNetFromPrice } from '../src/shared/fees'
+import { skinportNetFromPrice, underpriced } from '../src/shared/fees'
+import { usdToCents } from '../src/shared/money'
 
 describe('steamBuyerPriceFromSeller', () => {
   it('charges the 5% transaction fee and 10% publisher fee on top', () => {
@@ -107,4 +108,30 @@ describe('bestCashOut', () => {
     expect(bestCashOut({ steam: 0, csfloat: null })).toBeNull()
     expect(bestCashOut({})).toBeNull()
   })
+})
+
+describe('underpriced', () => {
+  // Floor €10.00 at 1.10 = $11.00; 80% of it is $8.80.
+  it('is true only more than 20% under the CSFloat floor', () => {
+    expect(underpriced(880, 1000, null, 1.1)).toBe(false)
+    expect(underpriced(879, 1000, null, 1.1)).toBe(true)
+  })
+
+  it('falls back to the Steam net, and is false with no price to compare with', () => {
+    const steamNetUsd = Math.round(steamNetFromBuyerPrice(1150) * 1.1)
+    expect(underpriced(Math.floor(steamNetUsd * 0.8), null, 1150, 1.1)).toBe(false)
+    expect(underpriced(Math.floor(steamNetUsd * 0.8) - 1, 0, 1150, 1.1)).toBe(true)
+    expect(underpriced(3, null, null, 1.1)).toBe(false)
+  })
+})
+
+describe('usdToCents', () => {
+  it.each([
+    ['12.34', 1234],
+    ['$12', 1200],
+    [' 1234.5 ', 123450],
+    ['0.03', 3],
+  ])('reads %j', (input, cents) => expect(usdToCents(input)).toBe(cents))
+
+  it.each(['12,34', '1,234.56', '12.345', '1e3', '0', '', '-1', '12.'])('refuses %j', (input) => expect(usdToCents(input)).toBeNull())
 })

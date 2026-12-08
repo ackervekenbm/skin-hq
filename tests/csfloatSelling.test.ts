@@ -130,7 +130,7 @@ describe('whose stall', () => {
 describe('refreshCsfloat', () => {
   it('reads the stall before the trades, and imports website listings as external', async () => {
     db.upsertItems([item('1')])
-    setStall(stallRow('1'), stallRow('2', Number(LID)), { id: 'x', item: {} })
+    setStall(stallRow('1'), stallRow('2', Number(LID)))
     expect(await cs.refreshCsfloat()).toEqual({ ok: true, notes: [] })
     const order = fetchMock.mock.calls.map(([u, i]) => routeOf(u, i)).filter((r) => r === 'stall' || r === 'trades')
     expect(order).toEqual(['stall', 'trades'])
@@ -186,6 +186,44 @@ describe('refreshCsfloat', () => {
     age('1', 60_000)
     await cs.refreshCsfloat()
     expect(get('1')).toMatchObject({ misses: 1 })
+  })
+
+  it.each([
+    ['a listing', () => setStall({ id: LID, price: 1, item: { market_hash_name: AK } })],
+    ['a sale', () => setTrades({ id: 'T9', state: 'queued', contract: { item: {} } })],
+  ])('refuses the whole answer when %s has no asset id: nothing dropped or freed', async (_what, arrange) => {
+    row('1', { misses: 1 })
+    row('2', { state: 'sold', misses: 1 })
+    age('1', 60_000)
+    age('2', 60_000)
+    arrange()
+    expect(await cs.refreshCsfloat()).toMatchObject({ ok: false, error: expect.stringMatching(/without an asset id/) })
+    expect([get('1')?.misses, get('2')?.state]).toEqual([1, 'sold'])
+  })
+
+  it('reads the trades page by page, and drops a sale whose own trade ended even when the pages are cut', async () => {
+    row('1', { state: 'sold', trade_id: 'T7' })
+    row('2', { misses: 1 })
+    age('1', 60_000)
+    age('2', 60_000)
+    setTrades(...Array.from({ length: 49 }, (_, n) => ({ ...trade(String(5000 + n), 'verified'), id: `X${n}` })), { ...trade('1', 'verified'), id: 'T7' })
+    await cs.refreshCsfloat()
+    expect(calls('trades').map(([u]) => new URL(String(u)).searchParams.get('page'))).toEqual(['0', '1', '2', '3', '4'])
+    expect(get('1')).toBeUndefined()
+    expect(get('2')).toMatchObject({ misses: 1 }) // cut: a miss proves nothing
+  })
+
+  it('does not import back a listing delisted while the pass ran', async () => {
+    row('1')
+    age('1', 60_000)
+    routes.stall = [
+      async () => {
+        expect((await cs.delistOnCsfloat('1')).status).toBe(200)
+        return json({ data: [stallRow('1')] })
+      },
+    ]
+    await cs.refreshCsfloat()
+    expect(get('1')).toBeUndefined()
   })
 
   it('keeps every row when a read fails', async () => {
@@ -279,7 +317,7 @@ describe('cross-venue conflicts', () => {
     await cs.refreshCsfloat()
     expect(get('1')?.conflict).toBe('listed on Steam and CSFloat: delist one (CSFloat delist failed: listing not found)')
     expect(cs.csfloatGrid(db.listCsfloatListings())?.todo).toEqual([
-      expect.objectContaining({ assetid: '1', state: 'listed', conflict: expect.stringMatching(/^listed on Steam and CSFloat/) }),
+      expect.objectContaining({ assetid: '1', conflict: expect.stringMatching(/^listed on Steam and CSFloat/) }),
     ])
   })
 
@@ -525,6 +563,22 @@ describe('csfloatGrid', () => {
       ['2', AK, null],
       ['4', AK, null],
     ])
+  })
+})
+
+describe('the underprice guard', () => {
+  it('refuses a price more than 20% under the CSFloat floor unless consent names that exact price', async () => {
+    db.upsertItems([item('1')])
+    db.insertPriceSnapshot({ market_hash_name: AK, provider: 'csfloat', lowest_cents: 1000 })
+    const { cachedEurUsd } = await import('../src/server/price')
+    const floorUsd = Math.round(1000 * cachedEurUsd().rate)
+    const low = Math.floor(floorUsd * 0.8) - 1
+    expect(await cs.listOnCsfloat('1', low)).toMatchObject({ status: 409, body: { below_floor: true } })
+    expect(await cs.listOnCsfloat('1', low, low + 1)).toMatchObject({ status: 409 })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect((await cs.listOnCsfloat('1', low, low)).status).toBe(200)
+    await cs.refreshCsfloat()
+    db.db.exec('DELETE FROM price_snapshots')
   })
 })
 

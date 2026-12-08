@@ -6,8 +6,9 @@
 
 import { useState } from 'react'
 import { postJson } from './api'
-import { eurosToCents, formatEuro, formatUsd, relTime } from './format'
-import { csfloatNetFromPrice, steamNetFromBuyerPrice } from '../shared/fees'
+import { formatEuro, formatUsd, relTime } from './format'
+import { csfloatNetFromPrice, underpriced } from '../shared/fees'
+import { usdToCents } from '../shared/money'
 
 export interface CsfloatItemState {
   state: 'creating' | 'listed' | 'sold'
@@ -19,7 +20,6 @@ export interface CsfloatItemState {
 export interface CsfloatTodo {
   assetid: string
   name: string
-  state: CsfloatItemState['state']
   price_usd_cents: number
   sold_at: string | null
   trade_url: string | null
@@ -49,7 +49,8 @@ interface Props {
 
 export function CsfloatBox({ item, info, log, refresh }: Props) {
   const [typed, setTyped] = useState('')
-  const [consent, setConsent] = useState(false)
+  // The price the "list under the market anyway" tick was given for: consent holds for that price only.
+  const [consentCents, setConsentCents] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (!info) return <p className="hint">CSFloat is off: set CSFLOAT_API_KEY to sell there.</p>
@@ -67,7 +68,7 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
       const r = await postJson<{ uncertain?: boolean; message?: string }>(path, body)
       log(r.uncertain ? 'warn' : 'ok', `${what}: ${done(r)}`)
       setTyped('')
-      setConsent(false)
+      setConsentCents(null)
     } catch (err) {
       const message = (err as Error).message
       setError(message)
@@ -104,35 +105,38 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
           <button
             className="btn btn-ghost"
             disabled={busy || !cs.listing_id}
-            title={cs.listing_id ? undefined : 'CSFloat gave no usable listing id: delist it on the CSFloat website'}
             onClick={() => void send('/api/csfloat/delist', { assetid: item.assetid }, `delist ${item.name} on CSFloat`, () => 'done')}
           >
             {busy ? 'Sending…' : 'Delist'}
           </button>
         </div>
+        {!cs.listing_id && <p className="hint hint-warn">CSFloat gave no usable listing id: delist it on the CSFloat website.</p>}
         {error && <p className="hint hint-err">{error}</p>}
         <p className="footnote">To change the price, delist it and list it again.</p>
       </div>
     )
   }
 
-  const cents = eurosToCents(typed.replace(/\$/g, ''))
+  const cents = usdToCents(typed)
   const floorEur = item.prices.csfloat?.lowest_cents
-  const floorUsd = floorEur != null ? Math.round(floorEur * rate) : null
-  const steamEur = item.prices.steam?.lowest_cents
+  const floorUsd = floorEur != null && floorEur > 0 ? Math.round(floorEur * rate) : null
   // Bots snipe underpriced buy-now listings: more than 20% under the floor (or the Steam net) needs a tick.
-  const ref = floorUsd ?? (steamEur != null ? Math.round(steamNetFromBuyerPrice(steamEur) * rate) : null)
-  const under = cents != null && ref != null && cents < Math.floor(ref * 0.8)
+  const under = cents != null && underpriced(cents, floorEur, item.prices.steam?.lowest_cents, rate)
+  const consent = cents != null && consentCents === cents
   const list = () =>
     cents != null &&
-    void send('/api/csfloat/list', { assetid: item.assetid, price_usd_cents: cents }, `list ${item.name} on CSFloat @ ${formatUsd(cents)}`, (r) =>
+    !(under && !consent) &&
+    void send('/api/csfloat/list', { assetid: item.assetid, price_usd_cents: cents, accept_below_floor_cents: under ? cents : null }, `list ${item.name} on CSFloat @ ${formatUsd(cents)}`, (r) =>
       r.uncertain ? (r.message ?? 'checking whether it went through') : 'listed',
     )
   return (
     <div className="csfloat-box">
       {floorUsd != null && (
         <div className="quick-prices">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTyped((floorUsd / 100).toFixed(2))}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+              setTyped((floorUsd / 100).toFixed(2))
+              setConsentCents(null)
+            }}>
             CSFloat floor <span className="quick-price-value">≈ {formatUsd(floorUsd)}</span>
           </button>
         </div>
@@ -141,9 +145,12 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
         <input
           placeholder="Buyer pays in $"
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            setConsentCents(null)
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !(under && !consent)) list()
+            if (e.key === 'Enter') list()
           }}
           disabled={busy}
           inputMode="decimal"
@@ -154,6 +161,7 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
           {busy ? 'Sending…' : 'List on CSFloat'}
         </button>
       </div>
+      {typed.trim() !== '' && cents == null && <p className="hint hint-err">Type a dollar amount like 1234.56 (a dot, at most two decimals).</p>}
       {cents != null && (
         <p className="footnote mono">
           {eur(cents)} · you get {eur(csfloatNetFromPrice(cents))} after the 2% fee ({rateText})
@@ -161,7 +169,8 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
       )}
       {under && (
         <label className="hint hint-warn">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> List more than 20% under{' '}
+          <input type="checkbox" checked={consent} onChange={(e) => setConsentCents(e.target.checked ? cents : null)} /> List{' '}
+          {formatUsd(cents!)} more than 20% under{' '}
           {floorUsd != null ? 'the CSFloat floor' : 'the Steam price'} anyway
         </label>
       )}

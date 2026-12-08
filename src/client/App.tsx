@@ -918,10 +918,14 @@ export default function App() {
           </p>
           <div className="c-foot-right">
             <span className={`badge${stateTone(state)}`}>
-              {state === 'csfloat_listed' && item.csfloat ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}` : ITEM_STATE_LABEL[state]}
+              {state === 'csfloat_listed' && item.csfloat
+                ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}${grid?.csfloat ? ` (≈ ${formatEuro(Math.round(item.csfloat.price_usd_cents / grid.csfloat.eur_usd))})` : ''}`
+                : ITEM_STATE_LABEL[state]}
             </span>
             <button className="btn btn-primary" onClick={() => openDetail(item)}>
-              {state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
+              {state === 'csfloat_sold'
+                ? 'Deliver'
+                : state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
                 ? 'Manage listing'
                 : state === 'rejected'
                   ? 'Try again'
@@ -1125,7 +1129,7 @@ export default function App() {
             </div>
           )}
 
-          {(sellable || onCsfloat) && (
+          {((sellable && grid?.csfloat) || onCsfloat) && (
             <div className="venue-switch" role="group" aria-label="Sell on">
               {(['steam', 'csfloat'] as const).map((v) => (
                 <button
@@ -1134,7 +1138,6 @@ export default function App() {
                   className={`btn btn-sm ${shownVenue === v ? 'btn-primary' : 'btn-ghost'}`}
                   aria-pressed={shownVenue === v}
                   disabled={v === 'steam' ? onCsfloat : !grid?.csfloat}
-                  title={v === 'csfloat' && !grid?.csfloat ? 'set CSFLOAT_API_KEY' : undefined}
                   onClick={() => setVenue(v)}
                 >
                   {v === 'steam' ? 'Steam' : 'CSFloat'}

@@ -22,7 +22,8 @@ import {
   type CsfloatListingRow,
 } from './db'
 import { CSFLOAT_API, csfloatCooldownMs, csfloatRequest, rowsOf, type CSFloatAnswer } from './csfloat'
-import { cachedEurUsd, eurUsdRate } from './price'
+import { cachedEurUsd, eurUsdRate, registeredSnapshots } from './price'
+import { underpriced } from '../shared/fees'
 import { isSteamId } from './guard'
 import { assetHeld, BUSY_MESSAGE, holdAsset, releaseAsset } from './selling'
 import { lastFullInventoryRead } from './steam'
@@ -36,6 +37,8 @@ export const MIN_PRICE_USD_CENTS = 3
 export const MAX_PRICE_USD_CENTS = 10_000_000
 const STALL_LIMIT = 500
 const TRADES_LIMIT = 50
+// Trades are read page by page until a short page, at most this many.
+const TRADES_PAGES = 5
 // A 'creating' row is dropped only after two stall reads that miss it, the later one this long after the create.
 const CREATING_DROP_MS = 5 * 60_000
 // A trade is open (the item is sold and owed) unless it ended in one of these.
@@ -102,12 +105,33 @@ export interface CsfloatRefresh {
   ok: boolean
   error?: string
   fatal?: boolean
+  /** Nothing was asked: the shared CSFloat cooldown is running. */
+  paused?: boolean
   /** One line per automatic delist, for the sync log. */
   notes: string[]
 }
 
 let inflight: Promise<CsfloatRefresh> | null = null
 const loggedStates = new Set<string>()
+// When SkinHQ took each asset off CSFloat: a pass that read the stall before
+// that must not import the listing back (as a phantom external row).
+const delistedAt = new Map<string, number>()
+
+function forgetListing(assetid: string): void {
+  deleteCsfloatListings([assetid])
+  delistedAt.set(assetid, Date.now())
+}
+
+async function readTrades(): Promise<{ rows: TradeRow[]; cut: boolean } | Failure> {
+  const rows: TradeRow[] = []
+  for (let page = 0; page < TRADES_PAGES; page++) {
+    const got = await readRows<TradeRow>(`${CSFLOAT_API}/me/trades?role=seller&limit=${TRADES_LIMIT}&page=${page}`, 'trades')
+    if (!Array.isArray(got)) return got
+    rows.push(...got)
+    if (got.length < TRADES_LIMIT) return { rows, cut: false }
+  }
+  return { rows, cut: true }
+}
 
 /**
  * Reads the stall, then your sales (in that order: a listing that sells
@@ -128,22 +152,31 @@ async function pass(): Promise<CsfloatRefresh> {
   void eurUsdRate() // warms the cache buildGrid reads
   const fail = (f: Failure): CsfloatRefresh => {
     console.warn(`[csfloat] refresh failed: ${f.error}`)
-    return { ok: false, error: f.error, fatal: f.fatal, notes: [] }
+    return { ok: false, error: f.error, fatal: f.fatal, paused: f.paused, notes: [] }
   }
+  for (const [asset, at] of delistedAt) if (at < passStart - 3_600_000) delistedAt.delete(asset)
   const owner = await stallOwner()
   if (!('id' in owner)) return fail(owner)
   const stall = await readRows<StallRow>(`${CSFLOAT_API}/users/${owner.id}/stall?limit=${STALL_LIMIT}`)
   if (!Array.isArray(stall)) return fail(stall)
-  const trades = await readRows<TradeRow>(`${CSFLOAT_API}/me/trades?role=seller&limit=${TRADES_LIMIT}`, 'trades')
-  if (!Array.isArray(trades)) return fail(trades)
-  reconcile(passStart, stall, trades)
-  return { ok: true, notes: await resolveConflicts() }
+  const trades = await readTrades()
+  if (!('rows' in trades)) return fail(trades)
+  // A row we can't place would look like a delisting: refuse the whole answer instead.
+  if (stall.some((l) => !assetOf(l.item?.asset_id)) || trades.rows.some((t) => !assetOf(t.contract?.item?.asset_id))) {
+    return fail({ ok: false, error: 'CSFloat answered in an unexpected format (a listing or sale without an asset id)', fatal: true })
+  }
+  reconcile(passStart, stall, trades.rows, trades.cut)
+  const notes = await resolveConflicts()
+  for (const note of notes) console.info(`[csfloat] ${note}`)
+  return { ok: true, notes }
 }
 
-export function reconcile(passStart: number, stall: StallRow[], trades: TradeRow[]): void {
+function reconcile(passStart: number, stall: StallRow[], trades: TradeRow[], tradesCut: boolean): void {
   // A full page may be cut off: what is missing from it proves nothing.
-  const cut = stall.length >= STALL_LIMIT || trades.length >= TRADES_LIMIT
+  const cut = stall.length >= STALL_LIMIT || tradesCut
   const open = new Map<string, TradeRow & { state: string }>()
+  // Ids of trades that ended: a sold row whose own trade ended goes even on a cut page.
+  const finished = new Set<string>()
   for (const t of trades) {
     const state = typeof t.state === 'string' ? t.state : 'unknown'
     if (!KNOWN_TRADES.has(state) && !loggedStates.has(state)) {
@@ -151,7 +184,9 @@ export function reconcile(passStart: number, stall: StallRow[], trades: TradeRow
       console.warn(`[csfloat] unknown trade state "${state}", treated as open`)
     }
     const asset = assetOf(t.contract?.item?.asset_id)
-    if (asset && !TERMINAL_TRADES.has(state) && !open.has(asset)) open.set(asset, { ...t, state })
+    if (TERMINAL_TRADES.has(state)) {
+      if (t.id != null) finished.add(String(t.id))
+    } else if (asset && !open.has(asset)) open.set(asset, { ...t, state })
   }
   const listed = new Map<string, StallRow>()
   for (const l of stall) {
@@ -162,7 +197,7 @@ export function reconcile(passStart: number, stall: StallRow[], trades: TradeRow
   // Rows a list/delist wrote during this pass, or is writing now, are that action's to settle.
   const skip = (asset: string): boolean => {
     const row = rows.get(asset)
-    return assetHeld(asset) || (row != null && Date.parse(row.updated_at) >= passStart)
+    return assetHeld(asset) || (row != null && Date.parse(row.updated_at) >= passStart) || (delistedAt.get(asset) ?? -1) >= passStart
   }
   const base = (asset: string, item: CsfItem | undefined) => {
     const row = rows.get(asset)
@@ -204,10 +239,15 @@ export function reconcile(passStart: number, stall: StallRow[], trades: TradeRow
         sold_at: null,
       })
     }
+    const ended = [...rows.values()]
+      .filter((r) => r.state === 'sold' && r.trade_id != null && finished.has(r.trade_id))
+      .map((r) => r.assetid)
+      .filter((a) => !open.has(a) && !listed.has(a) && !skip(a))
+    deleteCsfloatListings(ended)
     if (cut) return
     const gone: string[] = []
     for (const row of rows.values()) {
-      if (open.has(row.assetid) || listed.has(row.assetid) || skip(row.assetid)) continue
+      if (open.has(row.assetid) || listed.has(row.assetid) || skip(row.assetid) || ended.includes(row.assetid)) continue
       // Two reads in a row must miss a row before it goes (the stall can lag a
       // create); a 'creating' one also has to be 5 minutes old.
       const misses = row.misses + 1
@@ -251,7 +291,7 @@ async function resolveConflicts(): Promise<string[]> {
       let answer: CSFloatAnswer
       try {
         answer = await deleteListing(row)
-        if (answer.ok) deleteCsfloatListings([row.assetid])
+        if (answer.ok) forgetListing(row.assetid)
       } finally {
         releaseAsset(row.assetid)
       }
@@ -293,7 +333,7 @@ export const isUsdPrice = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= MIN_PRICE_USD_CENTS && v <= MAX_PRICE_USD_CENTS
 
 /** Lists one asset as buy now at `price` USD cents (what the buyer pays). */
-export async function listOnCsfloat(assetid: string, price: number): Promise<RouteAnswer> {
+export async function listOnCsfloat(assetid: string, price: number, acceptBelowFloor: number | null = null): Promise<RouteAnswer> {
   const off = offRefusal()
   if (off) return off
   const item = getItem(assetid)
@@ -309,8 +349,13 @@ export async function listOnCsfloat(assetid: string, price: number): Promise<Rou
             ? 'already on CSFloat'
             : null
   if (why) return { status: 409, body: { error: why } }
-  if (!holdAsset(assetid)) return { status: 409, body: { error: BUSY_MESSAGE } }
   const name = item!.market_hash_name
+  // The same rule as the client's tick-box; consent holds for the exact price it was given for.
+  const prices = registeredSnapshots().byItem.get(name)
+  if (underpriced(price, prices?.get('csfloat')?.lowest_cents, prices?.get('steam')?.lowest_cents, cachedEurUsd().rate) && acceptBelowFloor !== price) {
+    return { status: 409, body: { error: 'more than 20% under the market: tick the box to list at this price', below_floor: true } }
+  }
+  if (!holdAsset(assetid)) return { status: 409, body: { error: BUSY_MESSAGE } }
   try {
     // CSFloat has no idempotency key: this row is the token that stops a second create.
     upsertCsfloatListing({ assetid, listing_id: null, market_hash_name: name, price_usd_cents: price, state: 'creating', seen_in_inventory: 1 })
@@ -355,7 +400,7 @@ export async function delistOnCsfloat(assetid: string): Promise<RouteAnswer> {
   let answer: CSFloatAnswer
   try {
     answer = await deleteListing(row)
-    if (answer.ok) deleteCsfloatListings([assetid])
+    if (answer.ok) forgetListing(assetid)
   } finally {
     releaseAsset(assetid)
   }
@@ -375,7 +420,6 @@ export async function delistOnCsfloat(assetid: string): Promise<RouteAnswer> {
 export interface CsfloatTodo {
   assetid: string
   name: string
-  state: CsfloatListingRow['state']
   price_usd_cents: number
   sold_at: string | null
   /** The buyer's Steam trade link, only when it has the expected shape. */
@@ -403,7 +447,6 @@ export function csfloatGrid(rows: CsfloatListingRow[]): CsfloatGrid | null {
       .map((r) => ({
         assetid: r.assetid,
         name: getItem(r.assetid)?.name ?? r.market_hash_name ?? r.assetid,
-        state: r.state,
         price_usd_cents: r.price_usd_cents,
         sold_at: r.sold_at,
         trade_url: r.trade_url && TRADE_URL.test(r.trade_url) ? r.trade_url : null,
@@ -417,8 +460,9 @@ export function csfloatGrid(rows: CsfloatListingRow[]): CsfloatGrid | null {
 const POLL_MIN = Number(process.env.SKINHQ_CSFLOAT_POLL_MIN ?? 5)
 const MAX_DELAY_MS = 60 * 60_000
 
-/** The wait before the next poll: the base after a success, doubled on a 429, the cap after a rejected key. */
+/** The wait before the next poll: the base after a success, doubled on a 429, the cap after a rejected key, the rest of a pause. */
 export function nextDelay(r: CsfloatRefresh, delay: number, base: number): number {
+  if (r.paused) return Math.max(base, csfloatCooldownMs())
   const next = r.ok ? base : /\b429\b/.test(r.error ?? '') ? Math.min(delay * 2, MAX_DELAY_MS) : r.fatal ? MAX_DELAY_MS : base
   return Math.max(next, csfloatCooldownMs())
 }

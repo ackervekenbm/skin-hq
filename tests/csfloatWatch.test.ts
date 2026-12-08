@@ -64,6 +64,10 @@ describe('the shared CSFloat cooldown', () => {
     expect(await cs.refreshCsfloat()).toMatchObject({ ok: false, fatal: true })
     expect(await csfloat.getItem('X', { detail: true })).toMatchObject({ error: expect.stringMatching(/paused/) })
     expect(csfloatCalls()).toBe(1)
+    // The next poll is skipped as paused and waits out the rest of the 1 h pause.
+    const paused = await cs.refreshCsfloat()
+    expect(paused).toMatchObject({ ok: false, paused: true })
+    expect(cs.nextDelay(paused, 300_000, 300_000)).toBeGreaterThan(3_500_000)
   })
 })
 
@@ -76,6 +80,8 @@ describe('nextDelay', () => {
     expect(cs.nextDelay({ ok: false, error: 'CSFloat rate-limited (HTTP 429)', fatal: true, notes: [] }, 3_000_000, base)).toBe(3_600_000)
     expect(cs.nextDelay({ ok: false, error: 'CSFloat rejected the API key (HTTP 401)', fatal: true, notes: [] }, base, base)).toBe(3_600_000)
     expect(cs.nextDelay({ ok: false, error: 'CSFloat unavailable (HTTP 503)', notes: [] }, base, base)).toBe(base)
+    // A skip during a short shared pause waits the base, not the hour.
+    expect(cs.nextDelay({ ok: false, error: 'CSFloat paused', fatal: true, paused: true, notes: [] }, 1_200_000, base)).toBe(base)
   })
 })
 

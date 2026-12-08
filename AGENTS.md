@@ -194,17 +194,22 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 - `src/server/csfloatSelling.ts` — selling on CSFloat. A CSFloat listing or
   sale stays in the Steam inventory, so the `csfloat_listings` row is what
   blocks Steam selling. Routes `/api/csfloat/list` (pre-checks: in items,
-  context 2, tradable, not on Steam or awaiting, no row; a `creating` row is
+  context 2, tradable, not on Steam or awaiting, no row, and not >20% under
+  the market (`underpriced` in `shared/fees.ts`, the client's tick-box rule)
+  unless `accept_below_floor_cents` is that exact price; a `creating` row is
   written before the POST and kept on a timeout/5xx → 202 `uncertain`) and
   `/api/csfloat/delist` (only a 2xx removes the row; a 404 runs a pass and
   says "it sold" when it did). `refreshCsfloat()` (single flight; in the
   sync's listings phase, after list/delist, and every
   `SKINHQ_CSFLOAT_POLL_MIN` via `startCsfloatWatch`): `/me` (required,
   cached; a Steam id other than the session's stops the pass and the routes),
-  then the stall, then `/me/trades` (in that order), then `reconcile`: open
+  then the stall, then `/me/trades` (in that order; trades paged until a short
+  page, at most 5), and a listing or trade without an asset id fails the
+  whole pass; then `reconcile`: open
   trades (any state but verified/cancelled/failed) → `sold`, stall →
   `listed` (website listings imported as `external`), rows touched since the
-  pass started or held are skipped, a full page deletes nothing, and a row
+  pass started, held, or delisted by SkinHQ since it started are skipped, a
+  full page deletes nothing (except a `sold` row whose own trade ended), and a row
   goes only after two reads in a row miss it (a `creating` one also 5 min
   after the create). Then conflicts: a `listed` row whose asset is listed or
   awaiting on Steam (asset id only), or that left the inventory
@@ -212,7 +217,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   made after the row), gets a DELETE; a failed one, a website listing that
   left, or a `sold` row also on Steam becomes `conflict` (a red to-do line).
   Listing ids are stored only as JSON strings. `csfloatGrid()` adds the rate
-  and the to-do to the grid.
+  and the to-do to the grid. A pass skipped by the shared cooldown is
+  `paused`; the poller then waits out the pause (at least its base).
 - `src/server/sync.ts` — phases inventory → listings → prices → sales. The
   sales phase runs after the prices so it can't slow or abort them: up to 40
   skins (`isSalesCandidate`: `own_float > 0` and a wear band) whose sales are

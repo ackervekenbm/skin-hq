@@ -18,6 +18,8 @@ export type CSFloatAnswer =
       status?: number
       /** CSFloat's own error text (KYC, "price too low", ...), cut to 300 characters. */
       message?: string
+      /** Not sent: the shared cooldown is running. */
+      paused?: boolean
     }
 
 const CSFLOAT_TIMEOUT_MS = 8000
@@ -81,7 +83,7 @@ export async function csfloatRequest(key: string, url: string, init: RequestInit
   if (write) quick = true
   const wait = csfloatCooldownMs()
   if (!write && wait > 0) {
-    return { ok: false, error: `CSFloat paused after a rate limit or a rejected key (${Math.ceil(wait / 1000)} s left)`, fatal: true }
+    return { ok: false, error: `CSFloat paused after a rate limit or a rejected key (${Math.ceil(wait / 1000)} s left)`, fatal: true, paused: true }
   }
   let retries429 = 0
   let retriedDown = false

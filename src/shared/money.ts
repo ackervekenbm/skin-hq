@@ -41,3 +41,11 @@ export function eurosToCents(input: string): number | null {
   }
   return eurosFromNumber(text)
 }
+
+/** A typed US dollar amount ("12.34", "$12"), dot-decimal only: commas, exponents and a third decimal are refused (null). */
+export function usdToCents(input: string): number | null {
+  const m = /^\s*\$?\s*(\d{1,9})(?:\.(\d{1,2}))?\s*$/.exec(input)
+  if (!m) return null
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'))
+  return cents > 0 ? cents : null
+}

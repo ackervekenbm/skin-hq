@@ -262,12 +262,12 @@ export function createApp(): Express {
 
   // Selling on CSFloat. Only the asset id comes from the browser; the listing id comes from our own table.
   app.post('/api/csfloat/list', async (req, res) => {
-    const { assetid, price_usd_cents } = req.body as { assetid?: unknown; price_usd_cents?: unknown }
-    if (!isSteamId(assetid) || !isUsdPrice(price_usd_cents)) {
+    const { assetid, price_usd_cents, accept_below_floor_cents: accept } = req.body as Record<string, unknown>
+    if (!isSteamId(assetid) || !isUsdPrice(price_usd_cents) || (accept != null && !isUsdPrice(accept))) {
       res.status(400).json({ error: 'assetid and price_usd_cents (whole US cents, 3 to 10000000) are required' })
       return
     }
-    const r = await listOnCsfloat(assetid, price_usd_cents)
+    const r = await listOnCsfloat(assetid, price_usd_cents, accept ?? null)
     res.status(r.status).json(r.body)
   })
 
