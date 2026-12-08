@@ -79,6 +79,19 @@ describe('filterItems', () => {
     expect(ids(filterItems(all, 'ak', 'sellable'))).toEqual([vulcan.id])
   })
 
+  it('filters by strategy, Dump including the candidates, combined with the status', () => {
+    const trader = item('M4A4 | Howl (Minimal Wear)', { strategy: 'trader' })
+    const dump = item('Fracture Case', { strategy: 'dump', listing: { listingid: '2', price_cents: 50 } })
+    const candidate = item('Kilowatt Case', { dump_candidate: true })
+    const mix = [vulcan, trader, dump, candidate]
+    expect(ids(filterItems(mix, '', 'all'))).toEqual(ids(mix))
+    expect(ids(filterItems(mix, '', 'all', 'trader'))).toEqual([trader.id])
+    expect(ids(filterItems(mix, '', 'all', 'premium'))).toEqual([])
+    expect(ids(filterItems(mix, '', 'all', 'dump'))).toEqual([dump.id, candidate.id])
+    expect(ids(filterItems(mix, '', 'sellable', 'dump'))).toEqual([candidate.id])
+    expect(ids(filterItems(mix, '', 'all', 'none'))).toEqual([vulcan.id, candidate.id])
+  })
+
   it('survives a malformed sticker payload', () => {
     const broken = item('Glock-18 | Fade', { own: { stickers: '{nope' } })
     expect(filterItems([broken], 'fade', 'all')).toEqual([broken])

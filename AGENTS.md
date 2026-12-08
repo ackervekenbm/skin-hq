@@ -129,7 +129,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies), plus `items` /
-  `price_snapshots` / `my_listings` / `pending_listings` / `purchases` /
+  `price_snapshots` / `my_listings` / `pending_listings` / `purchases` / `strategies` /
   `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
   most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
   each item's sales were last asked for, also on an empty or failed answer) /
@@ -138,7 +138,10 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `purchases` (paid EUR cents, date, source, notes, `origin` import|manual)
   is keyed by assetid and never pruned with `items`: rows of sold or traded
   assets stay for realised P&L later. There is no automatic re-keying when an
-  item comes back under a new asset id; re-running the import re-matches it. Every price is
+  item comes back under a new asset id; re-running the import re-matches it.
+  `strategies` (#15) holds the picks: `assetid ''` is the skin's default, a row
+  with an assetid overrides it for that copy (`setStrategy`: `allCopies`
+  deletes the skin's rows and writes the default; never pruned). Every price is
   stored in EUR cents. Schema changes only add nullable columns; one-off data
   fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows). `price_snapshots`
   is pruned after each price phase (`prunePriceSnapshots`): the newest row and
@@ -237,6 +240,21 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `bestFromPrices()` applies it to an item's latest snapshots (lowest
   listing per venue) and is the one value rule for the grid card, the detail
   verdict (`compare.ts`), the portfolio line and per-item P&L.
+- `src/shared/strategy.ts` — pure, shared: `resolveStrategy` (asset row >
+  name row > null), `isDumpCandidate` (no strategy, sellable, ≤ €2, ≥ 20 Steam
+  sales a day, a buy order not `belowMarket`, which lives in `shared/dump.ts`),
+  `premiumGap`, and `suggestTraderPrice` with the venue as a parameter (only
+  `'steam'` is wired; CSFloat follows #128). Rules: your own listing is not the
+  competition only when `lowest === ` your cheapest listing of the skin; target
+  = 7-day median × 1.02, or lowest − 1 without sales or with < 5 of them;
+  capped at lowest − 1; `hold` when the paid floor
+  (`priceForNet(paid)`, Steam wallet money) is above that cap; bid floor =
+  `priceForNet(netFromPrice(bid) + 1)` and `none` (Dump) when it is above the
+  cap. `buildGrid` fills `strategy`, `strategy_scope`, `dump_candidate`,
+  `suggestion` (Trader only) and `premium_gap` (listed Premium only); the
+  client `GridItem` in `App.tsx` mirrors them. The sell box's buttons only fill
+  the ask. `fees.ts` adds `netFromPrice`, `priceForNet` (smallest buyer price
+  netting at least n) and `snap` (highest reachable buyer price ≤ x).
 - `src/shared/money.ts` — `eurosToCents()`, typed euro amounts, for the sell
   box and the CSV import.
 - `src/server/purchaseCsv.ts` — pure purchase-price import: an RFC 4180

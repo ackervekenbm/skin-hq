@@ -5,7 +5,8 @@ import express, { type Express } from 'express'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import * as steam from './steam'
-import { deletePurchase, getItem, getPurchase, listItems, listPurchases, upsertPurchases } from './db'
+import { deletePurchase, getItem, getPurchase, listItems, listPurchases, listStrategies, setStrategy, upsertPurchases } from './db'
+import { resolveStrategy, STRATEGIES, type Strategy } from '../shared/strategy'
 import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
 import { dump, dumpRunning, parseDumpBody, quote } from './dump'
@@ -327,6 +328,31 @@ export function createApp(): Express {
       },
     ])
     res.json({ purchase: getPurchase(assetid) })
+  })
+
+  // Pick a strategy for one copy, or (all_copies) for every copy of the skin; null clears it.
+  app.post('/api/strategy', (req, res) => {
+    const { assetid, strategy, all_copies } = req.body as Record<string, unknown>
+    if (!isSteamId(assetid)) {
+      res.status(400).json({ error: 'a numeric assetid is required' })
+      return
+    }
+    if (strategy !== null && !STRATEGIES.includes(strategy as Strategy)) {
+      res.status(400).json({ error: `strategy must be one of ${STRATEGIES.join(', ')}, or null to clear` })
+      return
+    }
+    if (all_copies !== undefined && typeof all_copies !== 'boolean') {
+      res.status(400).json({ error: 'all_copies must be true or false' })
+      return
+    }
+    const item = getItem(assetid)
+    if (!item) {
+      res.status(404).json({ error: 'not in your inventory' })
+      return
+    }
+    const hash = item.market_hash_name
+    setStrategy({ hash, assetid, strategy: strategy as Strategy | null, allCopies: all_copies ?? false })
+    res.json(resolveStrategy(listStrategies(), hash, assetid))
   })
 
   // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the

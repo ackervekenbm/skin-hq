@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow, PurchaseRow } from '../src/server/db'
+import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow, PurchaseRow, StrategyRow } from '../src/server/db'
 import type { SoldReference, SoldView } from '../src/shared/sold'
 
 const dbMock = vi.hoisted(() => ({
@@ -13,6 +13,7 @@ const dbMock = vi.hoisted(() => ({
   listMyListings: vi.fn(() => [] as MyListingRow[]),
   listPurchases: vi.fn(() => [] as PurchaseRow[]),
   listCsfloatListings: vi.fn(() => []),
+  listStrategies: vi.fn(() => [] as StrategyRow[]),
   deleteMyListing: vi.fn(),
   replaceMyListings: vi.fn(),
   clearSession: vi.fn(),

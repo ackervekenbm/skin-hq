@@ -57,6 +57,7 @@ describe('opening an old database', () => {
       'provider', 'sale_id', 'market_hash_name', 'sold_at', 'price_cents', 'float_value', 'paint_seed', 'fetched_at',
     ])
     expect(columns(db, 'sales_fetches')).toEqual(['provider', 'market_hash_name', 'fetched_at'])
+    expect(columns(db, 'strategies')).toEqual(['market_hash_name', 'assetid', 'strategy', 'updated_at'])
   })
 
   it('drops the old USD CSFloat prices once', async () => {
@@ -68,10 +69,11 @@ describe('opening an old database', () => {
   })
 
   it('accepts floats on the upgraded rows', async () => {
-    const { getItem, upsertItems, upsertPurchases } = await import('../src/server/db')
+    const { getItem, setStrategy, upsertItems, upsertPurchases } = await import('../src/server/db')
     const row = getItem('A1')!
     upsertItems([{ ...row, own_float: 0.25, own_seed: 7, own_stickers: null }])
     expect(getItem('A1')).toMatchObject({ own_float: 0.25, own_seed: 7 })
+    setStrategy({ hash: row.market_hash_name, assetid: 'A1', strategy: 'premium', allCopies: false })
     upsertPurchases([
       { assetid: 'A1', market_hash_name: row.market_hash_name, float_value: 0.25, paid_cents: 900, paid_at: null, source: null, notes: null, origin: 'manual' },
     ])
@@ -88,6 +90,7 @@ describe('opening an old database', () => {
     expect(second.getItem('A1')?.own_float).toBe(0.25)
     expect(columns(second.db, 'purchases')).toHaveLength(9)
     expect(second.getPurchase('A1')?.paid_cents).toBe(900)
+    expect(second.listStrategies()).toMatchObject([{ assetid: 'A1', strategy: 'premium' }])
     expect(second.latestPriceSnapshots().byItem.get('AK-47 | Vulcan (Field-Tested)')?.get('csfloat')?.lowest_cents).toBe(1000)
   })
 })
