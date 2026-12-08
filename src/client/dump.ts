@@ -3,6 +3,7 @@
 
 import { formatEuro } from './format'
 import { steamNetFromBuyerPrice } from '../shared/fees'
+import type { DumpResult } from '../shared/dump'
 
 /** POST /api/dump/quote; all prices buyer side except net_cents (what you get per copy). */
 export interface DumpQuote {
@@ -17,10 +18,7 @@ export interface DumpQuote {
   problem: 'thin' | 'too_cheap' | null
 }
 
-export type DumpResult =
-  | { assetid: string; status: 'listed'; bid_cents: number; net_cents: number; needs_mobile_confirmation: boolean }
-  | { assetid: string; status: 'stale'; reason: 'dropped' | 'thin' | 'too_cheap' | 'below_market'; expected_cents: number; fresh_bid_cents: number | null; fresh_net_cents: number }
-  | { assetid: string; status: 'skipped' | 'failed' | 'aborted'; message: string }
+export type { DumpResult } from '../shared/dump'
 
 /** True when the quote can be sent as a dump at all (ticking the below-market box aside). */
 export const dumpable = (q: DumpQuote): boolean => q.count > 0 && q.problem == null && q.fill_cents != null
@@ -56,6 +54,15 @@ export function staleText(r: Extract<DumpResult, { status: 'stale' }>): string {
   if (r.reason === 'thin') return 'not enough buy orders any more'
   if (r.reason === 'too_cheap') return 'the buy orders dropped under €0.03'
   const fresh = r.fresh_bid_cents == null ? '' : `${formatEuro(r.fresh_bid_cents)} (you'd get ${formatEuro(r.fresh_net_cents)})`
-  if (r.reason === 'below_market') return `more than 20% under the lowest listing now: tick the box to sell at ${fresh}`
+  if (r.reason === 'below_market') return `more than 20% under the lowest listing now. Re-quote and tick the box to sell at ${fresh}`
   return `the buy order dropped to ${fresh}`
+}
+
+/**
+ * The /api/dump body for this quote, or null when it can't be sent. A tick
+ * consents to the quoted fill price only: the server refuses a lower one.
+ */
+export function dumpBody(ids: string[], q: DumpQuote, acceptBelow: boolean) {
+  if (!dumpable(q) || (q.below_market && !acceptBelow)) return null
+  return { assetids: ids, expected_cents: q.fill_cents!, accept_below_market_cents: q.below_market ? q.fill_cents : null }
 }

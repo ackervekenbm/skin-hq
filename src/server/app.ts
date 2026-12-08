@@ -8,7 +8,7 @@ import * as steam from './steam'
 import { deletePurchase, getItem, getPurchase, listItems, listPurchases, upsertPurchases } from './db'
 import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
-import { dump, parseDumpBody, quote } from './dump'
+import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { providers } from './price'
@@ -152,6 +152,12 @@ export function createApp(): Express {
     }
     const errors = await refreshItemPrices(hash)
     res.json({ compare: buildCompare(hash), errors })
+  })
+
+  // A dump checks eligibility once, then sells for up to ~30 s: no other sell meanwhile.
+  app.post(['/api/sell', '/api/relist'], (_req, res, next) => {
+    if (dumpRunning()) res.status(409).json({ error: 'a dump is running; try again when it finishes' })
+    else next()
   })
 
   app.post('/api/sell', async (req, res) => {

@@ -28,7 +28,7 @@ import { PriceTable } from './PriceTable'
 import { PurchaseEditor, type Purchase } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
 import { DumpDialog } from './DumpDialog'
-import type { DumpResult } from './dump'
+import { DUMP_MAX, type DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
 import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
@@ -1166,7 +1166,9 @@ export default function App() {
               return <DumpDialog key={dumpIds.join(',')} ids={dumpIds} items={copies} onClose={() => setDumpIds(null)} onDone={(r, name) => void dumpDone(r, name)} />
             }
             if (!sellable || current.prices.steam?.highest_buy_cents == null) return null
-            const copies = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name && canSell(i)).slice(0, DUMP_MAX)
+            const all = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name && canSell(i) && i.assetid !== current.assetid)
+            const copies = [current, ...all].slice(0, DUMP_MAX)
+            const total = all.length + 1
             const title = `Sell into the highest Steam buy order (${formatEuro(current.prices.steam.highest_buy_cents)})`
             return (
               <div className="sell-row">
@@ -1175,7 +1177,7 @@ export default function App() {
                 </button>
                 {copies.length > 1 && (
                   <button className="btn btn-ghost" title={title} onClick={() => setDumpIds(copies.map((i) => i.assetid))}>
-                    Dump all {copies.length} copies
+                    {copies.length < total ? `Dump ${copies.length} of ${total} copies` : `Dump all ${total} copies`}
                   </button>
                 )}
               </div>

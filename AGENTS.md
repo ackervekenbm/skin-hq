@@ -210,14 +210,21 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   Mobile approves in no promised order). The dump re-reads the book and marks
   the whole group `stale` when the fill dropped more than 2% (floored, so any
   drop on cheap items), the book is too thin, the bid is under 3 cents, or it
-  is >20% under the fresh lowest sell without `accept_below_market`. Seller
-  amount is `steamNetFromBuyerPrice(fill)`. Refused (409) while a dump or a
-  sync runs or the item has an awaiting pending sell; sells go through
-  `sellAndTrack` with `RELIST_GAP_MS` before each, and stop (rest `aborted`)
-  on a throw or two refusals in a row. Assumes a EUR wallet.
+  is >20% under the fresh lowest sell unless `accept_below_market_cents` (the
+  fill price you ticked) is at or under the fresh fill. Seller amount is
+  `steamNetFromBuyerPrice(fill)`. Refused (409) while a dump or a sync runs
+  or the item has an awaiting pending sell; `/api/sell` and `/api/relist`
+  answer 409 while a dump runs (`dumpRunning`). Sells go through
+  `sellAndTrack` with `RELIST_GAP_MS` before each. A no-session throw stops
+  the batch (rest `aborted`); any other throw (timeout, garbled answer) may
+  have sold, so the copy is marked pending and reported `unknown`; two
+  refusals or unknowns in a row stop it. `src/shared/dump.ts` holds
+  `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
 - `src/server/orderbook.ts` — pure decoder for the order book that Steam's
   React SSR listing page embeds in its `renderContext` payload, including the
-  `rgCompactBuyOrders` depth as `buyLevels` (the classic
+  `rgCompactBuyOrders` depth as `buyLevels`, which is `[]` (so no dump)
+  unless every price and quantity is a positive integer, prices strictly
+  fall and the first one is `amtMaxBuyOrder` (the classic
   `Market_LoadOrderSpread` HTML globals and the `itemordershistogram`
   endpoint that needs `item_nameid` are both gone).
 - `src/server/locks.ts` — pure: when a temporarily locked item becomes

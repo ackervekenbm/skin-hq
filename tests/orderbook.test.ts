@@ -49,13 +49,26 @@ describe('decodeSsrOrderbook', () => {
     })
   })
 
-  it('reads the buy depth as [price, quantity] levels, dropping junk and an odd tail', () => {
-    const book = (rg: unknown) => decodeSsrOrderbook(pageFor(HASH, { amtMaxBuyOrder: 11, rgCompactBuyOrders: rg }), HASH)?.buyLevels
+  it('reads the buy depth as [price, quantity] levels, best first', () => {
+    const book = (rg: unknown, top = 11) => decodeSsrOrderbook(pageFor(HASH, { amtMaxBuyOrder: top, rgCompactBuyOrders: rg }), HASH)?.buyLevels
     expect(book([11, 5157, 10, 63353, 9, 338033])).toEqual([[11, 5157], [10, 63353], [9, 338033]])
-    expect(book([11, 5, 10])).toEqual([[11, 5]])
-    expect(book([11, 'x', 10, 2])).toEqual([[10, 2]])
-    expect(book(undefined)).toEqual([])
-    expect(book('11,5')).toEqual([])
+  })
+
+  it.each([
+    ['an odd tail', [11, 5, 10]],
+    ['a non-number', [11, 'x', 10, 2]],
+    ['rising prices', [10, 5, 11, 2]],
+    ['a repeated price', [11, 5, 11, 2]],
+    ['a zero quantity', [11, 0, 10, 2]],
+    ['a negative price', [11, 5, -1, 2]],
+    ['a fractional price', [11, 5, 10.5, 2]],
+    ['a fractional quantity', [11, 1.5]],
+    ['a top that is not the top bid', [12, 5, 10, 2]],
+    ['an empty list', []],
+    ['no list', undefined],
+    ['a string', '11,5'],
+  ])('trusts no depth with %s', (_why, rg) => {
+    expect(decodeSsrOrderbook(pageFor(HASH, { amtMaxBuyOrder: 11, rgCompactBuyOrders: rg }), HASH)?.buyLevels).toEqual([])
   })
 
   it('matches non-ASCII hash names (★, ™, pipe, parens)', () => {

@@ -21,7 +21,7 @@ vi.mock('../src/server/listings', () => listingsMock)
 vi.mock('../src/server/steam', () => steamMock)
 vi.mock('../src/server/sync', () => syncMock)
 
-const { belowMarket, dump, DUMP_MAX, fillPrice, parseDumpBody, quote, staleRefusal } = await import('../src/server/dump')
+const { belowMarket, dump, DUMP_MAX, dumpRunning, fillPrice, parseDumpBody, quote, staleRefusal } = await import('../src/server/dump')
 const { steamNetFromBuyerPrice } = await import('../src/server/fees')
 
 const CASE = 'Revolution Case'
@@ -101,15 +101,16 @@ describe('parseDumpBody', () => {
     [{ assetids: ['1'], expected_cents: -5 }, /expected_cents/],
     [{ assetids: ['1'], expected_cents: '100' }, /expected_cents/],
     [{ assetids: ['1'], expected_cents: 10_000_001 }, /expected_cents/],
-    [{ assetids: ['1'], expected_cents: 100, accept_below_market: 'yes' }, /accept_below_market/],
+    [{ assetids: ['1'], expected_cents: 100, accept_below_market_cents: true }, /accept_below_market_cents/],
+    [{ assetids: ['1'], expected_cents: 100, accept_below_market_cents: 2 }, /accept_below_market_cents/],
   ])('refuses %j', (body, msg) => {
     expect(parseDumpBody(body, true)).toMatch(msg)
   })
   it('passes a valid body', () => {
-    expect(parseDumpBody({ assetids: ids(DUMP_MAX), expected_cents: 3, accept_below_market: true }, true)).toEqual({
-      assetids: ids(DUMP_MAX), expected_cents: 3, accept_below_market: true,
+    expect(parseDumpBody({ assetids: ids(DUMP_MAX), expected_cents: 3, accept_below_market_cents: 3 }, true)).toEqual({
+      assetids: ids(DUMP_MAX), expected_cents: 3, accept_below_market_cents: 3,
     })
-    expect(parseDumpBody({ assetids: ['1'] }, false)).toEqual({ assetids: ['1'], expected_cents: 0, accept_below_market: false })
+    expect(parseDumpBody({ assetids: ['1'] }, false)).toEqual({ assetids: ['1'], expected_cents: 0, accept_below_market_cents: null })
     expect(parseDumpBody(null, false)).toMatch(/assetids/)
   })
 })
@@ -153,7 +154,7 @@ describe('quote', () => {
 })
 
 describe('dump', () => {
-  const body = (assetids: string[], expected_cents: number, accept_below_market = false) => ({ assetids, expected_cents, accept_below_market })
+  const body = (assetids: string[], expected_cents: number, accept_below_market_cents: number | null = null) => ({ assetids, expected_cents, accept_below_market_cents })
 
   it('sells every copy at one price, from each copy’s context', async () => {
     const r = await dump(body(['A1', 'A2', 'A3', 'LISTED'], 10))
@@ -188,11 +189,14 @@ describe('dump', () => {
     expect(steamMock.sellItem).not.toHaveBeenCalled()
   })
 
-  it('needs accept_below_market more than 20% under the fresh lowest listing', async () => {
-    steamMock.marketOrderSpread.mockResolvedValue(spread([[11, 5]], 100))
-    expect(await dump(body(['A1'], 11))).toMatchObject({ results: [{ status: 'stale', reason: 'below_market' }] })
+  it('needs consent at this price or lower more than 20% under the fresh lowest listing', async () => {
+    steamMock.marketOrderSpread.mockResolvedValue(spread([[50, 5]], 100))
+    expect(await dump(body(['A1'], 50))).toMatchObject({ results: [{ status: 'stale', reason: 'below_market' }] })
+    // Ticked at 51, but the book now fills at 50 (within the 2% drop): that is not what you agreed to.
+    expect(await dump(body(['A1'], 50, 51))).toMatchObject({ results: [{ status: 'stale', reason: 'below_market', fresh_bid_cents: 50 }] })
     expect(steamMock.sellItem).not.toHaveBeenCalled()
-    expect(await dump(body(['A1'], 11, true))).toMatchObject({ results: [{ status: 'listed' }] })
+    expect(await dump(body(['A1'], 50, 50))).toMatchObject({ results: [{ status: 'listed', bid_cents: 50 }] })
+    expect(await dump(body(['A1'], 50, 45))).toMatchObject({ results: [{ status: 'listed' }] })
   })
 
   it('goes on after one refusal, and stops after two in a row', async () => {
@@ -207,12 +211,26 @@ describe('dump', () => {
     expect(steamMock.sellItem).toHaveBeenCalledTimes(5)
   })
 
-  it('stops when the session is gone', async () => {
-    steamMock.sellItem.mockRejectedValue(new Error('Not logged in'))
+  it('keeps watching a sell whose answer was lost, and calls it unknown', async () => {
+    steamMock.sellItem.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(accepted)
     const r = await dump(body(['A1', 'A2'], 10))
     expect('results' in r && r.results).toEqual([
-      { assetid: 'A1', status: 'failed', message: 'Not logged in' },
-      { assetid: 'A2', status: 'aborted', message: 'stopped: Not logged in' },
+      { assetid: 'A1', status: 'unknown', message: 'timeout: check Steam Mobile before dumping again' },
+      expect.objectContaining({ assetid: 'A2', status: 'listed' }),
+    ])
+    expect(listingsMock.markPendingSell).toHaveBeenCalledWith({ assetid: 'A1', market_hash_name: CASE, price_cents: steamNetFromBuyerPrice(10) })
+
+    steamMock.sellItem.mockRejectedValue(new Error('HTTP 502'))
+    const two = await dump(body(['A1', 'A2', 'A3'], 10))
+    expect('results' in two && two.results.map((x) => x.status)).toEqual(['unknown', 'unknown', 'aborted'])
+  })
+
+  it('stops when the session is gone', async () => {
+    steamMock.sellItem.mockRejectedValue(new Error('Not logged in to Steam'))
+    const r = await dump(body(['A1', 'A2'], 10))
+    expect('results' in r && r.results).toEqual([
+      { assetid: 'A1', status: 'failed', message: 'Not logged in to Steam' },
+      { assetid: 'A2', status: 'aborted', message: 'stopped: Not logged in to Steam' },
     ])
   })
 
@@ -228,8 +246,10 @@ describe('dump', () => {
     const first = dump(body(['A1'], 11))
     await vi.waitFor(() => expect(steamMock.sellItem).toHaveBeenCalled())
     expect(await dump(body(['A2'], 11))).toEqual({ status: 409, error: 'a dump is already running' })
+    expect(dumpRunning()).toBe(true)
     release(accepted)
     expect(await first).toMatchObject({ results: [{ status: 'listed' }] })
+    expect(dumpRunning()).toBe(false)
     syncMock.sync.status.mockReturnValue({ running: true })
     expect(await dump(body(['A2'], 11))).toMatchObject({ status: 409 })
   })

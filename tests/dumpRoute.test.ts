@@ -4,7 +4,7 @@
 import { rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The dump routes on the real app and a throwaway database; the Steam calls are stubbed.
 const dir = vi.hoisted(
@@ -43,11 +43,18 @@ afterAll(() => {
 const post = (path: string, body: unknown) =>
   fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
+// Each test starts with no pending sells, so the order they run in does not matter.
+beforeEach(() => {
+  vi.clearAllMocks()
+  db.db.prepare('DELETE FROM pending_listings').run()
+})
+
 describe('dump routes', () => {
   it('validates the body', async () => {
     const ids = Array.from({ length: 21 }, (_, i) => String(i + 1))
     expect((await post('/api/dump/quote', { assetids: ids })).status).toBe(400)
     expect((await post('/api/dump', { assetids: ['11'] })).status).toBe(400)
+    expect((await post('/api/dump', { assetids: ['11'], expected_cents: 11, accept_below_market_cents: true })).status).toBe(400)
     expect((await post('/api/dump/quote', { assetids: ['11', '21'] })).status).toBe(400)
   })
 
@@ -65,20 +72,25 @@ describe('dump routes', () => {
     expect(steamStub.sellItem).toHaveBeenCalledWith('11', 9, undefined)
   })
 
-  it('answers 409 while this item has an awaiting sell (the dump above left two)', async () => {
-    const res = await post('/api/dump/quote', { assetids: ['11'] })
-    expect(res.status).toBe(409)
+  it('answers 409 while this item has an awaiting sell', async () => {
+    db.upsertPendingListing({ assetid: '99', market_hash_name: 'Kilowatt Case', price_cents: 9 })
+    expect((await post('/api/dump/quote', { assetids: ['21'] })).status).toBe(409)
+    expect((await post('/api/dump', { assetids: ['21'], expected_cents: 11 })).status).toBe(409)
   })
 
-  it('answers 409 to a second dump while one runs, and 502 when the book cannot be read', async () => {
+  it('answers 409 to a second dump, a sell and a relist while one runs', async () => {
     let release: (v: unknown) => void = () => undefined
     steamStub.sellItem.mockReturnValueOnce(new Promise((resolve) => (release = resolve)) as never)
     const first = post('/api/dump', { assetids: ['21'], expected_cents: 11 })
     await vi.waitFor(() => expect(steamStub.sellItem).toHaveBeenCalledWith('21', 9, undefined))
     expect((await post('/api/dump', { assetids: ['31'], expected_cents: 11 })).status).toBe(409)
+    expect((await post('/api/sell', { assetid: '31', price: 9 })).status).toBe(409)
+    expect((await post('/api/relist', { listingid: '1', assetid: '31', price: 9 })).status).toBe(409)
     release({ success: true, needs_mobile_confirmation: true, is_pending: true })
     expect((await first).status).toBe(200)
+  })
 
+  it('answers 502 when the book cannot be read', async () => {
     steamStub.marketOrderSpread.mockRejectedValueOnce(new Error('HTTP 500'))
     expect((await post('/api/dump/quote', { assetids: ['31'] })).status).toBe(502)
   })

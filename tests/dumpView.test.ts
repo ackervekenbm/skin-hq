@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { dumpable, dumpWarnings, staleText, type DumpQuote } from '../src/client/dump'
+import { dumpable, dumpBody, dumpWarnings, staleText, type DumpQuote } from '../src/client/dump'
 
 const q = (over: Partial<DumpQuote> = {}): DumpQuote => ({
   market_hash_name: 'Revolution Case', count: 1, skipped: [], fill_cents: 100, net_cents: 88,
@@ -45,8 +45,18 @@ describe('staleText', () => {
   const s = { assetid: '1', status: 'stale' as const, expected_cents: 100, fresh_bid_cents: 90, fresh_net_cents: 79 }
   it('explains each reason', () => {
     expect(staleText({ ...s, reason: 'dropped' })).toBe("the buy order dropped to €0.90 (you'd get €0.79)")
-    expect(staleText({ ...s, reason: 'below_market' })).toMatch(/20%.*€0.90/)
+    expect(staleText({ ...s, reason: 'below_market' })).toMatch(/Re-quote and tick the box to sell at €0.90/)
     expect(staleText({ ...s, reason: 'thin', fresh_bid_cents: null })).toMatch(/not enough/)
     expect(staleText({ ...s, reason: 'too_cheap' })).toMatch(/0.03/)
+  })
+})
+
+describe('dumpBody', () => {
+  it('sends the quoted price, and consent below the market only for that price when ticked', () => {
+    expect(dumpBody(['1'], q(), false)).toEqual({ assetids: ['1'], expected_cents: 100, accept_below_market_cents: null })
+    expect(dumpBody(['1'], q(), true)).toEqual({ assetids: ['1'], expected_cents: 100, accept_below_market_cents: null })
+    expect(dumpBody(['1'], q({ below_market: true }), false)).toBeNull()
+    expect(dumpBody(['1'], q({ below_market: true, fill_cents: 70 }), true)).toEqual({ assetids: ['1'], expected_cents: 70, accept_below_market_cents: 70 })
+    expect(dumpBody(['1'], q({ problem: 'thin', fill_cents: null }), true)).toBeNull()
   })
 })

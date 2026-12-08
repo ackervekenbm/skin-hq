@@ -3,8 +3,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { postJson } from './api'
-import { dumpable, dumpWarnings, staleText, type DumpQuote, type DumpResult } from './dump'
+import { dumpable, dumpBody, dumpWarnings, staleText, type DumpQuote, type DumpResult } from './dump'
 import { formatEuro } from './format'
+import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
 
 interface DumpItem {
   assetid: string
@@ -18,6 +19,7 @@ const STATUS_LABEL: Record<DumpResult['status'], string> = {
   skipped: 'skipped',
   failed: 'failed',
   aborted: 'not tried',
+  unknown: 'unknown',
 }
 
 /**
@@ -47,7 +49,14 @@ export function DumpDialog({
   const fetchQuote = useCallback(
     () =>
       postJson<DumpQuote>('/api/dump/quote', { assetids: key.split(',') })
-        .then(setQuote, (err: Error) => setError(err.message))
+        .then(
+          (q) => {
+            // A tick only ever covers the price it was given for.
+            setQuote(q)
+            setAcceptBelow(false)
+          },
+          (err: Error) => setError(err.message),
+        )
         .finally(() => setBusy(false)),
     [key],
   )
@@ -60,19 +69,18 @@ export function DumpDialog({
     setBusy(true)
     setError(null)
     setResults(null)
+    setQuote(null)
+    setAcceptBelow(false)
     void fetchQuote()
   }
 
   const send = async () => {
-    if (!quote?.fill_cents) return
+    const body = quote && dumpBody(ids, quote, acceptBelow)
+    if (!body) return
     setBusy(true)
     setError(null)
     try {
-      const r = await postJson<{ market_hash_name: string; results: DumpResult[] }>('/api/dump', {
-        assetids: ids,
-        expected_cents: quote.fill_cents,
-        accept_below_market: acceptBelow,
-      })
+      const r = await postJson<{ market_hash_name: string; results: DumpResult[] }>('/api/dump', body)
       setResults(r.results)
       onDone(r.results, r.market_hash_name)
     } catch (err) {
@@ -92,6 +100,16 @@ export function DumpDialog({
       <h3 className="dump-title">Dump {ids.length === 1 ? 'this copy' : `${ids.length} copies`}</h3>
       {busy && !quote && !results && <p className="hint">Checking the buy orders…</p>}
       {error && <p className="hint hint-err" role="alert">{error}</p>}
+      {!quote && !results && !busy && (
+        <div className="sell-row">
+          <button className="btn btn-primary" onClick={requote}>
+            Retry
+          </button>
+          <button className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      )}
 
       {quote && !results && (
         <>
@@ -119,8 +137,8 @@ export function DumpDialog({
             Approve them in Steam Mobile now; if you can't, decline them there.
           </p>
           <div className="sell-row">
-            <button className="btn btn-primary" disabled={busy || !sendable || (quote.below_market && !acceptBelow)} onClick={() => void send()}>
-              {busy ? `Listing ${quote.count}, about ${Math.ceil(quote.count * 1.5)} s…` : `Confirm dump (${formatEuro(quote.count * quote.net_cents)})`}
+            <button className="btn btn-primary" disabled={busy || !dumpBody(ids, quote, acceptBelow)} onClick={() => void send()}>
+              {busy ? `Listing ${quote.count}, about ${Math.ceil((quote.count * RELIST_GAP_DEFAULT_MS) / 1000)} s…` : `Confirm dump (${formatEuro(quote.count * quote.net_cents)})`}
             </button>
             <button className="btn btn-ghost" disabled={busy} onClick={onClose}>
               Cancel
@@ -131,7 +149,7 @@ export function DumpDialog({
 
       {results && (
         <>
-          <ul className="dump-results">
+          <ul className="dump-results" aria-live="polite">
             {results.map((r) => (
               <li key={r.assetid} className={`dump-${r.status}`}>
                 {name(r.assetid)}: {STATUS_LABEL[r.status]}

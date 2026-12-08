@@ -19,17 +19,20 @@ export interface SsrOrderbook {
   buyLevels: Array<[number, number]>
 }
 
-// rgCompactBuyOrders is a flat [price, qty, price, qty, ...] list. Keep finite
-// pairs only; an odd tail is dropped.
-function levels(v: unknown): Array<[number, number]> {
-  if (!Array.isArray(v)) return []
+// rgCompactBuyOrders is a flat [price, qty, price, qty, ...] list. Dump sells
+// at these prices, so anything unexpected gives [] (no depth, so no dump):
+// every price and quantity a positive integer, prices strictly falling, an
+// even length, and the first price equal to the top bid. Called after num().
+function levels(v: unknown, top: number | null): Array<[number, number]> {
+  if (!Array.isArray(v) || v.length === 0 || v.length % 2 !== 0) return []
   const out: Array<[number, number]> = []
-  for (let i = 0; i + 1 < v.length; i += 2) {
-    const price = num(v[i])
-    const qty = num(v[i + 1])
-    if (price != null && qty != null) out.push([price, qty])
+  for (let i = 0; i < v.length; i += 2) {
+    const [price, qty] = [v[i], v[i + 1]] as unknown[]
+    if (!Number.isSafeInteger(price) || !Number.isSafeInteger(qty) || (price as number) <= 0 || (qty as number) <= 0) return []
+    if (out.length && (price as number) >= out[out.length - 1][0]) return []
+    out.push([price as number, qty as number])
   }
-  return out
+  return out[0][0] === top ? out : []
 }
 
 // The renderContext payload is a JSON string literal embedded in a JS string
@@ -93,13 +96,14 @@ export function decodeSsrOrderbook(
     if (key[0] === 'market' && key[1] === 'orderbook' && key[2] === appid && key[3] === hashName) {
       const d = q.state?.data
       if (typeof d !== 'object' || d == null) return null
+      const top = num((d as Record<string, unknown>).amtMaxBuyOrder)
       return {
-        amtMaxBuyOrder: num((d as Record<string, unknown>).amtMaxBuyOrder),
+        amtMaxBuyOrder: top,
         amtMinSellOrder: num((d as Record<string, unknown>).amtMinSellOrder),
         eCurrency: num((d as Record<string, unknown>).eCurrency),
         cBuyOrders: num((d as Record<string, unknown>).cBuyOrders),
         cSellOrders: num((d as Record<string, unknown>).cSellOrders),
-        buyLevels: levels((d as Record<string, unknown>).rgCompactBuyOrders),
+        buyLevels: levels((d as Record<string, unknown>).rgCompactBuyOrders, top),
       }
     }
   }
