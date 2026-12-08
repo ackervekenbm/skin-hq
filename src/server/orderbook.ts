@@ -15,6 +15,21 @@ export interface SsrOrderbook {
   eCurrency: number | null
   cBuyOrders: number | null
   cSellOrders: number | null
+  /** [buyer cents, quantity at that price] per buy level, best first (rgCompactBuyOrders, not cumulative). */
+  buyLevels: Array<[number, number]>
+}
+
+// rgCompactBuyOrders is a flat [price, qty, price, qty, ...] list. Keep finite
+// pairs only; an odd tail is dropped.
+function levels(v: unknown): Array<[number, number]> {
+  if (!Array.isArray(v)) return []
+  const out: Array<[number, number]> = []
+  for (let i = 0; i + 1 < v.length; i += 2) {
+    const price = num(v[i])
+    const qty = num(v[i + 1])
+    if (price != null && qty != null) out.push([price, qty])
+  }
+  return out
 }
 
 // The renderContext payload is a JSON string literal embedded in a JS string
@@ -84,6 +99,7 @@ export function decodeSsrOrderbook(
         eCurrency: num((d as Record<string, unknown>).eCurrency),
         cBuyOrders: num((d as Record<string, unknown>).cBuyOrders),
         cSellOrders: num((d as Record<string, unknown>).cSellOrders),
+        buyLevels: levels((d as Record<string, unknown>).rgCompactBuyOrders),
       }
     }
   }

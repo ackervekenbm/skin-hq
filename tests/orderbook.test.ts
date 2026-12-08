@@ -45,7 +45,17 @@ describe('decodeSsrOrderbook', () => {
       eCurrency: 3,
       cBuyOrders: 856,
       cSellOrders: 73,
+      buyLevels: [[65125, 1]],
     })
+  })
+
+  it('reads the buy depth as [price, quantity] levels, dropping junk and an odd tail', () => {
+    const book = (rg: unknown) => decodeSsrOrderbook(pageFor(HASH, { amtMaxBuyOrder: 11, rgCompactBuyOrders: rg }), HASH)?.buyLevels
+    expect(book([11, 5157, 10, 63353, 9, 338033])).toEqual([[11, 5157], [10, 63353], [9, 338033]])
+    expect(book([11, 5, 10])).toEqual([[11, 5]])
+    expect(book([11, 'x', 10, 2])).toEqual([[10, 2]])
+    expect(book(undefined)).toEqual([])
+    expect(book('11,5')).toEqual([])
   })
 
   it('matches non-ASCII hash names (★, ™, pipe, parens)', () => {

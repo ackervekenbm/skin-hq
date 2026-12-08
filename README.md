@@ -28,7 +28,7 @@ maFile.
 - 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
 - 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side.
 - 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
-- 🏷️ **Listing manager.** Sell, cancel and relist at a new price, then approve it in Steam Mobile.
+- 🏷️ **Listing manager.** Sell, cancel and relist at a new price, or **Dump** into the highest buy order, then approve it in Steam Mobile.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
 - 📱 **On your phone too.** Add it to your home screen and it opens full screen with its own icon.
 - 🎨 **Four styles:** Onyx, Dusk, Ember and Blue.
@@ -93,6 +93,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - Your active Steam Market listings, with **Sell** and **Cancel** and an "awaiting your confirmation in Steam Mobile" state until you approve them on your phone.
 - To change the price of a listed item, type the new one and press **Relist**: the app cancels the old listing and lists it again for you to approve.
+- **Dump** (in the detail view, when Steam has a buy order) sells into the highest Steam buy order: **Dump** for this copy, **Dump all N copies** for up to 20 copies of the same item. It reads the buy orders fresh, then shows what you get, what it costs to go further down the buy orders when there are more copies than top buy orders (every copy is listed at the one price that fills them all), and whether that is less than you paid. More than 20% under the lowest listing needs an extra tick. If the highest buy order dropped since you opened it, or there are no longer enough buy orders, nothing is sold and you see the new price. You approve each listing in Steam Mobile: it sells the moment you approve it if that buy order is still there, otherwise it stays listed at that price, so decline it there if you can't approve it now. Not while a sync is running, and not while earlier sells of the same item still await your approval. Unlike the **At top buy** quick ask, which fills the sell box from the last sync's price for one item, Dump checks the price live and refuses when it dropped. SkinHQ assumes your Steam wallet is in euros.
 
 </details>
 
@@ -242,6 +243,7 @@ each pull request.
     │   ├── purchaseCsv.ts         # purchase-price CSV import and matching
     │   ├── portfolio.ts           # inventory value, cost, profit/loss
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
+    │   ├── dump.ts                # Dump: sell into the highest buy orders
     │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
     │   ├── guard.ts               # allowed host names, no cross-site writes
     │   └── crypto.ts              # session-cookie encryption

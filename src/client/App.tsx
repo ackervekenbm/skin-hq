@@ -27,6 +27,8 @@ import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
 import { PriceTable } from './PriceTable'
 import { PurchaseEditor, type Purchase } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
+import { DumpDialog } from './DumpDialog'
+import type { DumpResult } from './dump'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
 import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
@@ -87,6 +89,7 @@ interface GridResponse {
 }
 
 const money = (cents: number | null | undefined): string | null => (cents != null ? formatAmount(cents) : null)
+
 const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
 
 /** "CSFloat nets 4.2% more than Steam." for the detail view; null with a single venue. */
@@ -160,6 +163,8 @@ export default function App() {
   const [dockOpen, setDockOpen] = useState(false)
   const [dismissedErrors, setDismissedErrors] = useState<string[]>([])
   const [sellingIds, setSellingIds] = useState<string[]>([])
+  // The copies the Dump box in the detail view is selling, or null when it is closed.
+  const [dumpIds, setDumpIds] = useState<string[] | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
     let saved: string | null = null
@@ -385,6 +390,7 @@ export default function App() {
   function openDetail(item: GridItem) {
     setCompare(null)
     setDetail(item)
+    setDumpIds(null)
     openHash.current = item.market_hash_name
     void loadCompare(item.market_hash_name)
   }
@@ -589,6 +595,18 @@ export default function App() {
     } finally {
       setSellingIds((prev) => prev.filter((id) => id !== item.assetid))
     }
+  }
+
+  // One log line per copy, with the price, so a listing that shows up later at that price can be traced.
+  async function dumpDone(results: DumpResult[], name: string) {
+    for (const r of results) {
+      if (r.status === 'listed') {
+        knownPending.current.add(r.assetid)
+        pushLog('warn', `dump ${name} (${r.assetid}) @ ${formatEuro(r.net_cents)}, buyers pay ${formatEuro(r.bid_cents)}: approve it in Steam Mobile`)
+      } else if (r.status === 'stale') pushLog('warn', `dump ${name} (${r.assetid}): not sold, the buy orders changed`)
+      else pushLog(r.status === 'skipped' ? 'warn' : 'err', `dump ${name} (${r.assetid}): ${r.status}, ${r.message}`)
+    }
+    await refreshGrid()
   }
 
   // Repricing a listed item: Steam has no relist, so the server cancels the
@@ -1141,6 +1159,28 @@ export default function App() {
               </button>
             )}
           </div>
+          {(() => {
+            // The box stays open after the dump, when the copies are no longer sellable, to show the outcome.
+            if (dumpIds) {
+              const copies = (grid?.items ?? []).filter((i) => dumpIds.includes(i.assetid))
+              return <DumpDialog key={dumpIds.join(',')} ids={dumpIds} items={copies} onClose={() => setDumpIds(null)} onDone={(r, name) => void dumpDone(r, name)} />
+            }
+            if (!sellable || current.prices.steam?.highest_buy_cents == null) return null
+            const copies = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name && canSell(i)).slice(0, DUMP_MAX)
+            const title = `Sell into the highest Steam buy order (${formatEuro(current.prices.steam.highest_buy_cents)})`
+            return (
+              <div className="sell-row">
+                <button className="btn btn-ghost" title={title} onClick={() => setDumpIds([current.assetid])}>
+                  Dump
+                </button>
+                {copies.length > 1 && (
+                  <button className="btn btn-ghost" title={title} onClick={() => setDumpIds(copies.map((i) => i.assetid))}>
+                    Dump all {copies.length} copies
+                  </button>
+                )}
+              </div>
+            )
+          })()}
           {priceable && (
             <p className="footnote">
               You type the amount you receive; Steam adds its fee on top
