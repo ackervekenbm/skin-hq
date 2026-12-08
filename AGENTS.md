@@ -241,10 +241,10 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   listing per venue) and is the one value rule for the grid card, the detail
   verdict (`compare.ts`), the portfolio line and per-item P&L.
 - `src/shared/strategy.ts` — pure, shared: `resolveStrategy` (asset row >
-  name row > null), `isDumpCandidate` (no strategy, sellable, ≤ €2, ≥ 20 Steam
+  name row > null), `isDumpCandidate` (no strategy, sellable on Steam: not listed, pending or on CSFloat, ≤ €2, ≥ 20 Steam
   sales a day, a buy order not `belowMarket`, which lives in `shared/dump.ts`),
   `premiumGap`, and `suggestTraderPrice` with the venue as a parameter (only
-  `'steam'` is wired; CSFloat follows #128). Rules: your own listing is not the
+  `'steam'` is wired; CSFloat needs the USD sell box and sell-time FX). Rules: your own listing is not the
   competition only when `lowest === ` your cheapest listing of the skin; target
   = 7-day median × 1.02, or lowest − 1 without sales or with < 5 of them;
   capped at lowest − 1; `hold` when the paid floor
