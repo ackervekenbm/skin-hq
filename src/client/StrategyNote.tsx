@@ -50,7 +50,13 @@ export function StrategyNote({ item, listed, onFill }: { item: StrategyItem; lis
   const s = item.suggestion
   const age = item.pricesSyncedAt ? ` Prices from ${relTime(item.pricesSyncedAt)}.` : ''
   if (item.strategy === 'trader' && s) {
-    if (s.kind !== 'list') return <p className="hint muted">{s.reason}</p>
+    if (s.kind !== 'list')
+      return (
+        <p className="hint muted">
+          {s.reason}
+          {age}
+        </p>
+      )
     const fill = (label: string) => (
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => onFill(s.net_cents)}>
         {label}

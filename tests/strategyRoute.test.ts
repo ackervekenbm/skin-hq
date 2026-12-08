@@ -41,7 +41,7 @@ beforeAll(async () => {
     own_stickers: null,
     updated_at: '2026-12-01T00:00:00Z',
   })
-  db.upsertItems([row('11', AK), row('12', AK), row('13', AK), row('21', CASE), row('22', CASE)])
+  db.upsertItems([row('11', AK), row('12', AK), row('13', AK), row('21', CASE), row('22', CASE), row('31', 'Fracture Case')])
   // Today's Steam snapshot is also the 7-day median: €10.00 over 34 sales.
   db.insertPriceSnapshot({
     market_hash_name: AK,
@@ -128,6 +128,12 @@ describe('POST /api/strategy', () => {
     expect(db.listStrategies()).toMatchObject([{ market_hash_name: AK, assetid: '', strategy: 'trader' }])
     const g = await grid()
     expect([g.get('11')?.strategy, g.get('11')?.strategy_scope]).toEqual(['trader', 'name'])
+  })
+
+  it('clears a skin-wide pick on the only copy left (the picker sends all_copies for one copy)', async () => {
+    await set({ assetid: '31', strategy: 'trader', all_copies: true })
+    expect(await set({ assetid: '31', strategy: null, all_copies: true })).toEqual({ strategy: null, scope: null })
+    expect(db.listStrategies()).toEqual([])
   })
 
   it('clears one copy back to the skin, and all copies to none', async () => {

@@ -30,7 +30,8 @@ export function StrategyPicker({ assetid, strategy, scope, copies, overrides, on
       await postJson('/api/strategy', {
         assetid,
         strategy: next,
-        all_copies: copies > 1 && allCopies,
+        // One copy: its pick may be a skin-wide row, which only all_copies clears.
+        all_copies: copies === 1 || allCopies,
       })
       onSaved()
     } catch (err) {
@@ -40,6 +41,8 @@ export function StrategyPicker({ assetid, strategy, scope, copies, overrides, on
     }
   }
 
+  // None on one copy only drops that copy's own pick, so it can't clear a skin-wide one.
+  const noneIsNoop = copies > 1 && scope === 'name' && !allCopies
   return (
     <div className="strategy-picker">
       <span className="muted">
@@ -53,7 +56,7 @@ export function StrategyPicker({ assetid, strategy, scope, copies, overrides, on
             type="button"
             className="btn btn-ghost btn-sm"
             aria-pressed={strategy === s}
-            disabled={saving}
+            disabled={saving || (s === null && noneIsNoop)}
             onClick={() => void pick(s)}
           >
             {s ? STRATEGY_LABEL[s] : 'None'}
@@ -66,7 +69,12 @@ export function StrategyPicker({ assetid, strategy, scope, copies, overrides, on
           {overrides > 0 && ` (replaces ${overrides} per-copy ${overrides > 1 ? 'strategies' : 'strategy'})`}
         </label>
       )}
-      {error && <span className="hint hint-warn">{error}</span>}
+      {noneIsNoop && <span className="muted">Follows the skin's pick: tick all {copies} copies to clear it.</span>}
+      {error && (
+        <span className="hint hint-warn" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   )
 }

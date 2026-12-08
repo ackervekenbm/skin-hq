@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import * as steam from './steam'
 import { deletePurchase, getItem, getPurchase, listItems, listPurchases, listStrategies, setStrategy, upsertPurchases } from './db'
-import { resolveStrategy, STRATEGIES, type Strategy } from '../shared/strategy'
+import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
 import { dump, dumpRunning, parseDumpBody, quote } from './dump'
@@ -352,7 +352,7 @@ export function createApp(): Express {
     }
     const hash = item.market_hash_name
     setStrategy({ hash, assetid, strategy: strategy as Strategy | null, allCopies: all_copies ?? false })
-    res.json(resolveStrategy(listStrategies(), hash, assetid))
+    res.json(resolveStrategy(strategyIndex(listStrategies()), hash, assetid))
   })
 
   // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the

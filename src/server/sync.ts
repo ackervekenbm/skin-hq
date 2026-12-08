@@ -28,6 +28,7 @@ import {
   isDumpCandidate,
   premiumGap,
   resolveStrategy,
+  strategyIndex,
   suggestTraderPrice,
   type PremiumGap,
   type Strategy,
@@ -664,7 +665,7 @@ export function buildGrid(): GridResponse {
   // default graffiti, storage units) carry no unlock date and are left out.
   const shown = all.filter((i) => keepVisible(i) || !!rawFields(i).unlocks_at)
   const sold = soldViews(shown)
-  const strategies = listStrategies()
+  const strategies = strategyIndex(listStrategies())
   // Your cheapest listing per skin, buyer side: the Trader suggestion must not undercut your own copies.
   const ownCheapest = new Map<string, number>()
   for (const l of listings) {

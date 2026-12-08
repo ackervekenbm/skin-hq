@@ -11,6 +11,7 @@ import {
   listingDrift,
   premiumGap,
   resolveStrategy,
+  strategyIndex,
   suggestTraderPrice,
   type StrategyRow,
   type TraderInput,
@@ -278,7 +279,7 @@ describe('resolveStrategy', () => {
     updated_at: '',
   })
   it('prefers the copy, then the skin, then none', () => {
-    const rows = [row('', 'trader'), row('1', 'premium'), row('', 'dump', 'M4')]
+    const rows = strategyIndex([row('', 'trader'), row('1', 'premium'), row('', 'dump', 'M4')])
     expect(resolveStrategy(rows, 'AK', '1')).toEqual({
       strategy: 'premium',
       scope: 'asset',
@@ -291,7 +292,7 @@ describe('resolveStrategy', () => {
       strategy: null,
       scope: null,
     })
-    expect(resolveStrategy([row('1', 'premium')], 'AK', '')).toEqual({
+    expect(resolveStrategy(strategyIndex([row('1', 'premium')]), 'AK', '')).toEqual({
       strategy: null,
       scope: null,
     })

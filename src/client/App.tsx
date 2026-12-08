@@ -731,8 +731,8 @@ export default function App() {
           <h3 className="c-title">
             {baseName(item.name)}
             {st && <span className="stat-badge">StatTrak</span>}
-            <StrategyTags item={item} />
           </h3>
+          <StrategyTags item={item} />
         </div>
 
         <div className="c-body">

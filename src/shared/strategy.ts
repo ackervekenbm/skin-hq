@@ -31,12 +31,16 @@ export interface ResolvedStrategy {
   scope: 'asset' | 'name' | null
 }
 
+/** The stored picks keyed `hash\0assetid` (`hash\0` for the skin's default), built once per grid. */
+export const strategyIndex = (rows: readonly StrategyRow[]): Map<string, Strategy> =>
+  new Map(rows.map((r) => [`${r.market_hash_name}\0${r.assetid}`, r.strategy]))
+
 /** This copy's own pick, else the skin's, else none. */
-export function resolveStrategy(rows: readonly StrategyRow[], hash: string, assetid: string): ResolvedStrategy {
-  const own = rows.find((r) => r.market_hash_name === hash && r.assetid === assetid && assetid !== '')
-  if (own) return { strategy: own.strategy, scope: 'asset' }
-  const name = rows.find((r) => r.market_hash_name === hash && r.assetid === '')
-  return name ? { strategy: name.strategy, scope: 'name' } : { strategy: null, scope: null }
+export function resolveStrategy(index: ReadonlyMap<string, Strategy>, hash: string, assetid: string): ResolvedStrategy {
+  const own = assetid !== '' ? index.get(`${hash}\0${assetid}`) : undefined
+  if (own) return { strategy: own, scope: 'asset' }
+  const name = index.get(`${hash}\0`)
+  return name ? { strategy: name, scope: 'name' } : { strategy: null, scope: null }
 }
 
 /** Dump candidates: cheap (buyer side), liquid (Steam sales per day) and with a buy order to sell into. */
@@ -167,7 +171,7 @@ export function suggestTraderPrice(input: TraderInput): TraderSuggestion {
     return {
       kind: 'hold',
       floor_buyer_cents: floor,
-      reason: `${why}, above the lowest listing (${eur(cap + 1)}). Hold it, or switch it to Premium.`,
+      reason: `${why}, at or above the lowest listing (${eur(cap + 1)}). Hold it, or switch it to Premium.`,
     }
   }
   if (price < floor) {
