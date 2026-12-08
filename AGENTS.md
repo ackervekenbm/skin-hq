@@ -204,8 +204,27 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   Every request must also carry a known `Host` (`isAllowedHost`: localhost,
   IP literals, `SKINHQ_ALLOWED_HOSTS`), which closes DNS rebinding.
   Ids sent on to Steam are digits only (`isSteamId`).
+- `src/server/dump.ts` — Dump (`/api/dump/quote`, `/api/dump`): sells up to
+  `DUMP_MAX` (20) copies of one item into the highest buy orders, all at one
+  price, `fillPrice(buy_levels, n)` (the level the last copy needs: Steam
+  Mobile approves in no promised order). The dump re-reads the book and marks
+  the whole group `stale` when the fill dropped more than 2% (floored, so any
+  drop on cheap items), the book is too thin, the bid is under 3 cents, or it
+  is >20% under the fresh lowest sell unless `accept_below_market_cents` (the
+  fill price you ticked) is at or under the fresh fill. Seller amount is
+  `steamNetFromBuyerPrice(fill)`. Refused (409) while a dump or a sync runs
+  or the item has an awaiting pending sell; `/api/sell` and `/api/relist`
+  answer 409 while a dump runs (`dumpRunning`). Sells go through
+  `sellAndTrack` with `RELIST_GAP_MS` before each. A no-session throw stops
+  the batch (rest `aborted`); any other throw (timeout, garbled answer) may
+  have sold, so the copy is marked pending and reported `unknown`; two
+  refusals or unknowns in a row stop it. `src/shared/dump.ts` holds
+  `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
 - `src/server/orderbook.ts` — pure decoder for the order book that Steam's
-  React SSR listing page embeds in its `renderContext` payload (the classic
+  React SSR listing page embeds in its `renderContext` payload, including the
+  `rgCompactBuyOrders` depth as `buyLevels`, which is `[]` (so no dump)
+  unless every price and quantity is a positive integer, prices strictly
+  fall and the first one is `amtMaxBuyOrder` (the classic
   `Market_LoadOrderSpread` HTML globals and the `itemordershistogram`
   endpoint that needs `item_nameid` are both gone).
 - `src/server/locks.ts` — pure: when a temporarily locked item becomes

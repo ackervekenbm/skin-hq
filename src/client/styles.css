@@ -1536,3 +1536,39 @@ footer {
 .import-unmatched td {
   color: var(--warn);
 }
+
+/* ── Dump box (detail view) ─────────────────────────────── */
+
+.dump-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+.dump-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.dump-box p,
+.dump-results {
+  margin: 0;
+}
+
+.dump-accept {
+  font-size: 13px;
+}
+
+.dump-results {
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.dump-failed,
+.dump-aborted,
+.dump-stale {
+  color: var(--warn);
+}

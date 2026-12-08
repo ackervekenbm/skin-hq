@@ -26,6 +26,16 @@ describe('steamNetFromBuyerPrice', () => {
     expect(steamNetFromBuyerPrice(76960)).toBe(66922)
   })
 
+  it('never lands above the buyer price and at most 2 cents under it, for every bid from 3 to 200000', () => {
+    // Dump sends this net for a buy order: above the bid it would not fill, far under it gives money away.
+    for (let b = 3; b <= 200_000; b++) {
+      const buyer = steamBuyerPriceFromSeller(steamNetFromBuyerPrice(b))
+      if (buyer > b || buyer < b - 2) throw new Error(`bid ${b}: buyers would see ${buyer}`)
+    }
+    expect(steamNetFromBuyerPrice(3)).toBe(1)
+    expect(steamNetFromBuyerPrice(2)).toBe(0)
+  })
+
   it('returns 0 for non-positive or non-finite inputs', () => {
     expect(steamNetFromBuyerPrice(0)).toBe(0)
     expect(steamNetFromBuyerPrice(-500)).toBe(0)

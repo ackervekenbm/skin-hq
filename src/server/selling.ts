@@ -8,11 +8,12 @@
 import { getItem, listMyListings } from './db'
 import { clearPendingSell, forgetListing, markPendingSell, refreshListings } from './listings'
 import * as steam from './steam'
+import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
 
 // Pause between the cancel and the new sell, to pace market writes.
-const RELIST_GAP_MS = Number(process.env.SKINHQ_RELIST_GAP_MS ?? 1500)
+export const RELIST_GAP_MS = Number(process.env.SKINHQ_RELIST_GAP_MS ?? RELIST_GAP_DEFAULT_MS)
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Puts one asset up for sale and remembers the sell as pending until Steam

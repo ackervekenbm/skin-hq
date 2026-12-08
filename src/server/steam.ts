@@ -586,6 +586,8 @@ export interface MarketOrderSpread {
   sell_count: number | null
   highest_buy_cents: number | null
   buy_count: number | null
+  /** [buyer cents, quantity] per buy level, best first (see orderbook.ts). */
+  buy_levels: Array<[number, number]>
 }
 
 // Steam now renders the market as a React SSR app that embeds the full order
@@ -611,6 +613,7 @@ export async function marketOrderSpread(
     sell_count: data.cSellOrders ?? null,
     highest_buy_cents: data.amtMaxBuyOrder ?? null,
     buy_count: data.cBuyOrders ?? null,
+    buy_levels: data.buyLevels,
   }
 }
 

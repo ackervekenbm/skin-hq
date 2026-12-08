@@ -8,6 +8,7 @@ import * as steam from './steam'
 import { deletePurchase, getItem, getPurchase, listItems, listPurchases, upsertPurchases } from './db'
 import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
+import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { providers } from './price'
@@ -153,6 +154,12 @@ export function createApp(): Express {
     res.json({ compare: buildCompare(hash), errors })
   })
 
+  // A dump checks eligibility once, then sells for up to ~30 s: no other sell meanwhile.
+  app.post(['/api/sell', '/api/relist'], (_req, res, next) => {
+    if (dumpRunning()) res.status(409).json({ error: 'a dump is running; try again when it finishes' })
+    else next()
+  })
+
   app.post('/api/sell', async (req, res) => {
     const { assetid, contextid, price } = req.body as { assetid?: unknown; contextid?: unknown; price?: unknown }
     if (!isSteamId(assetid) || (contextid != null && !isSteamId(contextid)) || typeof price !== 'number' || !Number.isInteger(price) || price <= 0) {
@@ -167,6 +174,33 @@ export function createApp(): Express {
       return
     }
     res.json(result.success ? { ...result, pending: true } : result)
+  })
+
+  // Dump (sell into the highest buy orders): quote first, then dump with the quoted price.
+  app.post('/api/dump/quote', async (req, res) => {
+    const body = parseDumpBody(req.body, false)
+    if (typeof body === 'string') {
+      res.status(400).json({ error: body })
+      return
+    }
+    try {
+      const q = await quote(body.assetids)
+      if ('status' in q) res.status(q.status).json({ error: q.error })
+      else res.json(q)
+    } catch (err) {
+      res.status(502).json({ error: `could not read the buy orders: ${(err as Error).message}` })
+    }
+  })
+
+  app.post('/api/dump', async (req, res) => {
+    const body = parseDumpBody(req.body, true)
+    if (typeof body === 'string') {
+      res.status(400).json({ error: body })
+      return
+    }
+    const r = await dump(body)
+    if ('status' in r) res.status(r.status).json({ error: r.error })
+    else res.json(r)
   })
 
   app.post('/api/relist', async (req, res) => {
