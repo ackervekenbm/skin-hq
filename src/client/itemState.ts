@@ -21,11 +21,16 @@ export interface ListingStateInput {
   listing: { listingid: string; price_cents: number | null } | null
   pending: PendingView | null
   marketable: boolean
+  /** The asset on CSFloat (it stays in the Steam inventory there). */
+  csfloat?: { state: 'creating' | 'listed' | 'sold' } | null
 }
 
-export type ItemState = 'awaiting' | 'listed' | 'rejected' | 'marketable' | 'restricted'
+export type ItemState = 'csfloat_creating' | 'csfloat_listed' | 'csfloat_sold' | 'awaiting' | 'listed' | 'rejected' | 'marketable' | 'restricted'
 
 export const ITEM_STATE_LABEL: Record<ItemState, string> = {
+  csfloat_creating: 'listing on CSFloat…',
+  csfloat_listed: 'on CSFloat',
+  csfloat_sold: 'sold on CSFloat: send the trade',
   awaiting: 'awaiting approval',
   listed: 'listed',
   rejected: 'rejected',
@@ -34,6 +39,9 @@ export const ITEM_STATE_LABEL: Record<ItemState, string> = {
 }
 
 export function itemState(item: ListingStateInput): ItemState {
+  // Listed, being listed or sold on CSFloat: Steam can't see that, so it wins
+  // over everything Steam says, and the item is not sellable on Steam.
+  if (item.csfloat) return `csfloat_${item.csfloat.state}`
   // Steam is holding a sell that has not become a listing yet. Nothing else can
   // be true about this item: it is not on the market, and it is not sellable.
   if (item.pending?.state === 'awaiting') return 'awaiting'
@@ -49,6 +57,12 @@ export function canSell(item: ListingStateInput): boolean {
   const state = itemState(item)
   // A rejected sell left the item untouched, so the retry is just another sell.
   return state === 'marketable' || state === 'rejected'
+}
+
+/** The badge colour of a state: ok for a live listing, warn for anything that needs you or is in flight. */
+export function stateTone(state: ItemState): '' | ' ok' | ' warn' {
+  if (state === 'listed' || state === 'csfloat_listed') return ' ok'
+  return state === 'awaiting' || state === 'rejected' || state === 'csfloat_creating' || state === 'csfloat_sold' ? ' warn' : ''
 }
 
 /** Whether the cancel affordance applies — only a real listing can be cancelled. */

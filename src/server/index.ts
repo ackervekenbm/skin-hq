@@ -5,10 +5,12 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import './db'
 import { createApp } from './app'
-import { startAutoSync } from './sync'
+import { startAutoSync, sync } from './sync'
+import { startCsfloatWatch } from './csfloatSelling'
 
 const app = createApp()
 startAutoSync()
+startCsfloatWatch(() => sync.status().running)
 
 const distDir = path.resolve(process.cwd(), 'dist')
 const port = Number(process.env.PORT ?? 3000)

@@ -1585,3 +1585,34 @@ footer {
 .dump-stale {
   color: var(--warn);
 }
+
+/* ── Selling on CSFloat ──────────────────────────────────── */
+
+.venue-switch {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.csfloat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.csfloat-box label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.csfloat-todo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}

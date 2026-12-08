@@ -111,6 +111,28 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_sales_hash ON sales (market_hash_name, sold_at);
     -- When each item's sales were last asked for, also when the answer was empty
     -- or failed, so a restart doesn't refetch everything.
+    -- One row per asset that is being listed, listed, or sold and awaiting
+    -- delivery on CSFloat. CSFloat listings stay in the Steam inventory, so this
+    -- row is what stops a Steam sell of the same asset. Prices in USD cents (what
+    -- the buyer pays). Deleted once a stall + trades read (or a successful
+    -- delist) shows the listing is gone.
+    CREATE TABLE IF NOT EXISTS csfloat_listings (
+      assetid TEXT PRIMARY KEY,
+      listing_id TEXT,
+      market_hash_name TEXT,
+      price_usd_cents INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('creating', 'listed', 'sold')),
+      trade_id TEXT,
+      trade_state TEXT,
+      trade_url TEXT,
+      sold_at TEXT,
+      external INTEGER NOT NULL DEFAULT 0,
+      seen_in_inventory INTEGER NOT NULL DEFAULT 0,
+      misses INTEGER NOT NULL DEFAULT 0,
+      conflict TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sales_fetches (
       provider TEXT NOT NULL,
       market_hash_name TEXT NOT NULL,
@@ -568,4 +590,73 @@ export function upsertPurchases(rows: Array<Omit<PurchaseRow, 'updated_at'>>): v
 
 export function deletePurchase(assetid: string): void {
   db.prepare('DELETE FROM purchases WHERE assetid = ?').run(assetid)
+}
+
+export interface CsfloatListingRow {
+  assetid: string
+  /** CSFloat's listing id, digits only; null while creating, or when CSFloat sent it as a JSON number. */
+  listing_id: string | null
+  market_hash_name: string | null
+  price_usd_cents: number
+  state: 'creating' | 'listed' | 'sold'
+  trade_id: string | null
+  trade_state: string | null
+  trade_url: string | null
+  sold_at: string | null
+  /** 1 when the listing was found on the stall rather than made by SkinHQ. */
+  external: number
+  /** 1 when the asset was in `items` when the row was made: only then can it "leave" the inventory. */
+  seen_in_inventory: number
+  /** Successful stall reads that missed a 'creating' row. */
+  misses: number
+  /** Why this row needs you (a red to-do line), or null. */
+  conflict: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type CsfloatListingInput = Pick<CsfloatListingRow, 'assetid' | 'listing_id' | 'market_hash_name' | 'price_usd_cents' | 'state'> &
+  Partial<Omit<CsfloatListingRow, 'updated_at'>>
+
+export function listCsfloatListings(): CsfloatListingRow[] {
+  return db.prepare('SELECT * FROM csfloat_listings ORDER BY created_at').all() as CsfloatListingRow[]
+}
+
+export function getCsfloatListing(assetid: string): CsfloatListingRow | undefined {
+  return db.prepare('SELECT * FROM csfloat_listings WHERE assetid = ?').get(assetid) as CsfloatListingRow | undefined
+}
+
+/** Inserts or replaces a row (omitted fields reset to their defaults); an existing row keeps its created_at. */
+export function upsertCsfloatListing(row: CsfloatListingInput): void {
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT INTO csfloat_listings (assetid, listing_id, market_hash_name, price_usd_cents, state, trade_id, trade_state, trade_url, sold_at,
+       external, seen_in_inventory, misses, conflict, created_at, updated_at)
+     VALUES (@assetid, @listing_id, @market_hash_name, @price_usd_cents, @state, @trade_id, @trade_state, @trade_url, @sold_at,
+       @external, @seen_in_inventory, @misses, @conflict, @created_at, @updated_at)
+     ON CONFLICT(assetid) DO UPDATE SET
+       listing_id = excluded.listing_id, market_hash_name = excluded.market_hash_name, price_usd_cents = excluded.price_usd_cents,
+       state = excluded.state, trade_id = excluded.trade_id, trade_state = excluded.trade_state, trade_url = excluded.trade_url,
+       sold_at = excluded.sold_at, external = excluded.external, seen_in_inventory = excluded.seen_in_inventory,
+       misses = excluded.misses, conflict = excluded.conflict, updated_at = excluded.updated_at`,
+  ).run({
+    trade_id: null,
+    trade_state: null,
+    trade_url: null,
+    sold_at: null,
+    external: 0,
+    seen_in_inventory: 0,
+    misses: 0,
+    conflict: null,
+    created_at: now,
+    ...row,
+    updated_at: now,
+  })
+}
+
+export function deleteCsfloatListings(assetids: string[]): void {
+  const stmt = db.prepare('DELETE FROM csfloat_listings WHERE assetid = ?')
+  db.transaction(() => {
+    for (const assetid of assetids) stmt.run(assetid)
+  })()
 }

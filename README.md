@@ -63,7 +63,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - **Every CS2 item you can sell**, with name, icon, wear/float and market status. **Group by rarity** or switch to a **Flat list**.
 - **Search** by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm.
-- **Filters** show all items but the locked ones, or only sellable, listed, awaiting or locked items.
+- **Filters** show all items but the locked ones, or only sellable, listed (on Steam or CSFloat), awaiting or locked items.
 - **Locked items** (recently bought or traded) show when Steam lets you sell them.
 - Items that can never be sold on the Market (medals, coins, default graffiti, storage units) are left out.
 
@@ -94,6 +94,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - Your active Steam Market listings, with **Sell** and **Cancel** and an "awaiting your confirmation in Steam Mobile" state until you approve them on your phone.
 - To change the price of a listed item, type the new one and press **Relist**: the app cancels the old listing and lists it again for you to approve.
+- **Sell on CSFloat** (with a CSFloat API key, [settings](docs/deploy/operations.md#settings)): the detail view switches between **Steam** and **CSFloat**. On CSFloat you type what the buyer pays, in US dollars, and see the euro estimate and what you get after CSFloat's 2% fee; more than 20% under the CSFloat floor needs an extra tick. **Delist** takes it off again (to change the price, delist and list again). Listings made on the CSFloat website show up too. An item listed or sold on one market can't be sold on the other: SkinHQ refuses a Steam sell, relist or dump of a CSFloat item, and takes a CSFloat listing down when the item gets listed on Steam or leaves your inventory. When it sells, a line at the top says so, with a link to your CSFloat trades: accept the sale and send the trade offer there, with CSFloat's browser extension. SkinHQ never sends trade offers itself. CSFloat is checked every 5 minutes.
 - **Dump** (in the detail view, when Steam has a buy order) sells into the highest Steam buy order: **Dump** for this copy, **Dump all N copies** for up to 20 copies of the same item. It reads the buy orders fresh, then shows what you get, what it costs to go further down the buy orders when there are more copies than top buy orders (every copy is listed at the one price that fills them all), and whether that is less than you paid. More than 20% under the lowest listing needs an extra tick. If the highest buy order dropped since you opened it, or there are no longer enough buy orders, nothing is sold and you see the new price. You approve each listing in Steam Mobile: it sells the moment you approve it if that buy order is still there, otherwise it stays listed at that price, so decline it there if you can't approve it now. Not while a sync is running, and not while earlier sells of the same item still await your approval; while a dump runs, Sell and Relist wait for it. If Steam's answer to a sell gets lost, that copy shows as unknown: check Steam Mobile before you dump it again. Unlike the **At top buy** quick ask, which fills the sell box from the last sync's price for one item, Dump checks the price live and refuses when it dropped. SkinHQ assumes your Steam wallet is in euros.
 
 </details>
@@ -102,7 +103,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <summary><strong>Sync and the cache</strong></summary>
 
 - Everything is synced by paced background jobs into a local SQLite cache, so the screen never waits on live Steam calls. The server syncs on its own every 60 minutes by default, and **Sync now** runs one right away.
-- Prices are kept for 90 days (one per day, plus the newest), and CSFloat sales for 90 days (at most 100 per item), so the file stays small.
+- Prices are kept for 90 days (one per day, plus the newest), and CSFloat sales for 90 days (at most 100 per item), so the file stays small. Your CSFloat listings and open CSFloat sales are kept until CSFloat no longer shows them.
 - A failed price fetch keeps the last good price on screen and is retried at the next sync.
 
 </details>
@@ -246,6 +247,8 @@ each pull request.
     │   ├── portfolio.ts           # inventory value, cost, profit/loss
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
     │   ├── dump.ts                # Dump: sell into the highest buy orders
+    │   ├── csfloat.ts             # CSFloat requests: retries, one shared rate-limit pause
+    │   ├── csfloatSelling.ts      # sell on CSFloat: list, delist, your stall and sales
     │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
     │   ├── guard.ts               # allowed host names, no cross-site writes
     │   └── crypto.ts              # session-cookie encryption

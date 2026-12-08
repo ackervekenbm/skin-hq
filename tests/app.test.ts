@@ -61,6 +61,12 @@ describe('createApp', () => {
     expect((await post('/api/sell', { assetid: 'abc', price: 100 })).status).toBe(400)
   })
 
+  it('answers 409 to the CSFloat routes without a key, after validating them', async () => {
+    expect((await post('/api/csfloat/list', { assetid: '1', price_usd_cents: 100 })).status).toBe(409)
+    expect(await (await post('/api/csfloat/delist', { assetid: '1' })).json()).toEqual({ error: 'CSFloat is off: set CSFLOAT_API_KEY' })
+    expect((await post('/api/csfloat/list', { assetid: '1', price_usd_cents: 2 })).status).toBe(400)
+  })
+
   it('serves the grid from the cache', async () => {
     const res = await fetch(`${base}/api/grid`)
     expect(res.status).toBe(200)

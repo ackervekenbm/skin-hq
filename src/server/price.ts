@@ -4,6 +4,7 @@
 import { latestPriceSnapshots, type SaleInput } from './db'
 import { FX_EUR_USD, usdToEurCents } from './fees'
 import { marketOrderSpread, priceOverview } from './steam'
+import { csfloatRequest, rowsOf, type CSFloatAnswer } from './csfloat'
 
 export interface StickerRef {
   name: string
@@ -114,13 +115,11 @@ function mapStickers(item: CSFloatListingItem | undefined): StickerRef[] | null 
     })
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-
 // ECB euro reference rate (USD per EUR), published on business days. Fetched
 // only when a CSFloat price needs converting, cached 12 h; on a failure the
 // FX_EUR_USD fallback is used and the ECB is asked again after 1 h.
 const ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'
-let fx: { rate: number; until: number } | null = null
+let fx: { rate: number; until: number; date: string | null; fallback: boolean } | null = null
 let fxLoading: Promise<number> | null = null
 
 export function eurUsdRate(): Promise<number> {
@@ -129,12 +128,14 @@ export function eurUsdRate(): Promise<number> {
     try {
       const res = await fetch(ECB_URL, { signal: AbortSignal.timeout(8000) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const rate = Number(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/.exec(await res.text())?.[1])
+      const text = await res.text()
+      const rate = Number(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/.exec(text)?.[1])
       if (!(rate >= 0.5 && rate <= 2)) throw new Error('no plausible USD rate in the ECB file')
-      fx = { rate, until: Date.now() + 12 * 3_600_000 }
+      const date = /time=['"](\d{4}-\d{2}-\d{2})['"]/.exec(text)?.[1] ?? null
+      fx = { rate, until: Date.now() + 12 * 3_600_000, date, fallback: false }
     } catch (err) {
       console.warn(`[price] ECB rate unavailable (${(err as Error).message}), using FX_EUR_USD=${FX_EUR_USD}`)
-      fx = { rate: FX_EUR_USD, until: Date.now() + 3_600_000 }
+      fx = { rate: FX_EUR_USD, until: Date.now() + 3_600_000, date: null, fallback: true }
     } finally {
       fxLoading = null
     }
@@ -143,19 +144,8 @@ export function eurUsdRate(): Promise<number> {
   return fxLoading
 }
 
-type CSFloatAnswer = { ok: true; body: unknown } | { ok: false; error: string; fatal?: boolean; unavailable?: boolean }
-
-const CSFLOAT_TIMEOUT_MS = 8000
-const CSFLOAT_MAX_429_RETRIES = 2
 // Consecutive items CSFloat could not answer (5xx, timeouts) before it is skipped for the pass.
 const CSFLOAT_UNAVAILABLE_LIMIT = 3
-
-/** CSFloat answers come as `{ data: [...] }` or a bare array; anything else is null. */
-function rowsOf<T>(body: unknown): T[] | null {
-  if (Array.isArray(body)) return body as T[]
-  const data = (body as { data?: unknown } | null)?.data
-  return Array.isArray(data) ? (data as T[]) : null
-}
 
 class CSFloatProvider implements PriceProvider {
   readonly name = 'csfloat'
@@ -167,55 +157,8 @@ class CSFloatProvider implements PriceProvider {
     this.unavailableStreak = 0
   }
 
-  // Retryable: 429 (Retry-After, else 2 s then 4 s) and 5xx/network/timeout
-  // (once, after 2 s). Terminal: 401/403 and unparsable answers. `quick` (the
-  // manual refresh) never waits: a 429 is fatal at once, a 5xx is not retried.
-  private async request(url: string, init: RequestInit, quick: boolean): Promise<CSFloatAnswer> {
-    let retries429 = 0
-    let retriedDown = false
-    for (;;) {
-      let res: Response
-      try {
-        res = await fetch(url, {
-          ...init,
-          headers: { Accept: 'application/json', Authorization: this.apiKey, ...init.headers },
-          signal: AbortSignal.timeout(CSFLOAT_TIMEOUT_MS),
-        })
-      } catch (err) {
-        if (!quick && !retriedDown) {
-          retriedDown = true
-          await sleep(2000)
-          continue
-        }
-        return { ok: false, error: `CSFloat unavailable (${(err as Error).message})`, unavailable: true }
-      }
-      if (res.ok) {
-        try {
-          return { ok: true, body: await res.json() }
-        } catch {
-          return { ok: false, error: 'CSFloat answered in an unexpected format', fatal: true }
-        }
-      }
-      if (res.status === 401 || res.status === 403) {
-        return { ok: false, error: `CSFloat rejected the API key (HTTP ${res.status})`, fatal: true }
-      }
-      if (res.status === 429) {
-        if (quick || retries429 >= CSFLOAT_MAX_429_RETRIES) return { ok: false, error: 'CSFloat rate-limited (HTTP 429)', fatal: true }
-        const after = Number(res.headers.get('retry-after'))
-        await sleep(after > 0 ? Math.min(after, 30) * 1000 : 2000 * 2 ** retries429)
-        retries429++
-        continue
-      }
-      if (res.status >= 500) {
-        if (!quick && !retriedDown) {
-          retriedDown = true
-          await sleep(2000)
-          continue
-        }
-        return { ok: false, error: `CSFloat unavailable (HTTP ${res.status})`, unavailable: true }
-      }
-      return { ok: false, error: `HTTP ${res.status}` }
-    }
+  private request(url: string, init: RequestInit, quick: boolean): Promise<CSFloatAnswer> {
+    return csfloatRequest(this.apiKey, url, init, quick)
   }
 
   /** The listing rows a GET answers with, or why there are none. */
@@ -392,6 +335,11 @@ class SkinportProvider implements PriceProvider {
       sell_count: hit?.quantity ?? 0,
     }
   }
+}
+
+/** The last known rate without waiting on the ECB (buildGrid is synchronous); `fallback` until the ECB answered. */
+export function cachedEurUsd(): { rate: number; date: string | null; fallback: boolean } {
+  return fx ? { rate: fx.rate, date: fx.date, fallback: fx.fallback } : { rate: FX_EUR_USD, date: null, fallback: true }
 }
 
 // CSFloat needs an API key; without one it isn't asked at all. Skinport is keyless.
