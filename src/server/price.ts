@@ -243,9 +243,118 @@ class CSFloatProvider implements PriceProvider {
   }
 }
 
-// CSFloat needs an API key; without one it isn't asked at all.
+interface SkinportRow {
+  market_hash_name?: unknown
+  min_price?: unknown
+  median_price?: unknown
+  quantity?: unknown
+}
+interface SkinportPrice {
+  lowest_cents: number | null
+  median_cents: number | null
+  quantity: number
+}
+
+// Keyless, 8 requests per 5 min shared by everyone behind the same IP, and
+// Skinport caches the list 5 min itself: one bulk call per 10 min is plenty.
+const SKINPORT_URL = 'https://api.skinport.com/v1/items?app_id=730&currency=EUR&tradable=0'
+const SKINPORT_TTL_MS = 10 * 60_000
+// Every request while blocked extends Skinport's block, so a failure is never retried sooner.
+const SKINPORT_BACKOFF_MS = 6 * 60_000
+const SKINPORT_TIMEOUT_MS = 20_000
+
+const euroCents = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v * 100) : null)
+
+class SkinportProvider implements PriceProvider {
+  readonly name = 'skinport'
+  private list: { until: number; byName: Map<string, SkinportPrice>; missed: Set<string> } | null = null
+  private failure: { error: string; until: number } | null = null
+  private loading: Promise<void> | null = null
+
+  // Single flight: concurrent callers share one request; reset in finally so a
+  // failed load is remembered in `failure` rather than retried by the next caller.
+  private load(): Promise<void> {
+    this.loading ??= (async () => {
+      try {
+        if (this.list?.missed.size) {
+          const sample = [...this.list.missed].slice(0, 3).join('; ')
+          console.warn(`[price] Skinport had no price for ${this.list.missed.size} item(s), e.g. ${sample}`)
+        }
+        const error = await this.fetchList()
+        this.failure = error ? { error, until: Date.now() + SKINPORT_BACKOFF_MS } : null
+      } finally {
+        this.loading = null
+      }
+    })()
+    return this.loading
+  }
+
+  /** Loads the price list into `list`; returns an error message instead on any failure. */
+  private async fetchList(): Promise<string | null> {
+    let res: Response
+    try {
+      res = await fetch(SKINPORT_URL, {
+        headers: { Accept: 'application/json', 'Accept-Encoding': 'br' },
+        signal: AbortSignal.timeout(SKINPORT_TIMEOUT_MS),
+      })
+    } catch (err) {
+      return `Skinport unavailable (${(err as Error).message})`
+    }
+    if (res.status === 429) return 'Skinport rate-limited (HTTP 429)'
+    if (res.status === 406) return 'Skinport refused the request (HTTP 406)'
+    if (!res.ok) return `Skinport unavailable (HTTP ${res.status})`
+    let body: unknown
+    try {
+      body = await res.json()
+    } catch {
+      body = null
+    }
+    if (!Array.isArray(body)) return 'Skinport answered in an unexpected format'
+    // Doppler phases come as several rows per name: keep the lowest floor, sum the listings.
+    const byName = new Map<string, SkinportPrice & { top: number }>()
+    for (const row of body as SkinportRow[]) {
+      if (typeof row?.market_hash_name !== 'string') continue
+      const quantity = typeof row.quantity === 'number' && row.quantity > 0 ? row.quantity : 0
+      const lowest = quantity ? euroCents(row.min_price) : null
+      const median = quantity ? euroCents(row.median_price) : null
+      const seen = byName.get(row.market_hash_name)
+      if (!seen) {
+        byName.set(row.market_hash_name, { lowest_cents: lowest, median_cents: median, quantity, top: quantity })
+        continue
+      }
+      if (lowest != null && (seen.lowest_cents == null || lowest < seen.lowest_cents)) seen.lowest_cents = lowest
+      if (quantity > seen.top) Object.assign(seen, { median_cents: median, top: quantity }) // median of the busiest row
+      seen.quantity += quantity
+    }
+    this.list = { until: Date.now() + SKINPORT_TTL_MS, byName, missed: new Set() }
+    return null
+  }
+
+  async getItem(hashName: string): Promise<ItemPrice> {
+    const now = Date.now()
+    if (!(this.failure && now < this.failure.until) && !(this.list && now < this.list.until)) await this.load()
+    if (this.failure && Date.now() < this.failure.until) {
+      return { provider: this.name, currency: 'EUR', lowest_cents: null, error: this.failure.error, fatal: true }
+    }
+    const hit = this.list?.byName.get(hashName)
+    if (!hit) this.list?.missed.add(hashName)
+    return {
+      provider: this.name,
+      currency: 'EUR',
+      lowest_cents: hit?.lowest_cents ?? null,
+      median_cents: hit?.median_cents ?? null,
+      sell_count: hit?.quantity ?? 0,
+    }
+  }
+}
+
+// CSFloat needs an API key; without one it isn't asked at all. Skinport is keyless.
 const csfloatKey = process.env.CSFLOAT_API_KEY
-export const providers: PriceProvider[] = [new SteamProvider(), ...(csfloatKey ? [new CSFloatProvider(csfloatKey)] : [])]
+export const providers: PriceProvider[] = [
+  new SteamProvider(),
+  ...(csfloatKey ? [new CSFloatProvider(csfloatKey)] : []),
+  new SkinportProvider(),
+]
 
 /**
  * latestPriceSnapshots without the rows of providers this install no longer

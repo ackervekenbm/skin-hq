@@ -17,10 +17,10 @@ const listing = { data: [{ price: 1250, item: { float_value: 0.21, paint_seed: 4
 
 // A fetch that answers by URL: queued answers per route, the last one repeats.
 type Answer = Response | Error
-let routes: Record<'ecb' | 'listings' | 'buy', Answer[]>
+let routes: Record<'ecb' | 'listings' | 'buy' | 'skinport', Answer[]>
 const fetchMock = vi.fn(async (...[url]: [url: string | URL, init?: RequestInit]): Promise<Response> => {
   const u = String(url)
-  const key = u.includes('ecb.europa.eu') ? 'ecb' : u.includes('similar-orders') ? 'buy' : 'listings'
+  const key = u.includes('ecb.europa.eu') ? 'ecb' : u.includes('skinport.com') ? 'skinport' : u.includes('similar-orders') ? 'buy' : 'listings'
   const queue = routes[key]
   const next = queue.length > 1 ? queue.shift()! : queue[0]
   if (!next) throw new Error(`unexpected fetch ${u}`)
@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   fetchMock.mockClear()
-  routes = { ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })] }
+  routes = { ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })], skinport: [] }
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -60,9 +60,9 @@ afterEach(() => {
 })
 
 describe('provider registration', () => {
-  it('asks only Steam without a CSFloat key, and never fetches the ECB rate', async () => {
+  it('asks Steam and Skinport without a CSFloat key, and never fetches the ECB rate', async () => {
     const { providers } = await load(null)
-    expect(providers.map((p) => p.name)).toEqual(['steam'])
+    expect(providers.map((p) => p.name)).toEqual(['steam', 'skinport'])
     steamMock.priceOverview.mockResolvedValue({ success: true, lowest_cents: 100 })
     steamMock.marketOrderSpread.mockRejectedValue(new Error('x'))
     await providers[0].getItem(HASH)
@@ -70,7 +70,7 @@ describe('provider registration', () => {
   })
 
   it('adds CSFloat with a key', async () => {
-    expect((await load()).providers.map((p) => p.name)).toEqual(['steam', 'csfloat'])
+    expect((await load()).providers.map((p) => p.name)).toEqual(['steam', 'csfloat', 'skinport'])
   })
 })
 
@@ -293,5 +293,115 @@ describe('ECB rate', () => {
     routes.ecb = [new Response('', { status: 500 })]
     routes.listings = [json({ data: [{ price: 1100 }] })]
     expect(await (await csfloat()).getItem(HASH)).toMatchObject({ lowest_cents: 1000 })
+  })
+})
+
+describe('Skinport provider', () => {
+  const AWP = 'AWP | Asiimov (Field-Tested)'
+  const KNIFE = '★ Karambit | Doppler (Factory New)'
+  const list = [
+    { market_hash_name: HASH, min_price: 5.96, median_price: 6.204, quantity: 12 },
+    { market_hash_name: AWP, min_price: null, median_price: 80, quantity: 0 },
+    { market_hash_name: KNIFE, version: 'Phase 2', min_price: 900, median_price: 950, quantity: 3 },
+    { market_hash_name: KNIFE, version: 'Ruby', min_price: 2500.5, median_price: 2600, quantity: 1 },
+    { market_hash_name: KNIFE, version: 'Phase 1', min_price: 850, median_price: 870, quantity: 5 },
+    { min_price: 1, quantity: 1 },
+  ]
+  const skinport = async () => (await load(null)).providers.find((p) => p.name === 'skinport')!
+  beforeEach(() => {
+    routes.skinport = [json(list)]
+  })
+
+  it('asks for the EUR list with brotli, keyless', async () => {
+    await (await skinport()).getItem(HASH)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(String(url)).toBe('https://api.skinport.com/v1/items?app_id=730&currency=EUR&tradable=0')
+    expect(init?.headers).toEqual({ Accept: 'application/json', 'Accept-Encoding': 'br' })
+  })
+
+  it('maps the floor, median and listing count to cents', async () => {
+    expect(await (await skinport()).getItem(HASH)).toEqual({
+      provider: 'skinport',
+      currency: 'EUR',
+      lowest_cents: 596,
+      median_cents: 620,
+      sell_count: 12,
+    })
+  })
+
+  it('folds several rows of one name: lowest floor, summed listings, median of the busiest row', async () => {
+    expect(await (await skinport()).getItem(KNIFE)).toMatchObject({ lowest_cents: 85000, median_cents: 87000, sell_count: 9 })
+  })
+
+  it('reports no listings, without an error, for a name with none or one Skinport does not list', async () => {
+    const p = await skinport()
+    expect(await p.getItem(AWP)).toEqual({ provider: 'skinport', currency: 'EUR', lowest_cents: null, median_cents: null, sell_count: 0 })
+    expect(await p.getItem('Nope')).toEqual({ provider: 'skinport', currency: 'EUR', lowest_cents: null, median_cents: null, sell_count: 0 })
+  })
+
+  it('logs how many names it could not match when the list is replaced', async () => {
+    const warn = vi.mocked(console.warn)
+    const p = await skinport()
+    await p.getItem('Nope 1')
+    await p.getItem('Nope 2')
+    await p.getItem(HASH)
+    expect(warn).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10 * 60_000 + 1)
+    await p.getItem(HASH)
+    expect(warn).toHaveBeenCalledWith('[price] Skinport had no price for 2 item(s), e.g. Nope 1; Nope 2')
+  })
+
+  it('loads the list once for concurrent callers and for 10 minutes', async () => {
+    const p = await skinport()
+    const res = await Promise.all([p.getItem(HASH), p.getItem(AWP), p.getItem(KNIFE)])
+    expect(res.map((r) => r.lowest_cents)).toEqual([596, null, 85000])
+    await p.getItem(HASH)
+    expect(calls('skinport')).toBe(1)
+    vi.advanceTimersByTime(10 * 60_000 - 1)
+    await p.getItem(HASH)
+    expect(calls('skinport')).toBe(1)
+    vi.advanceTimersByTime(2)
+    await Promise.all([p.getItem(HASH), p.getItem(AWP)])
+    expect(calls('skinport')).toBe(2)
+  })
+
+  it.each([
+    [429, 'Skinport rate-limited (HTTP 429)'],
+    [406, 'Skinport refused the request (HTTP 406)'],
+    [503, 'Skinport unavailable (HTTP 503)'],
+  ])('goes fatal on HTTP %i and asks again only after 6 minutes', async (status, error) => {
+    routes.skinport = [json({ message: 'no' }, status), json(list)]
+    const p = await skinport()
+    const failed = await Promise.all([p.getItem(HASH), p.getItem(AWP)])
+    expect(failed).toEqual([0, 1].map(() => ({ provider: 'skinport', currency: 'EUR', lowest_cents: null, error, fatal: true })))
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(await p.getItem(HASH)).toMatchObject({ error, fatal: true })
+    expect(calls('skinport')).toBe(1)
+    vi.advanceTimersByTime(60_000 + 1)
+    expect(await p.getItem(HASH)).toEqual({ provider: 'skinport', currency: 'EUR', lowest_cents: 596, median_cents: 620, sell_count: 12 })
+    expect(calls('skinport')).toBe(2)
+  })
+
+  it.each([
+    ['is unreachable', new Error('fetch failed'), 'Skinport unavailable (fetch failed)'],
+    ['answers with something other than JSON', new Response('<html>'), 'Skinport answered in an unexpected format'],
+    ['answers with an object', json({ items: [] }), 'Skinport answered in an unexpected format'],
+  ])('goes fatal when Skinport %s', async (_, answer, error) => {
+    routes.skinport = [answer]
+    const p = await skinport()
+    expect(await p.getItem(HASH)).toMatchObject({ lowest_cents: null, error, fatal: true })
+    await p.getItem(AWP)
+    expect(calls('skinport')).toBe(1)
+  })
+
+  it('goes fatal when the list expires and the reload fails, and reloads after the backoff', async () => {
+    routes.skinport = [json(list), json({}, 500), json([{ market_hash_name: HASH, min_price: 7, quantity: 1 }])]
+    const p = await skinport()
+    expect(await p.getItem(HASH)).toMatchObject({ lowest_cents: 596 })
+    vi.advanceTimersByTime(10 * 60_000 + 1)
+    expect(await p.getItem(HASH)).toMatchObject({ fatal: true })
+    vi.advanceTimersByTime(6 * 60_000 + 1)
+    expect(await p.getItem(HASH)).toMatchObject({ lowest_cents: 700, sell_count: 1 })
+    expect(calls('skinport')).toBe(3)
   })
 })

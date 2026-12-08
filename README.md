@@ -14,8 +14,8 @@
 </p>
 
 SkinHQ pulls your Steam inventory, shows what your skins are really worth
-(the Steam Market floor and order book next to cash-out marketplaces such as
-CSFloat), and manages your Steam Market listings from one
+(the Steam Market floor and order book next to the cash-out marketplaces
+CSFloat and Skinport), and manages your Steam Market listings from one
 screen.
 
 Confirmations stay **semi-auto**: the app prepares listing changes, but you
@@ -72,8 +72,8 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <details>
 <summary><strong>Price comparison</strong></summary>
 
-- Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after fees) from CSFloat, all in euros. CSFloat's dollar prices are converted at the European Central Bank's daily rate. CSFloat is only asked once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)); Settings lists the price sources in use.
-- Every card shows the **best net**: the most you'd receive after each market's seller fee, and where. The detail view says which market nets you more, and by how much. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
+- Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after each market's fee) from CSFloat and Skinport, side by side in euros. CSFloat's dollar prices are converted at the European Central Bank's daily rate. Skinport needs no key: its whole price list is fetched at most every 10 minutes. CSFloat is only asked once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)); Settings lists the price sources in use.
+- Every card shows the CSFloat and Skinport floors under **Other markets**, with the **best net**: the most you'd receive after each market's seller fee, and where. The detail view says which market nets you more, and by how much. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
 - **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits). It also fetches CSFloat's highest buy order, which the next sync clears again.
 
 </details>
@@ -118,7 +118,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <summary><strong>How it works</strong></summary>
 
 1. **Login.** You enter your Steam account name and password, then approve the sign-in or enter the Steam Guard code from the Steam Mobile app. The app signs in through Steam's login service and stores the resulting session cookies, encrypted, in SQLite.
-2. **Sync.** Your inventory is fetched from Steam; prices are gathered through paced background requests to the Steam Market and CSFloat.
+2. **Sync.** Your inventory is fetched from Steam; prices are gathered through paced background requests to the Steam Market, CSFloat and Skinport.
 3. **Sell.** Pick an item and a price; the app posts the listing to Steam and shows "awaiting confirmation in Steam Mobile". Once you confirm it there, the app sees the live listing.
 
 </details>
@@ -236,9 +236,9 @@ each pull request.
     │   ├── steam.ts               # Steam login, inventory + market calls
     │   ├── steamWeb.ts            # Steam session cookies + requests
     │   ├── sync.ts                # background sync: inventory, listings, prices
-    │   ├── price.ts               # price providers (Steam, CSFloat)
+    │   ├── price.ts               # price providers (Steam, CSFloat, Skinport)
     │   ├── orderbook.ts           # reads the Steam order book
-    │   ├── compare.ts / fees.ts   # Steam vs. CSFloat, net after fees, best net
+    │   ├── compare.ts / fees.ts   # Steam vs. CSFloat vs. Skinport, net after fees, best net
     │   ├── purchaseCsv.ts         # purchase-price CSV import and matching
     │   ├── portfolio.ts           # inventory value, cost, profit/loss
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist

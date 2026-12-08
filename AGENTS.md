@@ -166,7 +166,12 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   fatal; `detail` (the manual refresh) never waits or retries and adds the
   top buy order (`similar-orders`, best effort). USD is converted to EUR at
   the ECB daily rate (`eurUsdRate`, fetched lazily on the first CSFloat price,
-  cached 12 h, `FX_EUR_USD` fallback). `registeredSnapshots()` hides rows of
+  cached 12 h, `FX_EUR_USD` fallback). Skinport is keyless: one bulk
+  `GET /v1/items` (EUR, `Accept-Encoding: br`) loaded lazily by `getItem`,
+  single-flight, cached 10 min, matched by `market_hash_name` (the count of
+  unmatched names is logged when the list is replaced); any failure is
+  `fatal` and remembered for 6 min, so retries can't extend Skinport's
+  rate-limit block. `registeredSnapshots()` hides rows of
   providers that are no longer registered (grid + compare). In the sync's
   price phase only Steam's own 429s count toward the abort.
 - `src/shared/fees.ts` — seller-fee math per venue and `bestCashOut()`, the

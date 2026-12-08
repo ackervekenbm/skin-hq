@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { listItems, listMyListings, type PriceSnapshotRow } from './db'
-import { bestFromPrices, csfloatNetFromPrice, steamNetFromBuyerPrice, type BestCashOut, type Venue } from './fees'
+import { bestFromPrices, csfloatNetFromPrice, skinportNetFromPrice, steamNetFromBuyerPrice, type BestCashOut, type Venue } from './fees'
 import { registeredSnapshots } from './price'
 
 /** One venue's prices for an item, all amounts in EUR cents. */
@@ -10,6 +10,7 @@ export interface CompareSide {
   provider: Venue
   lowest_cents: number | null
   net_cents: number | null
+  median_cents?: number | null
   volume?: number | null
   sell_count?: number | null
   buy_count?: number | null
@@ -29,6 +30,7 @@ export interface CompareRow {
   listing_price_cents: number | null
   steam: CompareSide
   csfloat: CompareSide | null
+  skinport: CompareSide | null
   /** Where selling nets the most; see bestCashOut. Null when no venue has a price. */
   best: BestCashOut | null
 }
@@ -49,6 +51,7 @@ function side(provider: Venue, row: PriceSnapshotRow | undefined, netFromPrice: 
     provider,
     lowest_cents: lowest,
     net_cents: lowest != null ? netFromPrice(lowest) : null,
+    median_cents: row?.median_cents ?? null,
     volume: row?.volume ?? null,
     sell_count: row?.sell_count ?? null,
     buy_count: row?.buy_count ?? null,
@@ -74,6 +77,8 @@ export function buildCompare(hash: string): CompareRow | null {
   const csfloat = snapshots.get('csfloat')
   const steamSide = side('steam', snapshots.get('steam'), steamNetFromBuyerPrice)
   const csfloatSide = csfloat ? side('csfloat', csfloat, csfloatNetFromPrice) : null
+  const skinport = snapshots.get('skinport')
+  const skinportSide = skinport ? side('skinport', skinport, skinportNetFromPrice) : null
 
   return {
     hash,
@@ -83,6 +88,7 @@ export function buildCompare(hash: string): CompareRow | null {
     listing_price_cents: listing?.price_cents ?? null,
     steam: steamSide,
     csfloat: csfloatSide,
+    skinport: skinportSide,
     best: bestFromPrices(Object.fromEntries(snapshots)),
   }
 }
