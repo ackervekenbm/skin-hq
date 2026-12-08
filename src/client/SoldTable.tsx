@@ -17,19 +17,20 @@ function summary(label: string, ref: SoldReference | null) {
 
 /** The detail view's "Recently sold" block. Remount it (key) to fetch again. */
 export function SoldTable({ assetid, empty }: { assetid: string; empty: string }) {
-  const [view, setView] = useState<SoldView | null | undefined>(undefined)
+  const [view, setView] = useState<SoldView | null | 'failed' | undefined>(undefined)
   useEffect(() => {
     let live = true
     api<{ sold: SoldView | null }>(`/api/sold?assetid=${assetid}`)
       .then((r) => live && setView(r.sold))
-      .catch(() => live && setView(null))
+      .catch(() => live && setView('failed'))
     return () => {
       live = false
     }
   }, [assetid])
   if (view === undefined) return null
+  if (view === 'failed') return <p className="muted">Could not load sales.</p>
   return (
-    <div className="compare-col">
+    <div className="compare-col sold-table">
       <h3>Recently sold</h3>
       {!view?.csfloat && !view?.steam && <p className="muted">{empty}</p>}
       {summary('CSFloat, weighted by float and age', view?.csfloat ?? null)}

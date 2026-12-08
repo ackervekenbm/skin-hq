@@ -176,7 +176,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   unmatched names is logged when the list is replaced); any failure is
   `fatal` and remembered for 6 min, so retries can't extend Skinport's
   rate-limit block. Optional `getSales(hash)` (CSFloat only:
-  `/history/{name}/sales`, unofficial, first page) returns individual sales.
+  `/history/{name}/sales`, unofficial, first page) returns individual sales;
+  optional `resetPass()`, called as each price phase starts, clears CSFloat's
+  outage streak so the last sync's failures don't count against this one.
   `registeredSnapshots()` hides rows of
   providers that are no longer registered (grid + compare). In the sync's
   price phase only Steam's own 429s count toward the abort.

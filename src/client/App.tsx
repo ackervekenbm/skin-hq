@@ -409,6 +409,8 @@ export default function App() {
   // moved on doesn't paint its prices into another item.
   const openHash = useRef<string | null>(null)
   const [refreshingPrices, setRefreshingPrices] = useState(false)
+  // Bumped after every manual refresh so the detail view's sold table fetches again.
+  const [soldRev, setSoldRev] = useState(0)
   async function refreshItemPrices(item: GridItem) {
     setRefreshingPrices(true)
     try {
@@ -424,6 +426,7 @@ export default function App() {
       pushLog('err', `prices ${item.name}: ${(err as Error).message}`)
     } finally {
       setRefreshingPrices(false)
+      setSoldRev((n) => n + 1)
     }
   }
 
@@ -1040,7 +1043,7 @@ export default function App() {
             </>
           )}
           <SoldTable
-            key={`${current.assetid}-${compare?.steam.fetched_at}`}
+            key={`${current.assetid}-${soldRev}`}
             assetid={current.assetid}
             empty={grid && !grid.providers.includes('csfloat') ? CSFLOAT_OFF : 'No sales recorded yet.'}
           />

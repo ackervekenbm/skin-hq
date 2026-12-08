@@ -314,6 +314,8 @@ class SyncEngine {
 
   /** Returns the providers that went fatal, so the sales phase doesn't ask them again. */
   private async syncPrices(): Promise<Set<string>> {
+    // Failures of the last sync (or a manual refresh) must not count against this one.
+    for (const p of providers) p.resetPass?.()
     const now = Date.now()
     const listedHashes = [...new Set(listMyListings().map((l) => l.market_hash_name).filter((h): h is string => !!h))]
     const listedSet = new Set(listedHashes)
@@ -435,6 +437,7 @@ class SyncEngine {
       this.phase = 'sales'
       this.current = 0
       this.total = todo.length
+      const failed: string[] = []
       for (const hash of todo) {
         this.current++
         const res = await fetchSales(provider, hash)
@@ -443,11 +446,13 @@ class SyncEngine {
           this.pushError(`${provider.name} sales: ${res.error}; skipped for the rest of this sync`)
           break
         }
-        if (res.error) this.pushError(`${provider.name} sales ${hash}: ${res.error}`)
+        if (res.error) failed.push(res.error)
         // Also on a plain error, so the item is retried after SALES_FRESH_MS rather than every sync.
         storeSales(provider.name, hash, res.sales)
         await sleep(PRICE_DELAY_MS)
       }
+      // One line for the whole phase: a gone route must not flood the error list.
+      if (failed.length) this.pushError(`${provider.name} sales: ${failed.length}/${todo.length} items failed (first: ${failed[0]})`)
       this.last.sales = new Date().toISOString()
       console.info(`[sync] sales: ${this.current}/${todo.length} items fetched`)
     } finally {

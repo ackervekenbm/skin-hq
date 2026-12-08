@@ -95,8 +95,8 @@ db.exec(`
       updated_at TEXT NOT NULL
     );
     -- Individual sold listings from marketplaces that publish them (CSFloat), in
-    -- EUR cents converted at fetch time. At most SALES_PER_ITEM per item, kept
-    -- SALES_HISTORY_DAYS by sold_at.
+    -- EUR cents converted at fetch time. At most 100 per item (storeSales), kept
+    -- 90 days by sold_at (pruneSales).
     CREATE TABLE IF NOT EXISTS sales (
       provider TEXT NOT NULL,
       sale_id TEXT NOT NULL,
@@ -351,12 +351,9 @@ export interface SaleRow extends SaleInput {
   market_hash_name: string
 }
 
-export const SALES_PER_ITEM = 100
-export const SALES_HISTORY_DAYS = 90
-
 /**
  * Adds one fetch's sales of an item (a sale already stored keeps its first
- * price), trims the item to its SALES_PER_ITEM newest sales and records the
+ * price), trims the item to its 100 newest sales and records the
  * fetch time, also for an empty or failed fetch.
  */
 export function storeSales(provider: string, hash: string, rows: SaleInput[], now = new Date()): void {
@@ -370,7 +367,7 @@ export function storeSales(provider: string, hash: string, rows: SaleInput[], no
     db.prepare(
       `DELETE FROM sales WHERE provider = ? AND market_hash_name = ? AND sale_id NOT IN (
          SELECT sale_id FROM sales WHERE provider = ? AND market_hash_name = ? ORDER BY sold_at DESC LIMIT ?)`,
-    ).run(provider, hash, provider, hash, SALES_PER_ITEM)
+    ).run(provider, hash, provider, hash, 100)
     db.prepare(
       `INSERT INTO sales_fetches (provider, market_hash_name, fetched_at) VALUES (?, ?, ?)
        ON CONFLICT(provider, market_hash_name) DO UPDATE SET fetched_at = excluded.fetched_at`,
@@ -397,9 +394,9 @@ export function listSales(provider: string, since: string): SaleRow[] {
     .all(provider, since) as SaleRow[]
 }
 
-/** Deletes sales older than SALES_HISTORY_DAYS; returns how many went. */
+/** Deletes sales older than 90 days; returns how many went. */
 export function pruneSales(now = new Date()): number {
-  const cutoff = new Date(now.getTime() - SALES_HISTORY_DAYS * 86_400_000).toISOString()
+  const cutoff = new Date(now.getTime() - 90 * 86_400_000).toISOString()
   return db.prepare('DELETE FROM sales WHERE sold_at < ?').run(cutoff).changes
 }
 

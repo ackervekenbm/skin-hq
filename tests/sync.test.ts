@@ -416,8 +416,7 @@ describe('buildGrid locked and never-sellable items', () => {
 
 describe('buildGrid sold reference', () => {
   const ref = (source: 'csfloat' | 'steam'): SoldReference => ({
-    source, kind: source === 'csfloat' ? 'per-sale' : 'aggregate', reference_cents: 1000, n: 5, n_eff: 3, confidence: 'medium',
-    window_days: source === 'csfloat' ? 90 : 7, newest_at: null, float_matched: source === 'csfloat',
+    source, reference_cents: 1000, n: 5, n_eff: 3, confidence: 'medium', window_days: source === 'csfloat' ? 90 : 7, newest_at: null,
   })
   it('shows the primary reference, but only for items with CSFloat sales', () => {
     dbMock.listItems.mockReturnValue([itemRow({ assetid: 'BOTH' }), itemRow({ assetid: 'STEAM' }), itemRow({ assetid: 'NONE' })])

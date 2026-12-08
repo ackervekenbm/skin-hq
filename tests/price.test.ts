@@ -334,6 +334,17 @@ describe('CSFloat sales', () => {
     // Two price outages in a row make the first sales outage the third: fatal.
     expect(await p.getSales!(HASH, { detail: true })).toMatchObject({ error: 'CSFloat unavailable (HTTP 503)', fatal: true })
   })
+
+  it("doesn't carry a sync's sales outages into the next sync's prices", async () => {
+    const p = await csfloat()
+    routes.sales = [json({}, 503)]
+    routes.listings = [json({}, 503)]
+    await p.getSales!(HASH, { detail: true })
+    await p.getSales!(HASH, { detail: true })
+    // The next sync's price phase starts with a clean slate.
+    p.resetPass!()
+    expect(await p.getItem(HASH, { detail: true })).toMatchObject({ error: 'CSFloat unavailable (HTTP 503)', fatal: false })
+  })
 })
 
 describe('ECB rate', () => {

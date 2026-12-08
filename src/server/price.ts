@@ -47,6 +47,8 @@ export interface PriceProvider {
   getItem(hashName: string, opts?: PriceOptions): Promise<ItemPrice>
   /** Recent individual sales, for marketplaces that publish them (CSFloat). */
   getSales?(hashName: string, opts?: PriceOptions): Promise<SalesResult>
+  /** Called when a sync's price phase starts: forget the last pass's failures. */
+  resetPass?(): void
 }
 
 class SteamProvider implements PriceProvider {
@@ -160,6 +162,10 @@ class CSFloatProvider implements PriceProvider {
   private unavailableStreak = 0
 
   constructor(private readonly apiKey: string) {}
+
+  resetPass(): void {
+    this.unavailableStreak = 0
+  }
 
   // Retryable: 429 (Retry-After, else 2 s then 4 s) and 5xx/network/timeout
   // (once, after 2 s). Terminal: 401/403 and unparsable answers. `quick` (the

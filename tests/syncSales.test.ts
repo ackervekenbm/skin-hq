@@ -123,7 +123,8 @@ describe('sync sales phase', () => {
     dbMock.listItems.mockReturnValue([item(skin(1)), item(skin(2))])
     getSales.mockResolvedValueOnce({ sales: [], error: 'HTTP 404' }).mockRejectedValueOnce(new Error('boom'))
     const status = await run()
-    expect(status.errors).toEqual([`csfloat sales ${skin(1)}: HTTP 404`, `csfloat sales ${skin(2)}: boom`])
+    // One summary line for the phase, not one per item.
+    expect(status.errors).toEqual(['csfloat sales: 2/2 items failed (first: HTTP 404)'])
     expect(dbMock.storeSales).toHaveBeenCalledWith('csfloat', skin(1), [])
     expect(dbMock.storeSales).toHaveBeenCalledWith('csfloat', skin(2), [])
   })
@@ -140,6 +141,20 @@ describe('sync sales phase', () => {
     await run()
     expect(dbMock.salesFetchedAt).not.toHaveBeenCalled()
     expect(dbMock.pruneSales).not.toHaveBeenCalled()
+  })
+})
+
+describe('CSFloat failures across syncs', () => {
+  it("resets each provider's pass state when the price phase starts", async () => {
+    const resetPass = vi.fn()
+    Object.assign(csfloat, { resetPass })
+    try {
+      await run()
+      expect(resetPass).toHaveBeenCalledTimes(1)
+      expect(resetPass.mock.invocationCallOrder[0]).toBeLessThan(csfloat.getItem.mock.invocationCallOrder[0])
+    } finally {
+      delete (csfloat as { resetPass?: unknown }).resetPass
+    }
   })
 })
 

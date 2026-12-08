@@ -1299,6 +1299,19 @@ input::placeholder {
   color: var(--ok);
 }
 
+.sold-table td:first-child {
+  width: auto;
+  color: inherit;
+}
+
+.sold-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+
 .verdict {
   margin: 0;
   color: var(--ok);

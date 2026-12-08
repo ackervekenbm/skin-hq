@@ -24,9 +24,8 @@ export type Confidence = 'low' | 'medium' | 'high'
 
 /** What an item sold for recently on one venue, in EUR cents. */
 export interface SoldReference {
+  /** csfloat: individual sales weighted by float and age; steam: daily medians over all floats. */
   source: 'csfloat' | 'steam'
-  /** per-sale: CSFloat's individual sales, weighted by float and age; aggregate: Steam's daily medians over all floats. */
-  kind: 'per-sale' | 'aggregate'
   reference_cents: number
   /** Sales counted (Steam: summed daily volume). */
   n: number
@@ -36,7 +35,6 @@ export interface SoldReference {
   window_days: 7 | 90
   /** Newest sale (Steam: newest day). */
   newest_at: string | null
-  float_matched: boolean
 }
 
 export interface SoldView {

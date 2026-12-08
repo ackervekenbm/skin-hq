@@ -13,10 +13,14 @@ export function SoldLine({ sold }: { sold: SoldReference | null | undefined }) {
       ? `${low ? 'Few comparable sales: ' : ''}${sold.n} CSFloat sale${sold.n === 1 ? '' : 's'} in ${sold.window_days} days; sales closest to your float and the newest count most`
       : `Median of Steam sales over the last ${sold.window_days} days, all floats${low ? ' (few sales)' : ''}`
   return (
-    <div className="c-row sub c-best" title={title}>
+    <div className="c-row sub" title={title}>
       <span className="k">Sold ≈</span>
       <span className={`v${low ? ' muted' : ''}`}>
-        {formatAmount(sold.reference_cents)} {low && <span className="badge warn">?</span>}
+        {formatAmount(sold.reference_cents)} {low && (
+          <span className="badge warn" title="Few comparable sales" aria-label="Few comparable sales">
+            ?
+          </span>
+        )}
       </span>
       <span className="vol">{sold.source === 'csfloat' ? `CSFloat ×${sold.n}` : `Steam ${sold.window_days}d`}</span>
     </div>

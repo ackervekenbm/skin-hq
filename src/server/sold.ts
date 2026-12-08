@@ -35,7 +35,11 @@ function weightedMedian(points: Array<{ price: number; w: number }>): number {
   return sorted.find((p) => (cum += p.w) >= half)!.price
 }
 
-const round1 = (x: number): number => Math.round(x * 10) / 10
+// Two decimals, so a lone far-float sale doesn't read as 0.
+const round2 = (x: number): number => Math.round(x * 100) / 100
+
+/** A sale with its date parsed once (`t`, ms), for the grid's many lookups. */
+type Sale = Pick<SaleRow, 'sold_at' | 'price_cents' | 'float_value'> & { t?: number }
 
 /**
  * CSFloat's reference for one item from its sales (all of the same hash, so
@@ -45,14 +49,14 @@ const round1 = (x: number): number => Math.round(x * 10) / 10
  */
 export function floatWeightedReference(
   own: { hash: string; float: number | null },
-  sales: Array<Pick<SaleRow, 'sold_at' | 'price_cents' | 'float_value'>>,
+  sales: Sale[],
   now: Date,
 ): SoldReference | null {
   const band = wearBand(own.hash)
   const ownFloat = own.float != null && own.float > 0 && band ? own.float : null
   const points: Array<{ price: number; w: number; at: string }> = []
   for (const s of sales) {
-    const age = Math.max(0, now.getTime() - Date.parse(s.sold_at)) / DAY_MS
+    const age = Math.max(0, now.getTime() - (s.t ?? Date.parse(s.sold_at))) / DAY_MS
     if (!(age <= WINDOW_DAYS)) continue
     let f = 1
     if (ownFloat != null && band) {
@@ -70,14 +74,12 @@ export function floatWeightedReference(
   const confidence: Confidence = sumW >= 8 && fresh ? 'high' : sumW >= 3 ? 'medium' : 'low'
   return {
     source: 'csfloat',
-    kind: 'per-sale',
     reference_cents: weightedMedian(points),
     n: points.length,
-    n_eff: round1(sumW),
+    n_eff: round2(sumW),
     confidence,
     window_days: WINDOW_DAYS,
     newest_at: newest,
-    float_matched: ownFloat != null,
   }
 }
 
@@ -95,19 +97,17 @@ export function steamAggregateReference(days: SteamDay[], now: Date): SoldRefere
   const n = points.reduce((sum, p) => sum + p.w, 0)
   return {
     source: 'steam',
-    kind: 'aggregate',
     reference_cents: weightedMedian(points),
     n,
     n_eff: n,
     confidence: n >= 20 ? 'high' : n >= 5 ? 'medium' : 'low',
     window_days: STEAM_DAYS,
     newest_at: points.reduce((a, p) => (p.day > a ? p.day : a), points[0].day),
-    float_matched: false,
   }
 }
 
 /** One item's view from its CSFloat sales (newest first) and Steam days. */
-export function soldFor(item: Pick<ItemRow, 'market_hash_name' | 'own_float'>, sales: SaleRow[], days: SteamDay[], now: Date): SoldView {
+export function soldFor(item: Pick<ItemRow, 'market_hash_name' | 'own_float'>, sales: Array<SaleRow & { t?: number }>, days: SteamDay[], now: Date): SoldView {
   const csfloat = floatWeightedReference({ hash: item.market_hash_name, float: item.own_float }, sales, now)
   const steam = steamAggregateReference(days, now)
   const primary = csfloat && !(csfloat.confidence === 'low' && steam && steam.confidence !== 'low') ? csfloat : steam
@@ -117,16 +117,26 @@ export function soldFor(item: Pick<ItemRow, 'market_hash_name' | 'own_float'>, s
 
 /** Sold views for many items from two queries (the grid). CSFloat rows only count while CSFloat is asked. */
 export function soldViews(items: Array<Pick<ItemRow, 'assetid' | 'market_hash_name' | 'own_float'>>, now = new Date()): Map<string, SoldView> {
-  const salesByHash = new Map<string, SaleRow[]>()
+  const salesByHash = new Map<string, Array<SaleRow & { t: number }>>()
   if (providers.some((p) => p.name === 'csfloat')) {
-    for (const s of listSales('csfloat', new Date(now.getTime() - WINDOW_DAYS * DAY_MS).toISOString())) {
+    for (const row of listSales('csfloat', new Date(now.getTime() - WINDOW_DAYS * DAY_MS).toISOString())) {
+      const s = { ...row, t: Date.parse(row.sold_at) }
       const list = salesByHash.get(s.market_hash_name)
       if (list) list.push(s)
       else salesByHash.set(s.market_hash_name, [s])
     }
   }
   const days = steamDailyMedians(new Date(now.getTime() - (STEAM_DAYS + 1) * DAY_MS).toISOString())
-  return new Map(items.map((i) => [i.assetid, soldFor(i, salesByHash.get(i.market_hash_name) ?? [], days.get(i.market_hash_name) ?? [], now)]))
+  // Copies of one skin with the same float share a view.
+  const cache = new Map<string, SoldView>()
+  return new Map(
+    items.map((i) => {
+      const key = `${i.market_hash_name}\u0000${i.own_float}`
+      let view = cache.get(key)
+      if (!view) cache.set(key, (view = soldFor(i, salesByHash.get(i.market_hash_name) ?? [], days.get(i.market_hash_name) ?? [], now)))
+      return [i.assetid, view]
+    }),
+  )
 }
 
 /** One owned item's sold view (the detail view, and price suggestions in #15); null for an unknown asset. */
