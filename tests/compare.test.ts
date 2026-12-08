@@ -44,6 +44,25 @@ describe('buildCompare', () => {
     expect(row.best!.deltaPercent).toBeCloseTo(2.9, 5)
   })
 
+  it('adds Skinport as a third venue, net after its 8% fee', () => {
+    withSnapshots(
+      snap({ provider: 'steam', lowest_cents: 1150 }),
+      snap({ provider: 'csfloat', lowest_cents: 1050 }),
+      snap({ provider: 'skinport', lowest_cents: 1200, median_cents: 1250, sell_count: 9 }),
+    )
+    const row = buildCompare(HASH)!
+    expect(row.skinport).toMatchObject({ provider: 'skinport', lowest_cents: 1200, net_cents: 1104, median_cents: 1250, sell_count: 9 })
+    expect(row.best).toMatchObject({ venue: 'skinport', net_cents: 1104, runnerUp: 'csfloat' })
+    expect(row.best!.deltaPercent).toBeCloseTo(7.29, 2)
+  })
+
+  it('shows an error-only Skinport row as an error, out of the best net', () => {
+    withSnapshots(snap({ provider: 'steam', lowest_cents: 1150 }), snap({ provider: 'skinport', had_error: 1, note: 'Skinport rate-limited (HTTP 429)' }))
+    const row = buildCompare(HASH)!
+    expect(row.skinport).toMatchObject({ lowest_cents: null, net_cents: null, error: 'Skinport rate-limited (HTTP 429)' })
+    expect(row.best).toMatchObject({ venue: 'steam', runnerUp: null })
+  })
+
   it('still names a best venue with one price, without a runner-up', () => {
     withSnapshots(snap({ provider: 'steam', lowest_cents: 1150 }))
     const row = buildCompare(HASH)!
@@ -60,7 +79,7 @@ describe('buildCompare', () => {
   })
 
   it('reports an empty Steam side with no data at all', () => {
-    expect(buildCompare(HASH)).toMatchObject({ steam: { lowest_cents: null, fetched_at: null }, csfloat: null, best: null, listed: false })
+    expect(buildCompare(HASH)).toMatchObject({ steam: { lowest_cents: null, fetched_at: null }, csfloat: null, skinport: null, best: null, listed: false })
   })
 
   it('picks our cheapest listing', () => {
