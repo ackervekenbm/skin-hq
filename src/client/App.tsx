@@ -1435,7 +1435,7 @@ export default function App() {
             <div className="settings-brand">
               <span className="settings-logo" aria-hidden="true" />
               <h2>SkinHQ</h2>
-              <p className="settings-sub">Steam + CSFloat listing workspace · local &amp; single-user</p>
+              <p className="settings-sub">CS2 listing workspace · local &amp; single-user</p>
             </div>
 
             {status?.loggedIn && (

@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { expect, it, vi } from 'vitest'
+import { afterAll, expect, it, vi } from 'vitest'
 import type { ItemRow } from '../src/server/db'
 
 // The real Steam price provider inside the real price phase, with only the
@@ -37,6 +37,11 @@ vi.mock('../src/server/listings', () => ({
   pendingByAssetId: vi.fn(() => new Map()),
 }))
 
+// Skinport (keyless, always registered) gets an empty list instead of the network.
+const fetchMock = vi.fn(async () => new Response('[]'))
+vi.stubGlobal('fetch', fetchMock)
+afterAll(() => vi.unstubAllGlobals())
+
 const { sync } = await import('../src/server/sync')
 
 it("aborts the price phase on Steam's 429s, as the real Steam provider reports them", async () => {
@@ -45,4 +50,5 @@ it("aborts the price phase on Steam's 429s, as the real Steam provider reports t
   expect(await sync.syncAll()).toBe(true)
   expect(steamMock.priceOverview).toHaveBeenCalledTimes(3)
   expect(sync.status().errors).toContain('prices: Steam rate-limited after 3 straight 429s — price refresh aborted')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
 })
