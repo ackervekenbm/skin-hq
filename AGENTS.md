@@ -14,7 +14,7 @@ Vite frontend (`src/client/`), code shared by both in `src/shared/`.
 ```bash
 npm install       # install deps (uses package-lock.json, commit it)
 npm run build     # = typecheck && lint && vite build && tsup server  ← the verify step
-npm test          # vitest unit tests (tests/, node env; tests/setup.ts makes fetch throw unless a test stubs it)
+npm test          # vitest unit tests (tests/, node env; tests/setup.ts makes fetch throw for anything but 127.0.0.1 unless a test stubs it)
 npm run test:coverage  # the same with v8 coverage; fails under the thresholds
 ```
 

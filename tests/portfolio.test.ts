@@ -34,4 +34,11 @@ describe('bestFromPrices', () => {
     expect(bestFromPrices({ steam: { lowest_cents: 1150 }, csfloat: { lowest_cents: 1030 } })).toMatchObject({ venue: 'csfloat', net_cents: 1009, runnerUp: 'steam' })
     expect(bestFromPrices({ steam: { lowest_cents: null } })).toBeNull()
   })
+
+  it('values the P&L at the Skinport net when Skinport nets the most', () => {
+    // Steam €11.50 nets €10.00; CSFloat €10.30 nets €10.09; Skinport €12.00 nets €11.04.
+    const b = bestFromPrices({ steam: { lowest_cents: 1150 }, csfloat: { lowest_cents: 1030 }, skinport: { lowest_cents: 1200 } })
+    expect(b).toMatchObject({ venue: 'skinport', net_cents: 1104, runnerUp: 'csfloat' })
+    expect(portfolioSummary([{ steam_net_cents: 1000, best: b, paid_cents: 1000 }])).toMatchObject({ bestNetCents: 1104, pnlCents: 104 })
+  })
 })
