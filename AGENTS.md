@@ -121,12 +121,19 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 
 ## Architecture
 
-- `src/server/index.ts` — Express bootstrap: serves `/api/*` and the built
-  client from `dist/`. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
-  container (`HOST` env).
+- `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer
+  and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
+  container (`HOST` env). It stays the tsup entry.
+- `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
+  the built client from `dist/`. `tests/app.test.ts` serves it on a random
+  port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies), plus `items` /
-  `price_snapshots` / `my_listings` / `pending_listings`. Every price is
+  `price_snapshots` / `my_listings` / `pending_listings` / `purchases`.
+  `purchases` (paid EUR cents, date, source, notes, `origin` import|manual)
+  is keyed by assetid and never pruned with `items`: rows of sold or traded
+  assets stay for realised P&L later. There is no automatic re-keying when an
+  item comes back under a new asset id; re-running the import re-matches it. Every price is
   stored in EUR cents. Schema changes only add nullable columns; one-off data
   fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows). `price_snapshots`
   is pruned after each price phase (`prunePriceSnapshots`): the newest row and
@@ -163,9 +170,24 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   providers that are no longer registered (grid + compare). In the sync's
   price phase only Steam's own 429s count toward the abort.
 - `src/shared/fees.ts` — seller-fee math per venue and `bestCashOut()`, the
-  stable "where does selling net the most" contract (EUR cents) that the
-  grid card and the detail verdict (`compare.ts`) use; purchase-price P&L
-  (#126) builds on it.
+  stable "where does selling net the most" contract (EUR cents).
+  `bestFromPrices()` applies it to an item's latest snapshots (lowest
+  listing per venue) and is the one value rule for the grid card, the detail
+  verdict (`compare.ts`), the portfolio line and per-item P&L.
+- `src/shared/money.ts` — `eurosToCents()`, typed euro amounts, for the sell
+  box and the CSV import.
+- `src/server/purchaseCsv.ts` — pure purchase-price import: an RFC 4180
+  reader (BOM, `sep=`, `,`/`;`/tab), cell parsers (EUR only, ambiguous
+  `1,234` refused, day-first dates, month-first files refused), `itemKey()`
+  (the normalised name used for matching) and `planImport()` (asset id, else
+  name + float at the typed precision, else float-less copies in asset id
+  order; `hasFloat` treats 0 as none). Preview and commit of
+  `/api/purchases/import` run the same plan; a commit carries the preview's
+  summary and asset targets (`check`) and gets 409 when they no longer match. Columns missing from the
+  file or empty cells keep the stored value; an import never deletes.
+- `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
+  value, cost and unrealised P&L over the grid's shown items (`buildGrid`
+  adds it as `portfolio`); a purchase without a price is cost, not P&L.
 - `src/server/selling.ts` — `sellAndTrack()` (sell + pending-sell bookkeeping,
   used by `/api/sell`) and `relist()` (`/api/relist`: check the listing is
   that asset, cancel, re-read inventory contexts, pause, sell from the

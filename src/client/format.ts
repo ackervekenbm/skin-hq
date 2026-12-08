@@ -3,6 +3,31 @@
 
 import { steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
 
+// The server's CSV import parses amounts the same way, so this lives in shared/.
+import { eurosToCents, isZeroAmount } from '../shared/money'
+export { eurosToCents }
+
+/** Profit or loss as "+€4.10 (+33%)"; the percentage only when something was paid. */
+export function formatPnl(cents: number, paidCents: number): string {
+  const sign = cents < 0 ? '-' : '+'
+  const pct = paidCents > 0 ? ` (${sign}${Math.round((Math.abs(cents) / paidCents) * 100)}%)` : ''
+  return `${sign}${formatAmount(Math.abs(cents))}${pct}`
+}
+
+/** A typed purchase price in cents; unlike a sell ask, €0 is a price (drops, case openings). */
+export function paidToCents(input: string): number | null {
+  return isZeroAmount(input) ? 0 : eurosToCents(input)
+}
+
+/** A CSV file's text: UTF-8, else Windows-1252 (Excel's export on Windows), so € and ™ survive. */
+export function decodeText(bytes: ArrayBuffer | Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}
+
 export interface StickerRef {
   name: string
   slot: number
@@ -82,41 +107,6 @@ export function isStatTrak(name: string, hash: string): boolean {
 
 export function baseName(name: string): string {
   return name.replace(/^StatTrak\u2122?\s*/i, '').replace(/\s*\([^)]+\)$/, '').trim()
-}
-
-function eurosFromNumber(cleaned: string): number | null {
-  const amount = Number(cleaned)
-  if (!Number.isFinite(amount) || amount <= 0) return null
-  const cents = Math.round(amount * 100)
-  return cents > 0 ? cents : null
-}
-
-export function eurosToCents(input: string): number | null {
-  const text = input.trim().replace(/[€\s]/g, '')
-  if (!text) return null
-  const commaCount = (text.match(/,/g) ?? []).length
-  const dotCount = (text.match(/\./g) ?? []).length
-  if (commaCount + dotCount > 1) {
-    // Multiple separators (e.g. "1.234,56" or "12.345,678"): the LAST one is
-    // the decimal separator, the rest are thousands groups.
-    const lastIdx = Math.max(text.lastIndexOf('.'), text.lastIndexOf(','))
-    const cleaned = text.slice(0, lastIdx).replace(/[.,]/g, '') + text.slice(lastIdx).replace(',', '.')
-    return eurosFromNumber(cleaned)
-  }
-  if (commaCount === 1) {
-    // "12,50" is decimal euro notation.
-    return eurosFromNumber(text.replace(',', '.'))
-  }
-  if (dotCount === 1) {
-    // A lone dot is ambiguous: "12.50" is a decimal point, but exactly
-    // three fraction digits normally means a thousands group ("1.234" = 1234).
-    const [intPart, fracPart] = text.split('.')
-    if (fracPart && fracPart.length === 3 && intPart && intPart !== '0') {
-      return eurosFromNumber(intPart + fracPart)
-    }
-    return eurosFromNumber(text)
-  }
-  return eurosFromNumber(text)
 }
 
 export function centsToEuros(cents: number): string {

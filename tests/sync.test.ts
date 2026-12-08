@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow } from '../src/server/db'
+import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow, PurchaseRow } from '../src/server/db'
 
 const dbMock = vi.hoisted(() => ({
   insertPriceSnapshot: vi.fn(),
@@ -10,6 +10,7 @@ const dbMock = vi.hoisted(() => ({
   latestPriceSnapshots: vi.fn(() => ({ byItem: new Map(), latestAt: null })),
   listItems: vi.fn(() => [] as ItemRow[]),
   listMyListings: vi.fn(() => [] as MyListingRow[]),
+  listPurchases: vi.fn(() => [] as PurchaseRow[]),
   deleteMyListing: vi.fn(),
   replaceMyListings: vi.fn(),
   clearSession: vi.fn(),
@@ -382,5 +383,29 @@ describe('buildGrid locked and never-sellable items', () => {
       ['LOCK', '2026-11-27T00:00:00.000Z'],
     ])
     expect(grid.counts).toMatchObject({ inventory: 2, marketable: 1 })
+  })
+
+  it('adds purchases and a portfolio over the shown items, locked and listed ones included', () => {
+    dbMock.listItems.mockReturnValue([
+      itemRow({ assetid: 'SELL', market_hash_name: 'AK-47 | Slate (Factory New)' }),
+      itemRow({ assetid: 'LOCK', market_hash_name: 'AWP | Atheris (Field-Tested)', marketable: 0, raw: JSON.stringify({ unlocks_at: '2026-11-27T00:00:00.000Z' }) }),
+      itemRow({ assetid: 'MEDAL', market_hash_name: '2026 Service Medal', marketable: 0, raw: '{}' }),
+    ])
+    dbMock.latestPriceSnapshots.mockReturnValue({
+      byItem: new Map([['AK-47 | Slate (Factory New)', new Map([['steam', steamSnapshot({ market_hash_name: 'AK-47 | Slate (Factory New)', lowest_cents: 1150 })]])]]),
+      latestAt: null,
+    })
+    const bought = (assetid: string, paid_cents: number): PurchaseRow => ({
+      assetid, market_hash_name: 'x', float_value: null, paid_cents, paid_at: '2026-03-04', source: 'Skinport', notes: null, origin: 'manual', updated_at: 'T',
+    })
+    dbMock.listPurchases.mockReturnValue([bought('SELL', 800), bought('LOCK', 500), bought('MEDAL', 99)])
+    const grid = buildGrid()
+    expect(grid.items.find((i) => i.assetid === 'SELL')?.purchase).toEqual({ paid_cents: 800, paid_at: '2026-03-04', source: 'Skinport', notes: null })
+    // €11.50 on Steam nets €10.00; the locked AWP has no price, so its €5 is cost but not P&L; the medal is never shown.
+    expect(grid.portfolio).toEqual({
+      items: 2, valued: 1, steamNetCents: 1000, bestNetCents: 1000, withPurchase: 2, costCents: 1300, pnlCents: 200, pnlBasisCents: 800,
+    })
+    dbMock.listPurchases.mockReturnValue([])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(), latestAt: null })
   })
 })

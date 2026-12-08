@@ -27,6 +27,7 @@ maFile.
 - 🎒 **Your whole inventory.** Every CS2 item you can sell, with name, icon, wear/float and market status, grouped by rarity or as a flat list.
 - 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
 - 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side.
+- 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
 - 🏷️ **Listing manager.** Sell, cancel and relist at a new price, then approve it in Steam Mobile.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
 - 📱 **On your phone too.** Add it to your home screen and it opens full screen with its own icon.
@@ -78,6 +79,16 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 </details>
 
 <details>
+<summary><strong>Purchase prices and profit</strong></summary>
+
+- Under the counts, one line shows your inventory's **value** (net after fees: on Steam, and at each item's best market), what it **cost** you, and your **profit or loss** (P&L) on the items that have both a price and a purchase price. Steam wallet money counts the same as cash. Items without a price are counted, never guessed.
+- In an item's detail view you see what you paid, when and where, and its P&L against the market that nets the most. **Edit** sets the price (€0 is fine for drops), date, source and notes; **Clear** removes it.
+- **Settings → Purchase prices** imports a CSV export of your spreadsheet (see [the CSV template](#purchase-price-csv)). You first see what each row would do (new, update, overrides a manual edit, unchanged, ambiguous, not matched or invalid, with the dates as read) and only then import. Importing the same file again changes nothing, and an import never deletes.
+- When you sell or trade an item away its purchase price is kept, so a later version can show the profit you made.
+
+</details>
+
+<details>
 <summary><strong>Selling, cancelling and relisting</strong></summary>
 
 - Your active Steam Market listings, with **Sell** and **Cancel** and an "awaiting your confirmation in Steam Mobile" state until you approve them on your phone.
@@ -112,12 +123,36 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 </details>
 
+### Purchase-price CSV
+
+The first row holds the column names, in any order and any case. Other columns are ignored, so you only rename headers in your sheet once.
+
+| Column | Also accepted | Needed | What goes in it |
+|---|---|---|---|
+| `name` | `market_hash_name`, `item`, `naam` | name or assetid | The item, e.g. `AK-47 \| Redline (Field-Tested)`. Case, spacing, `★`, `StatTrak™`/`ST` and FN/MW/FT/WW/BS are all understood. |
+| `wear` | `exterior`, `conditie` | no | `Field-Tested` or `FT`, when the name has no wear in brackets. |
+| `float` | `float value`, `fv` | no | `0.1534` or `0,1534`. Needed to tell apart copies of a skin; matched at the decimals you typed. |
+| `price` | `paid`, `cost`, `prijs`, `aankoopprijs` | yes | What you paid **per copy**, in euros: `12,50`, `12.50`, `€ 12,50`, `1.234,56`. Other currencies are refused, and so is `1,234` or `12.345` (write `1234` or `1.234,00`). |
+| `date` | `bought`, `datum` | no | `2026-03-04` or day first: `4/3/2026`, `4-3-2026`, `4.3.2026`. A file with month-first dates is refused. |
+| `source` | `bron`, `platform` | no | Where you bought it, up to 100 characters. |
+| `notes` | `note`, `opmerking` | no | Up to 500 characters. |
+| `qty` | `quantity`, `aantal` | no | Copies on this row (cases, stickers), 1 to 1000. Only for items without a float or asset id. |
+| `assetid` | `asset id`, `asset` | name or assetid | Steam's asset id, the surest match. |
+
+```csv
+name,float,price,date,source
+AK-47 | Redline (Field-Tested),0.2725,"12,50",4/3/2026,Skinport
+Kilowatt Case,,"0,80",,Steam
+```
+
+Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encoding; up to 1 MB and 5000 rows. In a comma file, amounts like 12,50 need quotes (Google Sheets adds them); a row with more cells than the header is refused. An empty cell keeps what is stored. A row with only a name fills copies without a float one by one; if your copies have floats, add the float. Rows that match nothing are listed in the preview.
+
 ## Where your data lives
 
 Everything is in one SQLite file, `skin-hq.db` in the data folder
 (`/app/data` in the container, `data/` when you run it from a checkout): your
-Steam session and the inventory, price and listings cache. The browser keeps
-only your UI style.
+Steam session, your purchase prices and the inventory, price and listings
+cache. The browser keeps only your UI style.
 
 - **Your credentials go only to Steam** (its login service, then `steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session cookies.
 - **The session cookies are encrypted** with the key you supply in `SKINHQ_SESSION_KEY`. The key lives in your `.env` (or your container settings) only, never in the repo. When you run it from a checkout without `SKINHQ_SESSION_KEY`, the app makes a key for you and keeps it in `data/.dev-session-key`.
@@ -195,7 +230,8 @@ each pull request.
 ├── tests/                         # unit tests (Vitest)
 └── src/
     ├── server/                    # Express API, SQLite cache, Steam session, background sync
-    │   ├── index.ts               # startup + routes
+    │   ├── index.ts               # startup
+    │   ├── app.ts                 # routes
     │   ├── db.ts                  # SQLite tables and queries
     │   ├── steam.ts               # Steam login, inventory + market calls
     │   ├── steamWeb.ts            # Steam session cookies + requests
@@ -203,12 +239,16 @@ each pull request.
     │   ├── price.ts               # price providers (Steam, CSFloat)
     │   ├── orderbook.ts           # reads the Steam order book
     │   ├── compare.ts / fees.ts   # Steam vs. CSFloat, net after fees, best net
+    │   ├── purchaseCsv.ts         # purchase-price CSV import and matching
+    │   ├── portfolio.ts           # inventory value, cost, profit/loss
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
     │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
     │   ├── guard.ts               # allowed host names, no cross-site writes
     │   └── crypto.ts              # session-cookie encryption
     ├── client/                    # React UI: grid, filters, grouping, item details, settings
-    ├── shared/fees.ts             # market fees, used by server and client
+    ├── shared/                    # used by server and client
+    │   ├── fees.ts                # market fees, best net
+    │   └── money.ts               # reading typed euro amounts
     └── vite-env.d.ts              # build-info constants
 ```
 

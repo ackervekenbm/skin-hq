@@ -1490,3 +1490,49 @@ footer {
   margin-bottom: 10px;
   font-size: 12px;
 }
+
+/* Purchase prices (#126): the portfolio line, the detail editor and the import preview. */
+.portfolio {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+.pnl-pos {
+  color: var(--ok);
+}
+
+.pnl-neg {
+  color: var(--err);
+}
+
+.purchase-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.purchase-notes {
+  margin: -6px 0 10px;
+  font-size: 12px;
+}
+
+.import-preview {
+  max-height: 280px;
+  overflow: auto;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.import-preview th,
+.import-preview td {
+  padding: 3px 8px 3px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.import-invalid td,
+.import-ambiguous td,
+.import-unmatched td {
+  color: var(--warn);
+}

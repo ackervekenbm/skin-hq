@@ -79,6 +79,21 @@ db.exec(`
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    -- What you paid for an item, in EUR cents. Keyed by asset id and never
+    -- pruned with items: a row whose asset left (sold, traded, stored) stays for
+    -- realised P&L later (#126). Hash and float are a snapshot of the item, so a
+    -- later version can re-attach a row to the asset id an item comes back under.
+    CREATE TABLE IF NOT EXISTS purchases (
+      assetid TEXT PRIMARY KEY,
+      market_hash_name TEXT NOT NULL,
+      float_value REAL,
+      paid_cents INTEGER NOT NULL CHECK (paid_cents >= 0),
+      paid_at TEXT,
+      source TEXT,
+      notes TEXT,
+      origin TEXT NOT NULL CHECK (origin IN ('import', 'manual')),
+      updated_at TEXT NOT NULL
+    );
   `)
 
   // Migrations for pre-P1-B databases: add the liquidity/float columns that
@@ -392,4 +407,48 @@ export function deletePendingListings(assetids: string[]): void {
   db.transaction(() => {
     for (const assetid of assetids) stmt.run(assetid)
   })()
+}
+export interface PurchaseRow {
+  assetid: string
+  market_hash_name: string
+  float_value: number | null
+  paid_cents: number
+  /** 'YYYY-MM-DD' */
+  paid_at: string | null
+  source: string | null
+  notes: string | null
+  origin: 'import' | 'manual'
+  updated_at: string
+}
+
+export function listPurchases(): PurchaseRow[] {
+  return db.prepare('SELECT * FROM purchases').all() as PurchaseRow[]
+}
+
+export function getPurchase(assetid: string): PurchaseRow | undefined {
+  return db.prepare('SELECT * FROM purchases WHERE assetid = ?').get(assetid) as PurchaseRow | undefined
+}
+
+export function upsertPurchases(rows: Array<Omit<PurchaseRow, 'updated_at'>>): void {
+  const stmt = db.prepare(
+    `INSERT INTO purchases (assetid, market_hash_name, float_value, paid_cents, paid_at, source, notes, origin, updated_at)
+     VALUES (@assetid, @market_hash_name, @float_value, @paid_cents, @paid_at, @source, @notes, @origin, @updated_at)
+     ON CONFLICT(assetid) DO UPDATE SET
+       market_hash_name = excluded.market_hash_name,
+       float_value = excluded.float_value,
+       paid_cents = excluded.paid_cents,
+       paid_at = excluded.paid_at,
+       source = excluded.source,
+       notes = excluded.notes,
+       origin = excluded.origin,
+       updated_at = excluded.updated_at`,
+  )
+  const updated_at = new Date().toISOString()
+  db.transaction(() => {
+    for (const r of rows) stmt.run({ ...r, updated_at })
+  })()
+}
+
+export function deletePurchase(assetid: string): void {
+  db.prepare('DELETE FROM purchases WHERE assetid = ?').run(assetid)
 }
