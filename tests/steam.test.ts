@@ -12,7 +12,7 @@ const dbMock = vi.hoisted(() => ({
 
 vi.mock('../src/server/db', () => dbMock)
 
-import { parsePriceToCents, classifyProbe } from '../src/server/steam'
+import { parsePriceToCents, classifyProbe, parseCount } from '../src/server/steam'
 import { nextPropertiesPage } from '../src/server/steamWeb'
 
 describe('parsePriceToCents', () => {
@@ -87,5 +87,13 @@ describe('nextPropertiesPage', () => {
       next: null,
     })
     expect(nextPropertiesPage({ success: 1, more_items: 'yes' })).toEqual({ entries: [], next: null })
+  })
+})
+describe('parseCount', () => {
+  it('reads counts with thousands separators', () => {
+    expect(parseCount('7')).toBe(7)
+    expect(parseCount('1,234')).toBe(1234)
+    expect(parseCount('12,345,678')).toBe(12345678)
+    expect(parseCount('')).toBe(0)
   })
 })
