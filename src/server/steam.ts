@@ -358,6 +358,13 @@ async function readContext(contextid: string): Promise<SteamItem[]> {
   return steamWeb.inventoryContents(contextid, 3)
 }
 
+let fullReadAt: string | null = null
+
+/** When the last inventory read that saw both contexts finished (ISO), or null this process. */
+export function lastFullInventoryRead(): string | null {
+  return fullReadAt
+}
+
 export async function getInventory(): Promise<{ items: InventoryItem[]; total: number }> {
   requireSession()
   const byId = new Map<string, InventoryItem>()
@@ -385,6 +392,7 @@ export async function getInventory(): Promise<{ items: InventoryItem[]; total: n
   if (sawEverything) {
     const pruned = pruneItemsExcept(items.map((i) => i.assetid))
     if (pruned > 0) console.info(`[inventory] removed ${pruned} item(s) no longer in the inventory`)
+    fullReadAt = new Date().toISOString()
   }
   return { items, total: items.length }
 }

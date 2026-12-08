@@ -5,7 +5,7 @@
 // here, so a plain sell and the sell half of a relist track pending
 // confirmations the same way.
 
-import { getItem, listMyListings } from './db'
+import { getCsfloatListing, getItem, listMyListings } from './db'
 import { clearPendingSell, forgetListing, markPendingSell, refreshListings } from './listings'
 import * as steam from './steam'
 import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
@@ -15,11 +15,54 @@ export const RELIST_GAP_MS = Number(process.env.SKINHQ_RELIST_GAP_MS ?? RELIST_G
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Assets a sell, relist, CSFloat list or delist is working on right now. One
+// set for both venues, so the same asset can never be sold on Steam and listed
+// on CSFloat at once.
+const held = new Set<string>()
+
+/** Takes the per-asset lock; false when someone else holds it. */
+export function holdAsset(assetid: string): boolean {
+  if (held.has(assetid)) return false
+  held.add(assetid)
+  return true
+}
+
+export function releaseAsset(assetid: string): void {
+  held.delete(assetid)
+}
+
+export const assetHeld = (assetid: string): boolean => held.has(assetid)
+
+export const BUSY_MESSAGE = 'this item is being sold or listed right now; try again in a moment'
+
+/** Why a CSFloat row blocks selling this asset on Steam, or null. */
+export function csfloatBlock(assetid: string): string | null {
+  const row = getCsfloatListing(assetid)
+  if (!row) return null
+  if (row.state === 'sold') return 'sold on CSFloat: deliver it first'
+  if (row.state === 'creating') return 'being listed on CSFloat: wait until that finishes'
+  return 'listed on CSFloat: delist it there first'
+}
+
+const refused = (message: string): steam.SellResult => ({ success: false, needs_mobile_confirmation: false, is_pending: false, message })
+
 /**
  * Puts one asset up for sale and remembers the sell as pending until Steam
  * Mobile approves (or rejects) it. Throws only when there is no usable session.
+ * Refuses, changing nothing, an asset that is on CSFloat or busy.
  */
 export async function sellAndTrack(assetid: string, contextid: string | undefined, price: number): Promise<steam.SellResult> {
+  const block = csfloatBlock(assetid)
+  if (block) return refused(block)
+  if (!holdAsset(assetid)) return refused(BUSY_MESSAGE)
+  try {
+    return await sellHeld(assetid, contextid, price)
+  } finally {
+    releaseAsset(assetid)
+  }
+}
+
+async function sellHeld(assetid: string, contextid: string | undefined, price: number): Promise<steam.SellResult> {
   // A retried sell supersedes any earlier attempt for the same asset, so drop
   // the stale pending row before asking Steam again.
   clearPendingSell(assetid)
@@ -50,6 +93,18 @@ export type RelistResult =
  * the result says so.
  */
 export async function relist(listingid: string, assetid: string, price: number): Promise<RelistResult> {
+  // Checked before the cancel: a refused sell after it would leave the item unlisted everywhere.
+  const block = csfloatBlock(assetid)
+  if (block) return { step: 'cancel', success: false, message: `${block}; nothing changed` }
+  if (!holdAsset(assetid)) return { step: 'cancel', success: false, message: BUSY_MESSAGE }
+  try {
+    return await relistHeld(listingid, assetid, price)
+  } finally {
+    releaseAsset(assetid)
+  }
+}
+
+async function relistHeld(listingid: string, assetid: string, price: number): Promise<RelistResult> {
   if (!listMyListings().some((l) => l.listingid === listingid && l.assetid === assetid)) {
     return { step: 'cancel', success: false, message: 'that listing is not this item (or is already gone): sync and try again' }
   }
@@ -66,7 +121,7 @@ export async function relist(listingid: string, assetid: string, price: number):
   await sleep(RELIST_GAP_MS)
   let sold: steam.SellResult
   try {
-    sold = await sellAndTrack(assetid, getItem(assetid)?.contextid, price)
+    sold = await sellHeld(assetid, getItem(assetid)?.contextid, price)
   } catch (err) {
     sold = { success: false, needs_mobile_confirmation: false, is_pending: false, message: (err as Error).message }
   }

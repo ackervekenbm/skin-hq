@@ -46,7 +46,10 @@ function matchesStatus(item: FilterableItem, status: StatusFilter): boolean {
   // Locked items can't be sold yet, so they only show under their own filter.
   if (status === 'all') return itemState(item) !== 'restricted'
   if (status === 'sellable') return canSell(item)
-  return itemState(item) === status
+  const state = itemState(item)
+  // Listed covers both venues.
+  if (status === 'listed') return state === 'listed' || state === 'csfloat_listed'
+  return state === status
 }
 
 /** Items matching every word of `query` (any order, case-insensitive, from the start of a word) and the status. */

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 process.env.SKINHQ_RELIST_GAP_MS = '0'
 
-const dbMock = vi.hoisted(() => ({ getItem: vi.fn(), listMyListings: vi.fn() }))
+const dbMock = vi.hoisted(() => ({ getItem: vi.fn(), listMyListings: vi.fn(), getCsfloatListing: vi.fn() }))
 const listingsMock = vi.hoisted(() => ({
   clearPendingSell: vi.fn(),
   forgetListing: vi.fn(),
@@ -43,6 +43,7 @@ const refused = { success: false, needs_mobile_confirmation: false, is_pending: 
 beforeEach(() => {
   vi.clearAllMocks()
   dbMock.getItem.mockImplementation((id: string) => items[id])
+  dbMock.getCsfloatListing.mockReturnValue(undefined)
   dbMock.listMyListings.mockReturnValue([{ listingid: 'L', assetid: 'LISTED' }])
   listingsMock.pendingByAssetId.mockReturnValue(new Map())
   syncMock.sync.status.mockReturnValue({ running: false })
@@ -127,6 +128,21 @@ describe('quote', () => {
       { assetid: 'LISTED', message: 'already listed' },
       { assetid: '999', message: 'not in your inventory' },
     ])
+  })
+
+  it('leaves CSFloat copies out of the fill count and skips them, so they are no Steam refusals', async () => {
+    dbMock.getCsfloatListing.mockImplementation((id: string) =>
+      id === 'A2' ? { state: 'listed' } : id === 'A3' ? { state: 'sold' } : undefined,
+    )
+    const q = await quote(['A1', 'A2', 'A3'])
+    expect(q).toMatchObject({ count: 1, fill_cents: 11 })
+    expect('skipped' in q && q.skipped).toEqual([
+      { assetid: 'A2', message: 'listed on CSFloat: delist it there first' },
+      { assetid: 'A3', message: 'sold on CSFloat: deliver it first' },
+    ])
+    const r = await dump({ assetids: ['A1', 'A2', 'A3'], expected_cents: 11, accept_below_market_cents: null })
+    expect('results' in r && r.results.map((x) => x.status)).toEqual(['skipped', 'skipped', 'listed'])
+    expect(steamMock.sellItem).toHaveBeenCalledTimes(1)
   })
   it('flags a thin book, a too cheap bid and a bid far under the market', async () => {
     steamMock.marketOrderSpread.mockResolvedValue(spread([[11, 1]]))

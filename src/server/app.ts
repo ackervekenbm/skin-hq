@@ -14,6 +14,7 @@ import { buildCompare } from './compare'
 import { soldReference } from './sold'
 import { providers } from './price'
 import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NOTES, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
+import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
 // Everything but the listener and the auto-sync timer, so tests can serve the
@@ -257,6 +258,27 @@ export function createApp(): Express {
       .then(() => undefined)
       .catch((err: Error) => console.warn('[inventory] post-cancel context refresh failed:', err.message))
     res.json(result)
+  })
+
+  // Selling on CSFloat. Only the asset id comes from the browser; the listing id comes from our own table.
+  app.post('/api/csfloat/list', async (req, res) => {
+    const { assetid, price_usd_cents, accept_below_floor_cents: accept } = req.body as Record<string, unknown>
+    if (!isSteamId(assetid) || !isUsdPrice(price_usd_cents) || (accept != null && !isUsdPrice(accept))) {
+      res.status(400).json({ error: 'assetid and price_usd_cents (whole US cents, 3 to 10000000) are required' })
+      return
+    }
+    const r = await listOnCsfloat(assetid, price_usd_cents, accept ?? null)
+    res.status(r.status).json(r.body)
+  })
+
+  app.post('/api/csfloat/delist', async (req, res) => {
+    const { assetid } = req.body as { assetid?: unknown }
+    if (!isSteamId(assetid)) {
+      res.status(400).json({ error: 'a numeric assetid is required' })
+      return
+    }
+    const r = await delistOnCsfloat(assetid)
+    res.status(r.status).json(r.body)
   })
 
   // Set or clear (paid_cents: null) what you paid for one item.

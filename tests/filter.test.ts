@@ -30,6 +30,13 @@ const all = [vulcan, redline, awp, case_]
 const ids = (xs: Array<{ id: string }>) => xs.map((x) => x.id)
 
 describe('filterItems', () => {
+  it('shows Steam and CSFloat listings under Listed, and neither under Sellable', () => {
+    const onCsfloat = item('M4A4 | Howl (Field-Tested)', { csfloat: { state: 'listed' } })
+    const sold = item('Glock-18 | Fade (Factory New)', { csfloat: { state: 'sold' } })
+    expect(ids(filterItems([...all, onCsfloat, sold], '', 'listed'))).toEqual([redline.id, onCsfloat.id])
+    expect(ids(filterItems([onCsfloat, sold, vulcan], '', 'sellable'))).toEqual([vulcan.id])
+  })
+
   it('returns everything but locked items for an empty query and "all"', () => {
     expect(filterItems(all, '  ', 'all')).toEqual([vulcan, redline, awp])
   })

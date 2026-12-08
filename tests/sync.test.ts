@@ -12,6 +12,7 @@ const dbMock = vi.hoisted(() => ({
   listItems: vi.fn(() => [] as ItemRow[]),
   listMyListings: vi.fn(() => [] as MyListingRow[]),
   listPurchases: vi.fn(() => [] as PurchaseRow[]),
+  listCsfloatListings: vi.fn(() => []),
   deleteMyListing: vi.fn(),
   replaceMyListings: vi.fn(),
   clearSession: vi.fn(),
@@ -307,6 +308,17 @@ describe('buildGrid pending sells', () => {
   it('drops an item Steam will not sell and has no listing for', () => {
     dbMock.listItems.mockReturnValue([itemRow({ assetid: 'A2', marketable: 0 })])
     expect(buildGrid().items).toHaveLength(0)
+  })
+
+  it('shows and counts a CSFloat listing, and keeps its item visible', () => {
+    dbMock.listItems.mockReturnValue([itemRow({ marketable: 0 })])
+    dbMock.listCsfloatListings.mockReturnValueOnce([
+      { assetid: 'A1', listing_id: '9', market_hash_name: 'AK-47 | Vulcan', price_usd_cents: 1234, state: 'listed', external: 1 },
+    ] as never)
+    const grid = buildGrid()
+    expect(grid.items[0].csfloat).toEqual({ state: 'listed', price_usd_cents: 1234, listing_id: '9', external: true })
+    expect(grid.counts.csfloat_listed).toBe(1)
+    expect(grid.csfloat).toBeNull() // no CSFLOAT_API_KEY in this test
   })
 
   it('does not let one duplicate item mark its twins as listed', () => {

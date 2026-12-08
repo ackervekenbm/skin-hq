@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type ListingStateInput } from '../src/client/itemState'
+import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type ListingStateInput } from '../src/client/itemState'
 
 function item(over: Partial<ListingStateInput> = {}): ListingStateInput {
   return { listing: null, pending: null, marketable: true, ...over }
@@ -13,6 +13,18 @@ const rejected = (): ListingStateInput => item({ pending: { state: 'declined', p
 const listed = (): ListingStateInput => item({ listing: { listingid: '1', price_cents: 900 } })
 
 describe('itemState', () => {
+  it('puts CSFloat first and never offers a Steam sell or cancel for it', () => {
+    for (const state of ['creating', 'listed', 'sold'] as const) {
+      const it_ = item({ csfloat: { state }, listing: { listingid: '1', price_cents: 1 } })
+      expect(itemState(it_)).toBe(`csfloat_${state}`)
+      expect(canSell(it_)).toBe(false)
+      expect(canCancel(it_)).toBe(false)
+    }
+    expect(ITEM_STATE_LABEL.csfloat_sold).toMatch(/send the trade/)
+    expect([stateTone('csfloat_listed'), stateTone('csfloat_creating'), stateTone('csfloat_sold'), stateTone('marketable')]).toEqual([' ok', ' warn', ' warn', ''])
+    expect([stateTone('listed'), stateTone('rejected')]).toEqual([' ok', ' warn'])
+  })
+
   it('reports an accepted-but-unconfirmed sell as awaiting, above every other fact', () => {
     // Steam stops offering the asset while it holds the sell, so the pending row
     // is the only thing that knows what is happening. This is the state that

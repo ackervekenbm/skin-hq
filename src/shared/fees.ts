@@ -103,3 +103,14 @@ export function bestCashOut(lowest: Partial<Record<Venue, number | null>>): Best
 export function bestFromPrices(prices: Partial<Record<string, { lowest_cents?: number | null }>>): BestCashOut | null {
   return bestCashOut({ steam: prices.steam?.lowest_cents, csfloat: prices.csfloat?.lowest_cents, skinport: prices.skinport?.lowest_cents })
 }
+
+/**
+ * Whether a CSFloat price (USD cents, what the buyer pays) is more than 20%
+ * under the CSFloat floor, or under the Steam net when there is no floor (both
+ * stored in EUR cents, converted at `rate` USD per EUR). Bots snipe such
+ * buy-now listings, so the client asks for a tick and the server checks it.
+ */
+export function underpriced(usdCents: number, floorEur: number | null | undefined, steamEur: number | null | undefined, rate: number): boolean {
+  const ref = floorEur != null && floorEur > 0 ? Math.round(floorEur * rate) : steamEur != null && steamEur > 0 ? Math.round(steamNetFromBuyerPrice(steamEur) * rate) : null
+  return ref != null && usdCents < Math.floor(ref * 0.8)
+}

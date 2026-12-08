@@ -54,6 +54,11 @@ export function formatEuro(cents: number | null | undefined): string {
   return `€${(cents / 100).toFixed(2)}`
 }
 
+/** US dollars, for CSFloat prices (stored and sent in USD cents). */
+export function formatUsd(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`
+}
+
 export function formatAmount(cents: number): string {
   return `€${(cents / 100).toFixed(2)}`
 }

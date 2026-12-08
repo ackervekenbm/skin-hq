@@ -121,8 +121,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 
 ## Architecture
 
-- `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer
-  and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
+- `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer,
+  the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
   container (`HOST` env). It stays the tsup entry.
 - `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
   the built client from `dist/`. `tests/app.test.ts` serves it on a random
@@ -132,7 +132,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `price_snapshots` / `my_listings` / `pending_listings` / `purchases` /
   `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
   most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
-  each item's sales were last asked for, also on an empty or failed answer).
+  each item's sales were last asked for, also on an empty or failed answer) /
+  `csfloat_listings` (one row per asset being listed, listed or sold on
+  CSFloat, USD cents; see `csfloatSelling.ts`).
   `purchases` (paid EUR cents, date, source, notes, `origin` import|manual)
   is keyed by assetid and never pruned with `items`: rows of sold or traded
   assets stay for realised P&L later. There is no automatic re-keying when an
@@ -165,7 +167,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   the provider can't answer anything else this pass, and the sync skips it
   with one phase error. Steam combines `priceoverview` with the SSR orderbook
   (`marketOrderSpread`). CSFloat is registered only with `CSFLOAT_API_KEY`;
-  retryable errors (429 with `Retry-After`, 5xx/timeouts) vs terminal ones
+  its requests go through `csfloatRequest` (`csfloat.ts`); retryable errors (429 with `Retry-After`, 5xx/timeouts) vs terminal ones
   (401/403, unreadable answers); the 3rd item in a row it can't answer is
   fatal; `detail` (the manual refresh) never waits or retries and adds the
   top buy order (`similar-orders`, best effort). USD is converted to EUR at
@@ -182,6 +184,41 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `registeredSnapshots()` hides rows of
   providers that are no longer registered (grid + compare). In the sync's
   price phase only Steam's own 429s count toward the abort.
+- `src/server/csfloat.ts` — `csfloatRequest(key, url, init, quick, write)`,
+  the one way to CSFloat (prices, sales, the poller, the selling routes): the
+  retry policy above, CSFloat's own error text as `message` (300 chars), and
+  one module-level cooldown set by a final 429 (`Retry-After`, else 60 s) or
+  a read's 401/403 (1 h) that every read honours. A `write` is always quick
+  (never retried: a retried create could list twice), gets 20 s, bypasses the
+  cooldown, and its 403 (account gating, KYC) doesn't set it.
+- `src/server/csfloatSelling.ts` — selling on CSFloat. A CSFloat listing or
+  sale stays in the Steam inventory, so the `csfloat_listings` row is what
+  blocks Steam selling. Routes `/api/csfloat/list` (pre-checks: in items,
+  context 2, tradable, not on Steam or awaiting, no row, and not >20% under
+  the market (`underpriced` in `shared/fees.ts`, the client's tick-box rule)
+  unless `accept_below_floor_cents` is that exact price; a `creating` row is
+  written before the POST and kept on a timeout/5xx → 202 `uncertain`) and
+  `/api/csfloat/delist` (only a 2xx removes the row; a 404 runs a pass and
+  says "it sold" when it did). `refreshCsfloat()` (single flight; in the
+  sync's listings phase, after list/delist, and every
+  `SKINHQ_CSFLOAT_POLL_MIN` via `startCsfloatWatch`): `/me` (required,
+  cached; a Steam id other than the session's stops the pass and the routes),
+  then the stall, then `/me/trades` (in that order; trades paged until a short
+  page, at most 5), and a listing or trade without an asset id fails the
+  whole pass; then `reconcile`: open
+  trades (any state but verified/cancelled/failed) → `sold`, stall →
+  `listed` (website listings imported as `external`), rows touched since the
+  pass started, held, or delisted by SkinHQ since it started are skipped, a
+  full page deletes nothing (except a `sold` row whose own trade ended), and a row
+  goes only after two reads in a row miss it (a `creating` one also 5 min
+  after the create). Then conflicts: a `listed` row whose asset is listed or
+  awaiting on Steam (asset id only), or that left the inventory
+  (`seen_in_inventory` and missing after a full read, `lastFullInventoryRead`,
+  made after the row), gets a DELETE; a failed one, a website listing that
+  left, or a `sold` row also on Steam becomes `conflict` (a red to-do line).
+  Listing ids are stored only as JSON strings. `csfloatGrid()` adds the rate
+  and the to-do to the grid. A pass skipped by the shared cooldown is
+  `paused`; the poller then waits out the pause (at least its base).
 - `src/server/sync.ts` — phases inventory → listings → prices → sales. The
   sales phase runs after the prices so it can't slow or abort them: up to 40
   skins (`isSalesCandidate`: `own_float > 0` and a wear band) whose sales are
@@ -218,7 +255,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   used by `/api/sell`) and `relist()` (`/api/relist`: check the listing is
   that asset, cancel, re-read inventory contexts, pause, sell from the
   asset's current context; a failed re-sell reports that the item is now
-  unlisted).
+  unlisted). Both refuse, before changing anything, an asset with a
+  `csfloat_listings` row (`csfloatBlock`) or one held by the per-asset lock
+  (`holdAsset`) that sells, relists and CSFloat list/delist share.
 - `src/server/guard.ts` — the API has no login, so every POST under `/api`
   must be JSON and must not carry a cross-site `Sec-Fetch-Site`; this keeps
   other websites in the same browser from selling, cancelling or logging out.
@@ -241,6 +280,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   have sold, so the copy is marked pending and reported `unknown`; two
   refusals or unknowns in a row stop it. `src/shared/dump.ts` holds
   `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
+  Copies on CSFloat are skipped in `plan()`, so they neither count toward the
+  fill nor as refusals.
 - `src/server/orderbook.ts` — pure decoder for the order book that Steam's
   React SSR listing page embeds in its `renderContext` payload, including the
   `rgCompactBuyOrders` depth as `buyLevels`, which is `[]` (so no dump)

@@ -3,6 +3,7 @@
 
 import {
   insertPriceSnapshot,
+  listCsfloatListings,
   latestPriceSnapshots,
   listItems,
   listMyListings,
@@ -21,6 +22,7 @@ import { bestFromPrices, steamNetFromBuyerPrice } from './fees'
 import { portfolioSummary, type PortfolioSummary } from './portfolio'
 import { isSalesCandidate, soldViews } from './sold'
 import type { SoldReference } from '../shared/sold'
+import { csfloatEnabled, csfloatGrid, refreshCsfloat, type CsfloatGrid } from './csfloatSelling'
 
 export interface SyncStatus {
   running: boolean
@@ -55,6 +57,8 @@ export interface GridItem {
   purchase: { paid_cents: number; paid_at: string | null; source: string | null; notes: string | null } | null
   /** What it recently sold for (SoldView.primary); null unless CSFloat has sales for it. */
   sold: SoldReference | null
+  /** This asset on CSFloat (prices in USD cents, what the buyer pays); null when it isn't. */
+  csfloat: { state: 'creating' | 'listed' | 'sold'; price_usd_cents: number; listing_id: string | null; external: boolean } | null
 }
 
 // A sell Steam accepted but has not turned into a listing yet. See listings.ts.
@@ -70,13 +74,15 @@ export interface PendingView {
 
 export interface GridResponse {
   refreshedAt: string | null
-  counts: { inventory: number; marketable: number; listed: number; pending: number }
+  counts: { inventory: number; marketable: number; listed: number; pending: number; csfloat_listed: number }
   sync: SyncStatus
   items: GridItem[]
   /** The price sources this install asks (CSFloat only with CSFLOAT_API_KEY). */
   providers: string[]
   /** Value, cost and unrealised P&L over the shown items. */
   portfolio: PortfolioSummary
+  /** Selling on CSFloat: the USD rate and the to-do lines; null without CSFLOAT_API_KEY. */
+  csfloat: CsfloatGrid | null
 }
 
 interface InventoryRawFields {
@@ -258,6 +264,7 @@ class SyncEngine {
     try {
       await this.syncInventory()
       await this.syncListings()
+      await this.syncCsfloat()
       const skipped = await this.syncPrices()
       await this.syncSales(skipped)
     } finally {
@@ -310,6 +317,15 @@ class SyncEngine {
     }
     this.last.listings = new Date().toISOString()
     console.info(`[sync] listings: ${res.total} active`)
+  }
+
+  // Part of the listings phase: your CSFloat stall and sales, so a listing made
+  // on the website or a sale blocks Steam selling.
+  private async syncCsfloat(): Promise<void> {
+    if (!csfloatEnabled()) return
+    const res = await refreshCsfloat()
+    for (const note of res.notes) this.pushError(`csfloat: ${note}`)
+    if (!res.ok) this.pushError(`csfloat: ${res.error}`)
   }
 
   /** Returns the providers that went fatal, so the sales phase doesn't ask them again. */
@@ -610,6 +626,8 @@ export function buildGrid(): GridResponse {
   const listingFor = makeListingLookup(listings, duplicateHashes)
   const pendingById = pendingByAssetId()
   const purchases = new Map(listPurchases().map((p) => [p.assetid, p]))
+  const csfloatRows = listCsfloatListings()
+  const onCsfloat = new Map(csfloatRows.map((r) => [r.assetid, r]))
   // Steam reports marketable=0 for items that left the active inventory
   // context (context 16 — currently listed/on-market items), even though they
   // are sellable. An item with an active listing is by definition saleable, so
@@ -620,7 +638,7 @@ export function buildGrid(): GridResponse {
   // a pending-only item would otherwise disappear from the grid exactly when the
   // user most needs to see that it is in flight.
   const keepVisible = (i: (typeof all)[number]): boolean =>
-    i.marketable === 1 || listingFor(i.assetid, i.market_hash_name) != null || pendingById.has(i.assetid)
+    i.marketable === 1 || listingFor(i.assetid, i.market_hash_name) != null || pendingById.has(i.assetid) || onCsfloat.has(i.assetid)
   const marketable = all.filter(keepVisible)
   // A temporarily locked skin is yours and sellable later, so it is shown (under
   // the Locked filter) and counted. Items that can never be sold (medals,
@@ -637,6 +655,7 @@ export function buildGrid(): GridResponse {
       // the item is already shown as listed.
       const pendingRow = pendingById.get(i.assetid)
       const bought = purchases.get(i.assetid)
+      const csf = onCsfloat.get(i.assetid)
       const pending: PendingView | null =
         listing || !pendingRow
           ? null
@@ -669,6 +688,7 @@ export function buildGrid(): GridResponse {
         purchase: bought ? { paid_cents: bought.paid_cents, paid_at: bought.paid_at, source: bought.source, notes: bought.notes } : null,
         // Steam's 24 h median is already on the card; a sold line only with CSFloat sales.
         sold: sold.get(i.assetid)?.csfloat ? (sold.get(i.assetid)?.primary ?? null) : null,
+        csfloat: csf ? { state: csf.state, price_usd_cents: csf.price_usd_cents, listing_id: csf.listing_id, external: csf.external === 1 } : null,
       }
     })
     .sort(
@@ -687,6 +707,7 @@ export function buildGrid(): GridResponse {
       marketable: marketable.length,
       listed: listings.length,
       pending: items.filter((i) => i.pending != null).length,
+      csfloat_listed: csfloatRows.filter((r) => r.state === 'listed').length,
     },
     sync: sync.status(),
     items,
@@ -698,5 +719,6 @@ export function buildGrid(): GridResponse {
         paid_cents: i.purchase?.paid_cents ?? null,
       })),
     ),
+    csfloat: csfloatGrid(csfloatRows),
   }
 }

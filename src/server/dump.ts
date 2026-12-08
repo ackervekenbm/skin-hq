@@ -10,7 +10,7 @@ import { getItem, listMyListings, type ItemRow } from './db'
 import { steamNetFromBuyerPrice } from './fees'
 import { isSteamId } from './guard'
 import { markPendingSell, pendingByAssetId } from './listings'
-import { RELIST_GAP_MS, sellAndTrack, sleep } from './selling'
+import { csfloatBlock, RELIST_GAP_MS, sellAndTrack, sleep } from './selling'
 import * as steam from './steam'
 import { sync } from './sync'
 import { DUMP_MAX, type DumpResult } from '../shared/dump'
@@ -110,7 +110,8 @@ function plan(assetids: string[]): Plan | Refusal {
   }
   const out: Plan = { name, eligible: [], skipped: [] }
   for (const { id, item } of items) {
-    const why = !item ? 'not in your inventory' : !item.marketable ? 'not marketable' : listed.has(id) ? 'already listed' : null
+    // A CSFloat copy is skipped here, so it neither deepens the fill nor counts as a Steam refusal.
+    const why = !item ? 'not in your inventory' : !item.marketable ? 'not marketable' : listed.has(id) ? 'already listed' : csfloatBlock(id)
     if (why) out.skipped.push({ assetid: id, message: why })
     else out.eligible.push(item!)
   }

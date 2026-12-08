@@ -13,6 +13,7 @@ import {
   formatFloat,
   formatGridPrice,
   formatUnlock,
+  formatUsd,
   isStatTrak,
   parseStickers,
   quickPrices,
@@ -35,7 +36,8 @@ import { DUMP_MAX, type DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
 import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
-import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type PendingView } from './itemState'
+import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type PendingView } from './itemState'
+import { CsfloatBox, CsfloatTodoBanner, type CsfloatInfo, type CsfloatItemState } from './Csfloat'
 
 interface AuthStatus {
   loggedIn: boolean
@@ -68,6 +70,7 @@ interface GridItem {
   pricesSyncedAt: string | null
   purchase?: Purchase | null
   sold?: SoldReference | null
+  csfloat?: CsfloatItemState | null
 }
 
 interface SyncStatus {
@@ -85,11 +88,13 @@ interface SyncStatus {
 
 interface GridResponse {
   refreshedAt: string | null
-  counts: { inventory: number; marketable: number; listed: number; pending: number }
+  counts: { inventory: number; marketable: number; listed: number; pending: number; csfloat_listed?: number }
   sync: SyncStatus
   items: GridItem[]
   providers: string[]
   portfolio?: PortfolioSummary
+  /** Selling on CSFloat; null without CSFLOAT_API_KEY. */
+  csfloat?: CsfloatInfo | null
 }
 
 const money = (cents: number | null | undefined): string | null => (cents != null ? formatAmount(cents) : null)
@@ -169,6 +174,7 @@ export default function App() {
   const [sellingIds, setSellingIds] = useState<string[]>([])
   // The copies the Dump box in the detail view is selling, or null when it is closed.
   const [dumpIds, setDumpIds] = useState<string[] | null>(null)
+  const [venue, setVenue] = useState<'steam' | 'csfloat'>('steam')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
     let saved: string | null = null
@@ -393,6 +399,7 @@ export default function App() {
 
   function openDetail(item: GridItem) {
     setCompare(null)
+    setVenue('steam')
     setDetail(item)
     setDumpIds(null)
     openHash.current = item.market_hash_name
@@ -910,11 +917,15 @@ export default function App() {
             )}
           </p>
           <div className="c-foot-right">
-            <span className={`badge${state === 'listed' ? ' ok' : state === 'awaiting' || state === 'rejected' ? ' warn' : ''}`}>
-              {ITEM_STATE_LABEL[state]}
+            <span className={`badge${stateTone(state)}`}>
+              {state === 'csfloat_listed' && item.csfloat
+                ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}${grid?.csfloat ? ` (≈ ${formatEuro(Math.round(item.csfloat.price_usd_cents / grid.csfloat.eur_usd))})` : ''}`
+                : ITEM_STATE_LABEL[state]}
             </span>
             <button className="btn btn-primary" onClick={() => openDetail(item)}>
-              {state === 'listed' || state === 'awaiting'
+              {state === 'csfloat_sold'
+                ? 'Deliver'
+                : state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
                 ? 'Manage listing'
                 : state === 'rejected'
                   ? 'Try again'
@@ -935,6 +946,9 @@ export default function App() {
     const listed = canCancel(current) && current.listing != null
     const priceable = sellable || listed
     const submit = () => void (listed ? doRelist(current) : doSell(current))
+    const onCsfloat = state.startsWith('csfloat_')
+    const shownVenue = onCsfloat ? 'csfloat' : sellable ? venue : 'steam'
+    const steamBox = shownVenue === 'steam'
     const chips = quickPrices(current.prices.steam)
     const typedAsk = eurosToCents(sellPrices[current.assetid] ?? '')
     const wear = wearOf(item.market_hash_name)
@@ -1051,9 +1065,7 @@ export default function App() {
 
         <div className="modal-sell">
           <div className="c-status">
-            <span className={`badge${state === 'listed' ? ' ok' : state === 'awaiting' || state === 'rejected' ? ' warn' : ''}`}>
-              {ITEM_STATE_LABEL[state]}
-            </span>
+            <span className={`badge${stateTone(state)}`}>{ITEM_STATE_LABEL[state]}</span>
             {(() => {
               // Steam's listing price, like the sell box, is what you receive; buyers pay Steam's fee on top.
               const ask = state === 'listed' ? current.listing?.price_cents : state === 'awaiting' ? current.pending?.price_cents : null
@@ -1117,7 +1129,27 @@ export default function App() {
             </div>
           )}
 
-          {priceable && chips.length > 0 && (
+          {((sellable && grid?.csfloat) || onCsfloat) && (
+            <div className="venue-switch" role="group" aria-label="Sell on">
+              {(['steam', 'csfloat'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`btn btn-sm ${shownVenue === v ? 'btn-primary' : 'btn-ghost'}`}
+                  aria-pressed={shownVenue === v}
+                  disabled={v === 'steam' ? onCsfloat : !grid?.csfloat}
+                  onClick={() => setVenue(v)}
+                >
+                  {v === 'steam' ? 'Steam' : 'CSFloat'}
+                </button>
+              ))}
+            </div>
+          )}
+          {shownVenue === 'csfloat' && (
+            <CsfloatBox key={current.assetid} item={current} info={grid?.csfloat ?? null} log={pushLog} refresh={() => refreshGrid()} />
+          )}
+
+          {steamBox && priceable && chips.length > 0 && (
             <div className="quick-prices">
               <span className="quick-prices-label">Quick ask · you get / buyers see</span>
               {chips.map((chip) => (
@@ -1143,6 +1175,7 @@ export default function App() {
             </div>
           )}
 
+          {steamBox && (
           <div className="sell-row">
             <input
               placeholder={listed ? 'New ask in €' : sellable ? 'Your ask in €' : '—'}
@@ -1172,13 +1205,14 @@ export default function App() {
               </button>
             )}
           </div>
+          )}
           {(() => {
             // The box stays open after the dump, when the copies are no longer sellable, to show the outcome.
             if (dumpIds) {
               const copies = (grid?.items ?? []).filter((i) => dumpIds.includes(i.assetid))
               return <DumpDialog key={dumpIds.join(',')} ids={dumpIds} items={copies} onClose={() => setDumpIds(null)} onDone={(r, name) => void dumpDone(r, name)} />
             }
-            if (!sellable || current.prices.steam?.highest_buy_cents == null) return null
+            if (!steamBox || !sellable || current.prices.steam?.highest_buy_cents == null) return null
             const all = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name && canSell(i) && i.assetid !== current.assetid)
             const copies = [current, ...all].slice(0, DUMP_MAX)
             const total = all.length + 1
@@ -1196,7 +1230,7 @@ export default function App() {
               </div>
             )
           })()}
-          {priceable && (
+          {steamBox && priceable && (
             <p className="footnote">
               You type the amount you receive; Steam adds its fee on top
               {typedAsk != null ? `, so buyers will see ${formatEuro(steamBuyerPriceFromSeller(typedAsk))}.` : '.'} The quick
@@ -1378,11 +1412,13 @@ export default function App() {
 
       {status?.loggedIn && (
         <section className="workspace">
+        {grid?.csfloat && <CsfloatTodoBanner todo={grid.csfloat.todo} />}
         <div className="grid-head">
           <div>
             <h2>Inventory</h2>
             <p className="muted counts" aria-live="polite">
               {`${grid?.counts.inventory ?? 0} owned · ${grid?.counts.marketable ?? 0} marketable · ${grid?.counts.listed ?? 0} listed`}
+              {!!grid?.counts.csfloat_listed && ` · ${grid.counts.csfloat_listed} on CSFloat`}
               {!!grid?.counts.pending && ` · ${grid.counts.pending} awaiting approval`}
               {!!grid && grid.counts.inventory > grid.counts.marketable && ` · ${grid.counts.inventory - grid.counts.marketable} locked`}
               {filtering && ` · ${view.shown} shown`}

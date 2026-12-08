@@ -8,6 +8,7 @@ process.env.SKINHQ_RELIST_GAP_MS = '0'
 const dbMock = vi.hoisted(() => ({
   getItem: vi.fn(),
   listMyListings: vi.fn(),
+  getCsfloatListing: vi.fn(),
 }))
 const listingsMock = vi.hoisted(() => ({
   clearPendingSell: vi.fn(),
