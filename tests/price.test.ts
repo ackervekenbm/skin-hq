@@ -17,17 +17,25 @@ const listing = { data: [{ price: 1250, item: { float_value: 0.21, paint_seed: 4
 
 // A fetch that answers by URL: queued answers per route, the last one repeats.
 type Answer = Response | Error
-let routes: Record<'ecb' | 'listings' | 'buy' | 'skinport', Answer[]>
+type Route = 'ecb' | 'listings' | 'buy' | 'skinport'
+let routes: Record<Route, Answer[]>
+// Routed on the parsed host and path, never on a substring of the whole URL.
+function routeOf(url: string | URL): Route {
+  const { host, pathname } = new URL(String(url))
+  if (host === 'www.ecb.europa.eu') return 'ecb'
+  if (host === 'api.skinport.com') return 'skinport'
+  if (host === 'csfloat.com') return pathname === '/api/v1/buy-orders/similar-orders' ? 'buy' : 'listings'
+  throw new Error(`unexpected fetch ${String(url)}`)
+}
 const fetchMock = vi.fn(async (...[url]: [url: string | URL, init?: RequestInit]): Promise<Response> => {
   const u = String(url)
-  const key = u.includes('ecb.europa.eu') ? 'ecb' : u.includes('skinport.com') ? 'skinport' : u.includes('similar-orders') ? 'buy' : 'listings'
-  const queue = routes[key]
+  const queue = routes[routeOf(url)]
   const next = queue.length > 1 ? queue.shift()! : queue[0]
   if (!next) throw new Error(`unexpected fetch ${u}`)
   if (next instanceof Error) throw next
   return next.clone()
 })
-const calls = (part: string) => fetchMock.mock.calls.filter(([u]) => String(u).includes(part)).length
+const calls = (route: Route) => fetchMock.mock.calls.filter(([u]) => routeOf(u) === route).length
 
 async function load(key: string | null = 'test-key') {
   vi.resetModules()
@@ -144,10 +152,10 @@ describe('CSFloat provider', () => {
       paint_seed: 42,
       stickers: [{ name: 'Crown (Foil)', slot: 1, image_url: undefined }],
     })
-    const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).includes('/listings'))!
+    const [url, init] = fetchMock.mock.calls.find(([u]) => routeOf(u) === 'listings')!
     expect(url).toContain(`market_hash_name=${encodeURIComponent(HASH)}`)
     expect(init?.headers).toMatchObject({ Authorization: 'test-key' })
-    expect(calls('similar-orders')).toBe(0) // the sync never asks for buy orders
+    expect(calls('buy')).toBe(0) // the sync never asks for buy orders
   })
 
   it('reads a bare array and an empty answer', async () => {
@@ -202,13 +210,13 @@ describe('CSFloat provider', () => {
   it('goes fatal after two 429 retries', async () => {
     routes.listings = [json({}, 429)]
     expect(await settle((await csfloat()).getItem(HASH))).toMatchObject({ error: 'CSFloat rate-limited (HTTP 429)', fatal: true })
-    expect(calls('/listings')).toBe(3)
+    expect(calls('listings')).toBe(3)
   })
 
   it('retries a 5xx once', async () => {
     routes.listings = [json({}, 503), json(listing)]
     expect(await settle((await csfloat()).getItem(HASH))).toMatchObject({ lowest_cents: 1000 })
-    expect(calls('/listings')).toBe(2)
+    expect(calls('listings')).toBe(2)
   })
 
   it('reports an outage on the item, and goes fatal on the third item in a row', async () => {
@@ -239,7 +247,7 @@ describe('CSFloat provider', () => {
     it('adds the top buy order, in EUR', async () => {
       const res = await (await csfloat()).getItem(HASH, { detail: true })
       expect(res).toMatchObject({ lowest_cents: 1000, highest_buy_cents: 2000 }) // max($20, $25) at 1.25
-      const [, init] = fetchMock.mock.calls.find(([u]) => String(u).includes('similar-orders'))!
+      const [, init] = fetchMock.mock.calls.find(([u]) => routeOf(u) === 'buy')!
       expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ market_hash_name: HASH }) })
       expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'test-key' })
     })
