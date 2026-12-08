@@ -4,7 +4,7 @@
 // Server-side currency helpers. The market fee math those depend on lives in
 // shared/fees.ts, which the client also uses.
 
-export { bestCashOut, csfloatNetFromPrice, steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
+export { bestCashOut, bestFromPrices, csfloatNetFromPrice, steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
 export type { BestCashOut, Venue } from '../shared/fees'
 
 // How many USD one EUR buys ("1.10"). Only a fallback: CSFloat prices are

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { listItems, listMyListings, type PriceSnapshotRow } from './db'
-import { bestCashOut, csfloatNetFromPrice, steamNetFromBuyerPrice, type BestCashOut, type Venue } from './fees'
+import { bestFromPrices, csfloatNetFromPrice, steamNetFromBuyerPrice, type BestCashOut, type Venue } from './fees'
 import { registeredSnapshots } from './price'
 
 /** One venue's prices for an item, all amounts in EUR cents. */
@@ -83,6 +83,6 @@ export function buildCompare(hash: string): CompareRow | null {
     listing_price_cents: listing?.price_cents ?? null,
     steam: steamSide,
     csfloat: csfloatSide,
-    best: bestCashOut({ steam: steamSide.lowest_cents, csfloat: csfloatSide?.lowest_cents }),
+    best: bestFromPrices(Object.fromEntries(snapshots)),
   }
 }

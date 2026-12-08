@@ -5,12 +5,13 @@ import express, { type Express } from 'express'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import * as steam from './steam'
-import { listItems } from './db'
+import { deletePurchase, getItem, getPurchase, listItems, listPurchases, upsertPurchases } from './db'
 import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { providers } from './price'
+import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NOTES, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
 // Everything but the listener and the auto-sync timer, so tests can serve the
@@ -32,6 +33,9 @@ export function createApp(): Express {
     }
     next()
   })
+  // A 1 MB CSV grows when escaped into JSON. body-parser skips a body that is
+  // already parsed, so this route's larger limit must come first.
+  app.use('/api/purchases/import', express.json({ limit: '2mb' }))
   app.use(express.json())
 
   app.get('/api/health', (_req, res) => {
@@ -211,6 +215,83 @@ export function createApp(): Express {
     res.json(result)
   })
 
+  // Set or clear (paid_cents: null) what you paid for one item.
+  app.post('/api/purchase', (req, res) => {
+    const { assetid, paid_cents, paid_at, source, notes } = req.body as Record<string, unknown>
+    if (!isSteamId(assetid)) {
+      res.status(400).json({ error: 'a numeric assetid is required' })
+      return
+    }
+    const item = getItem(assetid)
+    if (!item) {
+      res.status(404).json({ error: 'not in your inventory' })
+      return
+    }
+    if (paid_cents === null) {
+      deletePurchase(assetid)
+      res.json({ purchase: null })
+      return
+    }
+    const text = (v: unknown, max: number): string | null | false =>
+      v == null ? null : typeof v === 'string' && v.trim().length <= max ? v.trim() || null : false
+    const src = text(source, MAX_SOURCE)
+    const note = text(notes, MAX_NOTES)
+    if (typeof paid_cents !== 'number' || !Number.isInteger(paid_cents) || paid_cents < 0 || paid_cents > MAX_PAID_CENTS) {
+      res.status(400).json({ error: 'paid_cents must be whole cents from 0 to 10000000, or null to clear' })
+      return
+    }
+    if (paid_at != null && (typeof paid_at !== 'string' || !isIsoDate(paid_at) || !isNotFuture(paid_at))) {
+      res.status(400).json({ error: 'paid_at must be a YYYY-MM-DD date that is not in the future' })
+      return
+    }
+    if (src === false || note === false) {
+      res.status(400).json({ error: `source is at most ${MAX_SOURCE} characters and notes at most ${MAX_NOTES}` })
+      return
+    }
+    upsertPurchases([
+      {
+        assetid,
+        market_hash_name: item.market_hash_name,
+        float_value: item.own_float,
+        paid_cents,
+        paid_at: (paid_at as string | null | undefined) ?? null,
+        source: src,
+        notes: note,
+        origin: 'manual',
+      },
+    ])
+    res.json({ purchase: getPurchase(assetid) })
+  })
+
+  // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the
+  // same plan; a commit carries the preview's summary and gets 409 when the
+  // inventory changed in between.
+  app.post('/api/purchases/import', (req, res) => {
+    const { csv, commit, expect } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown }
+    if (typeof csv !== 'string') {
+      res.status(400).json({ error: 'csv must be the file as text' })
+      return
+    }
+    if (Buffer.byteLength(csv) > MAX_CSV_BYTES) {
+      res.status(413).json({ error: 'The file is larger than 1 MB.' })
+      return
+    }
+    const read = readPurchaseRows(csv)
+    if ('error' in read) {
+      res.status(400).json({ error: read.error })
+      return
+    }
+    const plan = planImport(read, listItems(), new Map(listPurchases().map((p) => [p.assetid, p])))
+    if (commit === true) {
+      if (JSON.stringify(expect) !== JSON.stringify(plan.summary)) {
+        res.status(409).json({ error: 'Your inventory changed since the preview. Preview the file again.' })
+        return
+      }
+      upsertPurchases(plan.writes.map((w) => ({ ...w, origin: 'import' as const })))
+    }
+    res.json({ summary: plan.summary, rows: plan.rows, committed: commit === true ? plan.writes.length : 0 })
+  })
+
   const distDir = path.resolve(process.cwd(), 'dist')
   app.use(express.static(distDir))
   app.use((req, res, next) => {
@@ -224,6 +305,15 @@ export function createApp(): Express {
       return
     }
     next()
+  })
+
+  // body-parser's own 413 is an HTML page; the client reads JSON errors.
+  app.use((err: { type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err.type !== 'entity.too.large') {
+      next(err)
+      return
+    }
+    res.status(413).json({ error: 'The request is too large.' })
   })
   return app
 }

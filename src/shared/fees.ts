@@ -95,3 +95,10 @@ export function bestCashOut(lowest: Partial<Record<Venue, number | null>>): Best
     deltaPercent: next ? ((best.net - next.net) / next.net) * 100 : null,
   }
 }
+/**
+ * bestCashOut over an item's latest price snapshots, keyed by provider: the one
+ * value rule the grid card, the detail view and the purchase P&L share.
+ */
+export function bestFromPrices(prices: Partial<Record<string, { lowest_cents?: number | null }>>): BestCashOut | null {
+  return bestCashOut({ steam: prices.steam?.lowest_cents, csfloat: prices.csfloat?.lowest_cents, skinport: prices.skinport?.lowest_cents })
+}

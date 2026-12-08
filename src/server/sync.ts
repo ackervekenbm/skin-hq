@@ -6,6 +6,7 @@ import {
   latestPriceSnapshots,
   listItems,
   listMyListings,
+  listPurchases,
   prunePriceSnapshots,
   type PriceSnapshotRow,
 } from './db'
@@ -13,6 +14,8 @@ import { pendingByAssetId, pendingDeadlines, refreshListings } from './listings'
 import type { ItemPrice, PriceOptions, PriceProvider } from './price'
 import { providers, registeredSnapshots } from './price'
 import * as steam from './steam'
+import { bestFromPrices, steamNetFromBuyerPrice } from './fees'
+import { portfolioSummary, type PortfolioSummary } from './portfolio'
 
 export interface SyncStatus {
   running: boolean
@@ -43,6 +46,8 @@ export interface GridItem {
   listing: { listingid: string; price_cents: number | null } | null
   pending: PendingView | null
   pricesSyncedAt: string | null
+  /** What you paid (EUR cents); null without a purchase price. */
+  purchase: { paid_cents: number; paid_at: string | null; source: string | null; notes: string | null } | null
 }
 
 // A sell Steam accepted but has not turned into a listing yet. See listings.ts.
@@ -63,6 +68,8 @@ export interface GridResponse {
   items: GridItem[]
   /** The price sources this install asks (CSFloat only with CSFLOAT_API_KEY). */
   providers: string[]
+  /** Value, cost and unrealised P&L over the shown items. */
+  portfolio: PortfolioSummary
 }
 
 interface InventoryRawFields {
@@ -531,6 +538,7 @@ export function buildGrid(): GridResponse {
   const duplicateHashes = new Map([...copies].filter(([, n]) => n > 1))
   const listingFor = makeListingLookup(listings, duplicateHashes)
   const pendingById = pendingByAssetId()
+  const purchases = new Map(listPurchases().map((p) => [p.assetid, p]))
   // Steam reports marketable=0 for items that left the active inventory
   // context (context 16 — currently listed/on-market items), even though they
   // are sellable. An item with an active listing is by definition saleable, so
@@ -556,6 +564,7 @@ export function buildGrid(): GridResponse {
       // listing does exist (matched by hash, say) that is the stronger fact and
       // the item is already shown as listed.
       const pendingRow = pendingById.get(i.assetid)
+      const bought = purchases.get(i.assetid)
       const pending: PendingView | null =
         listing || !pendingRow
           ? null
@@ -585,6 +594,7 @@ export function buildGrid(): GridResponse {
         listing: listing ? { listingid: listing.listingid, price_cents: listing.price_cents } : null,
         pending,
         pricesSyncedAt,
+        purchase: bought ? { paid_cents: bought.paid_cents, paid_at: bought.paid_at, source: bought.source, notes: bought.notes } : null,
       }
     })
     .sort(
@@ -607,5 +617,12 @@ export function buildGrid(): GridResponse {
     sync: sync.status(),
     items,
     providers: providers.map((p) => p.name),
+    portfolio: portfolioSummary(
+      items.map((i) => ({
+        steam_net_cents: steamNetFromBuyerPrice(i.prices.steam?.lowest_cents ?? 0),
+        best: bestFromPrices(i.prices),
+        paid_cents: i.purchase?.paid_cents ?? null,
+      })),
+    ),
   }
 }

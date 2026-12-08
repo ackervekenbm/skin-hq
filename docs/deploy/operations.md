@@ -39,7 +39,7 @@ to the commit. A build made without the commit (a plain `npm run build`, or
 
 | What | Where |
 | --- | --- |
-| Encrypted Steam session, inventory, prices (the newest, plus one per day for 90 days), your listings | `skin-hq.db` in the data folder (`skin-hq.db-wal` and `-shm` next to it) |
+| Encrypted Steam session, inventory, prices (the newest, plus one per day for 90 days), your listings, your purchase prices | `skin-hq.db` in the data folder (`skin-hq.db-wal` and `-shm` next to it) |
 | Session key | Only in your environment (`.env`, OMV's Environment box, `/etc/skin-hq.env`) |
 | Steam password | Nowhere: it is sent to Steam once at sign-in and never stored |
 
@@ -51,7 +51,8 @@ doesn't check Steam: whether the session still works shows in the app.
 
 ## Backups
 
-`skin-hq.db` is the only state, and the database runs in WAL mode. Stop the
+`skin-hq.db` is the only state, and the only copy of the purchase prices you
+typed in the app. The database runs in WAL mode. Stop the
 app, copy the data folder (all `skin-hq.db*` files together), start it again.
 Never copy it while the app runs: you can catch a half-written WAL file. On
 OMV, a **Services → Compose → Schedule** job with *Backup* enabled does this

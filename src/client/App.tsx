@@ -22,8 +22,12 @@ import {
   type StickerRef,
 } from './format'
 import { Clock } from './Clock'
+import { api } from './api'
+import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
+import { PurchaseEditor, type Purchase } from './PurchaseEditor'
+import { PurchaseImport } from './PurchaseImport'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
-import { bestCashOut, steamBuyerPriceFromSeller, type BestCashOut, type Venue } from '../shared/fees'
+import { bestFromPrices, steamBuyerPriceFromSeller, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
 import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type PendingView } from './itemState'
 
@@ -56,6 +60,7 @@ interface GridItem {
   listing: { listingid: string; price_cents: number | null } | null
   pending: PendingView | null
   pricesSyncedAt: string | null
+  purchase?: Purchase | null
 }
 
 interface SyncStatus {
@@ -77,6 +82,7 @@ interface GridResponse {
   sync: SyncStatus
   items: GridItem[]
   providers: string[]
+  portfolio?: PortfolioSummary
 }
 
 const VENUE_LABEL: Record<Venue, string> = { steam: 'Steam', csfloat: 'CSFloat', skinport: 'Skinport' }
@@ -130,16 +136,6 @@ const THEMES = [
 ] as const
 
 type ThemeId = (typeof THEMES)[number]['id']
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  })
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string }
-  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
-  return body
-}
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
@@ -645,7 +641,7 @@ export default function App() {
     const state = itemState(item)
     const steam = item.prices.steam
     const csfloat = item.prices.csfloat
-    const best = bestCashOut({ steam: steam?.lowest_cents, csfloat: csfloat?.lowest_cents })
+    const best = bestFromPrices(item.prices)
     const stickers = parseStickers(csfloat?.stickers)
     const ownStickersRaw = item.own
       ? (() => {
@@ -950,6 +946,7 @@ export default function App() {
         </div>
 
         <div className="detail-body">
+          <PurchaseEditor key={current.assetid} item={current} onSaved={() => void loadGrid()} />
           <div className="detail-refresh">
             <span className="muted">
               {compare?.steam.fetched_at ? `Prices from ${relTime(compare.steam.fetched_at)}` : 'No prices fetched yet'}
@@ -1374,6 +1371,7 @@ export default function App() {
               {!!grid && grid.counts.inventory > grid.counts.marketable && ` · ${grid.counts.inventory - grid.counts.marketable} locked`}
               {filtering && ` · ${view.shown} shown`}
             </p>
+            {grid?.portfolio && <PortfolioBar p={grid.portfolio} />}
           </div>
           <div className="head-tools">
             <input
@@ -1514,6 +1512,8 @@ export default function App() {
                 ))}
               </div>
             </section>
+
+            {status?.loggedIn && <PurchaseImport onImported={() => void loadGrid()} />}
 
             {status?.providers && (
               <section className="settings-sec">

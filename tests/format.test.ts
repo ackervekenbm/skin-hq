@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   baseName,
   centsToEuros,
+  decodeText,
   eurosToCents,
   formatAmount,
   formatAutoSyncMin,
   formatEuro,
   formatFloat,
   formatGridPrice,
+  formatPnl,
   isStatTrak,
+  paidToCents,
   parseStickers,
   formatClock,
   quickPrices,
@@ -20,6 +23,27 @@ import {
   type GridPrice,
 } from '../src/client/format'
 import { steamBuyerPriceFromSeller } from '../src/shared/fees'
+
+describe('formatPnl / paidToCents', () => {
+  it('signs the amount and the percentage of what was paid', () => {
+    expect(formatPnl(410, 1250)).toBe('+€4.10 (+33%)')
+    expect(formatPnl(-250, 1500)).toBe('-€2.50 (-17%)')
+    expect(formatPnl(50, 0)).toBe('+€0.50')
+  })
+
+  it('takes €0 as a purchase price', () => {
+    expect([paidToCents('0'), paidToCents('€ 0,00'), paidToCents('12,50'), paidToCents('x')]).toEqual([0, 0, 1250, null])
+  })
+})
+
+describe('decodeText', () => {
+  it('reads UTF-8, and falls back to Windows-1252 for an Excel export', () => {
+    expect(decodeText(new TextEncoder().encode('€ 12,50;StatTrak™'))).toBe('€ 12,50;StatTrak™')
+    // "€ 12,50;StatTrak™" in Windows-1252: € is 0x80, ™ is 0x99.
+    const cp1252 = Uint8Array.from([0x80, ...new TextEncoder().encode(' 12,50;StatTrak'), 0x99])
+    expect(decodeText(cp1252)).toBe('€ 12,50;StatTrak™')
+  })
+})
 
 describe('eurosToCents', () => {
   it('parses plain integer and dot/comma decimals', () => {

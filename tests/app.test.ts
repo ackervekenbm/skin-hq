@@ -67,3 +67,77 @@ describe('createApp', () => {
     expect(await res.json()).toMatchObject({ items: [], counts: { inventory: 0 } })
   })
 })
+
+describe('purchase routes', () => {
+  const REDLINE = 'AK-47 | Redline (Field-Tested)'
+  const row = (assetid: string, market_hash_name: string, own_float: number | null = null) => ({
+    assetid, appid: 730, contextid: '2', market_hash_name, name: market_hash_name, type: null, icon_url: null,
+    tradable: 1, marketable: 1, raw: '{}', own_float, own_seed: null, own_stickers: null, updated_at: '2026-12-01T00:00:00Z',
+  })
+  beforeAll(async () => {
+    const db = await import('../src/server/db')
+    db.upsertItems([row('101', REDLINE, 0.2), row('102', 'Kilowatt Case')])
+  })
+
+  it.each([
+    [{ assetid: 'x', paid_cents: 1 }, 400],
+    [{ assetid: '999', paid_cents: 1 }, 404],
+    [{ assetid: '101', paid_cents: 1.5 }, 400],
+    [{ assetid: '101', paid_cents: -1 }, 400],
+    [{ assetid: '101', paid_cents: 10_000_001 }, 400],
+    [{ assetid: '101', paid_cents: 1, paid_at: '2026-02-30' }, 400],
+    [{ assetid: '101', paid_cents: 1, paid_at: '2999-01-01' }, 400],
+    [{ assetid: '101', paid_cents: 1, notes: 'n'.repeat(501) }, 400],
+    [{ assetid: '101', paid_cents: 1, source: 5 }, 400],
+  ])('validates %j', async (body, status) => {
+    expect((await post('/api/purchase', body)).status).toBe(status)
+  })
+
+  it('saves, shows in the grid and clears a purchase', async () => {
+    const res = await post('/api/purchase', { assetid: '101', paid_cents: 0, paid_at: '2026-03-04', source: '  Drop ', notes: '' })
+    expect(await res.json()).toMatchObject({ purchase: { paid_cents: 0, paid_at: '2026-03-04', source: 'Drop', notes: null, origin: 'manual', float_value: 0.2 } })
+    const grid = await (await fetch(`${base}/api/grid`)).json()
+    expect(grid.items.find((i: { assetid: string }) => i.assetid === '101').purchase).toEqual({ paid_cents: 0, paid_at: '2026-03-04', source: 'Drop', notes: null })
+    expect(grid.portfolio).toMatchObject({ withPurchase: 1, costCents: 0 })
+    expect(await (await post('/api/purchase', { assetid: '101', paid_cents: null })).json()).toEqual({ purchase: null })
+  })
+
+  it('refuses a non-JSON write and an oversized body', async () => {
+    const plain = await fetch(`${base}/api/purchases/import`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'name,price' })
+    expect(plain.status).toBe(403)
+    const big = await post('/api/purchase', { assetid: '101', paid_cents: 1, pad: 'x'.repeat(150_000) })
+    expect(big.status).toBe(413)
+    expect(await big.json()).toEqual({ error: expect.any(String) })
+  })
+
+  it('takes a larger body on the import route, up to 1 MB of CSV', async () => {
+    expect((await post('/api/purchases/import', { csv: `name,price,pad\nKilowatt Case,1,${'x'.repeat(150_000)}` })).status).toBe(200)
+    expect((await post('/api/purchases/import', { csv: 'x'.repeat(1024 * 1024 + 1) })).status).toBe(413)
+    expect((await post('/api/purchases/import', { csv: 5 })).status).toBe(400)
+    expect(await (await post('/api/purchases/import', { csv: 'name,date\nA,1' })).json()).toEqual({ error: expect.stringMatching(/price/) })
+  })
+
+  it('previews, commits once, and is unchanged on a re-import', async () => {
+    const csv = `name,float,price,date\n${REDLINE},0.2,"12,50",3/4/2026\nKilowatt Case,,"0,80",\nAWP | Nope (FN),,1,`
+    const preview = await (await post('/api/purchases/import', { csv })).json()
+    expect(preview.summary).toEqual({ new: 2, update: 0, override: 0, unchanged: 0, ambiguous: 0, unmatched: 1, invalid: 0 })
+    expect(preview.committed).toBe(0)
+    expect(preview.rows[0]).toMatchObject({ status: 'new', assetid: '101', paid_cents: 1250, paid_at: '2026-04-03' })
+
+    const commit = await (await post('/api/purchases/import', { csv, commit: true, expect: preview.summary })).json()
+    expect(commit.committed).toBe(2)
+    const again = await (await post('/api/purchases/import', { csv })).json()
+    expect(again.summary).toMatchObject({ new: 0, unchanged: 2 })
+  })
+
+  it('answers 409 and writes nothing when the inventory changed since the preview', async () => {
+    const csv = 'name,price\nM4A1-S | Nitro (Minimal Wear),3'
+    const preview = await (await post('/api/purchases/import', { csv })).json()
+    expect(preview.summary.unmatched).toBe(1)
+    const db = await import('../src/server/db')
+    db.upsertItems([row('103', 'M4A1-S | Nitro (Minimal Wear)')])
+    const res = await post('/api/purchases/import', { csv, commit: true, expect: preview.summary })
+    expect(res.status).toBe(409)
+    expect(db.getPurchase('103')).toBeUndefined()
+  })
+})

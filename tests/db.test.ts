@@ -331,3 +331,40 @@ describe('loadSession', () => {
     }
   })
 })
+
+describe('purchases', () => {
+  const bought = (over: Partial<Parameters<typeof db.upsertPurchases>[0][number]> = {}): Parameters<typeof db.upsertPurchases>[0][number] => ({
+    assetid: 'P1',
+    market_hash_name: 'AK-47 | Vulcan',
+    float_value: 0.2,
+    paid_cents: 1250,
+    paid_at: '2026-03-04',
+    source: 'Skinport',
+    notes: null,
+    origin: 'import',
+    ...over,
+  })
+
+  it('inserts, updates and deletes', () => {
+    db.upsertPurchases([bought()])
+    expect(db.getPurchase('P1')).toMatchObject({ paid_cents: 1250, origin: 'import', source: 'Skinport' })
+    db.upsertPurchases([bought({ paid_cents: 0, origin: 'manual', source: null })])
+    expect(db.getPurchase('P1')).toMatchObject({ paid_cents: 0, origin: 'manual', source: null })
+    expect(db.listPurchases().map((p) => p.assetid)).toContain('P1')
+    db.deletePurchase('P1')
+    expect(db.getPurchase('P1')).toBeUndefined()
+  })
+
+  it('rejects a negative amount or an unknown origin', () => {
+    expect(() => db.upsertPurchases([bought({ paid_cents: -1 })])).toThrow(/CHECK/)
+    expect(() => db.upsertPurchases([bought({ origin: 'guess' as never })])).toThrow(/CHECK/)
+  })
+
+  it('outlives its item when the inventory prunes it', () => {
+    db.upsertItems([item({ assetid: 'GONE' })])
+    db.upsertPurchases([bought({ assetid: 'GONE' })])
+    db.pruneItemsExcept([])
+    expect(db.getItem('GONE')).toBeUndefined()
+    expect(db.getPurchase('GONE')?.paid_cents).toBe(1250)
+  })
+})
