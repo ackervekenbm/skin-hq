@@ -8,6 +8,7 @@ import {
   listItems,
   listMyListings,
   listPurchases,
+  listStrategies,
   prunePriceSnapshots,
   pruneSales,
   salesFetchedAt,
@@ -18,11 +19,21 @@ import { pendingByAssetId, pendingDeadlines, refreshListings } from './listings'
 import type { ItemPrice, PriceOptions, PriceProvider, SalesResult } from './price'
 import { providers, registeredSnapshots } from './price'
 import * as steam from './steam'
-import { bestFromPrices, steamNetFromBuyerPrice } from './fees'
+import { bestFromPrices, steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from './fees'
 import { portfolioSummary, type PortfolioSummary } from './portfolio'
 import { isSalesCandidate, soldViews } from './sold'
 import type { SoldReference } from '../shared/sold'
 import { csfloatEnabled, csfloatGrid, refreshCsfloat, type CsfloatGrid } from './csfloatSelling'
+import {
+  isDumpCandidate,
+  premiumGap,
+  resolveStrategy,
+  strategyIndex,
+  suggestTraderPrice,
+  type PremiumGap,
+  type Strategy,
+  type TraderSuggestion,
+} from '../shared/strategy'
 
 export interface SyncStatus {
   running: boolean
@@ -59,6 +70,15 @@ export interface GridItem {
   sold: SoldReference | null
   /** This asset on CSFloat (prices in USD cents, what the buyer pays); null when it isn't. */
   csfloat: { state: 'creating' | 'listed' | 'sold'; price_usd_cents: number; listing_id: string | null; external: boolean } | null
+  /** The strategy you picked, and whether it is this copy's own pick or the skin's. */
+  strategy: Strategy | null
+  strategy_scope: 'asset' | 'name' | null
+  /** No strategy, sellable, cheap, liquid and with a buy order Dump can sell into. */
+  dump_candidate: boolean
+  /** Trader items only: the Steam price suggestion. */
+  suggestion: TraderSuggestion | null
+  /** Listed Premium items only: how far the listing sits over recent Steam sales (or the lowest listing). */
+  premium_gap: PremiumGap | null
 }
 
 // A sell Steam accepted but has not turned into a listing yet. See listings.ts.
@@ -645,6 +665,14 @@ export function buildGrid(): GridResponse {
   // default graffiti, storage units) carry no unlock date and are left out.
   const shown = all.filter((i) => keepVisible(i) || !!rawFields(i).unlocks_at)
   const sold = soldViews(shown)
+  const strategies = strategyIndex(listStrategies())
+  // Your cheapest listing per skin, buyer side: the Trader suggestion must not undercut your own copies.
+  const ownCheapest = new Map<string, number>()
+  for (const l of listings) {
+    if (!l.market_hash_name || l.price_cents == null) continue
+    const buyer = steamBuyerPriceFromSeller(l.price_cents)
+    if (buyer < (ownCheapest.get(l.market_hash_name) ?? Infinity)) ownCheapest.set(l.market_hash_name, buyer)
+  }
 
   const items: GridItem[] = shown
     .map((i) => {
@@ -667,6 +695,11 @@ export function buildGrid(): GridResponse {
       for (const row of byItem.get(i.market_hash_name)?.values() ?? []) {
         if (!pricesSyncedAt || row.fetched_at > pricesSyncedAt) pricesSyncedAt = row.fetched_at
       }
+      const { strategy, scope } = resolveStrategy(strategies, i.market_hash_name, i.assetid)
+      const steamPrice = byItem.get(i.market_hash_name)?.get('steam')
+      const steamSold = sold.get(i.assetid)?.steam ?? null
+      // On CSFloat (creating, listed or sold) it can't be sold on Steam now.
+      const sellable = i.marketable === 1 && !listing && pending?.state !== 'awaiting' && !csf
       return {
         assetid: i.assetid,
         contextid: i.contextid ?? '2',
@@ -689,6 +722,31 @@ export function buildGrid(): GridResponse {
         // Steam's 24 h median is already on the card; a sold line only with CSFloat sales.
         sold: sold.get(i.assetid)?.csfloat ? (sold.get(i.assetid)?.primary ?? null) : null,
         csfloat: csf ? { state: csf.state, price_usd_cents: csf.price_usd_cents, listing_id: csf.listing_id, external: csf.external === 1 } : null,
+        strategy,
+        strategy_scope: scope,
+        dump_candidate: isDumpCandidate({
+          strategy,
+          sellable,
+          lowest_cents: steamPrice?.lowest_cents,
+          volume: steamPrice?.volume,
+          highest_buy_cents: steamPrice?.highest_buy_cents,
+        }),
+        // Steam only for now: CSFloat suggestions need the USD sell box and sell-time FX (#128).
+        suggestion:
+          strategy === 'trader'
+            ? suggestTraderPrice({
+                venue: 'steam',
+                sold: steamSold,
+                lowest_cents: steamPrice?.lowest_cents ?? null,
+                highest_buy_cents: steamPrice?.highest_buy_cents ?? null,
+                own_listing_cents: ownCheapest.get(i.market_hash_name) ?? null,
+                paid_cents: bought?.paid_cents ?? null,
+              })
+            : null,
+        premium_gap:
+          strategy === 'premium' && listing?.price_cents != null
+            ? premiumGap(steamBuyerPriceFromSeller(listing.price_cents), steamSold, steamPrice?.lowest_cents ?? null)
+            : null,
       }
     })
     .sort(

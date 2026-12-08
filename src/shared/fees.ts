@@ -114,3 +114,19 @@ export function underpriced(usdCents: number, floorEur: number | null | undefine
   const ref = floorEur != null && floorEur > 0 ? Math.round(floorEur * rate) : steamEur != null && steamEur > 0 ? Math.round(steamNetFromBuyerPrice(steamEur) * rate) : null
   return ref != null && usdCents < Math.floor(ref * 0.8)
 }
+
+/** What the seller receives on `venue` when buyers pay `cents`. */
+export const netFromPrice = (venue: Venue, cents: number): number => NET_FROM_PRICE[venue](cents)
+
+/** The smallest buyer price on `venue` that nets at least `net` (Steam: exact, every net has its own buyer price). */
+export function priceForNet(venue: Venue, net: number): number {
+  if (venue === 'steam') return steamBuyerPriceFromSeller(net)
+  const fee = venue === 'csfloat' ? CSFLOAT_SELLER_FEE : SKINPORT_SELLER_FEE
+  // One under the estimate, so floating-point error in net / (1 - fee) can't skip the smallest price.
+  let p = Math.max(0, Math.ceil(net / (1 - fee)) - 1)
+  while (NET_FROM_PRICE[venue](p) < net) p++
+  return p
+}
+
+/** The highest buyer price at or under `buyer` a seller can land on (Steam can't reach every price; the others: as is). */
+export const snap = (venue: Venue, buyer: number): number => (venue === 'steam' ? steamBuyerPriceFromSeller(steamNetFromBuyerPrice(buyer)) : buyer)

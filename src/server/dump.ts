@@ -13,9 +13,10 @@ import { markPendingSell, pendingByAssetId } from './listings'
 import { csfloatBlock, RELIST_GAP_MS, sellAndTrack, sleep } from './selling'
 import * as steam from './steam'
 import { sync } from './sync'
-import { DUMP_MAX, type DumpResult } from '../shared/dump'
+import { belowMarket, DUMP_MAX, type DumpResult } from '../shared/dump'
 
-export { DUMP_MAX }
+// belowMarket lives in shared/ because the grid's Dump candidates (shared/strategy.ts) apply the same rule.
+export { belowMarket, DUMP_MAX }
 export type { DumpResult }
 // Steam's lowest buyer price is 3 cents (1 + 1 cent fee + 1 cent game fee).
 const MIN_BID_CENTS = 3
@@ -43,10 +44,6 @@ export function staleRefusal(expected: number, fresh: number): boolean {
   return fresh < expected - Math.floor(expected * 0.02)
 }
 
-/** True when `fill` is more than 20% under the lowest sell listing, or there is no listing to compare with. */
-export function belowMarket(fill: number, lowestSell: number | null): boolean {
-  return lowestSell == null || fill < Math.floor(lowestSell * 0.8)
-}
 
 export interface DumpBody {
   assetids: string[]

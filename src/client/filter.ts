@@ -5,6 +5,7 @@
 
 import { wearOf } from './format'
 import { canSell, itemState, type ListingStateInput } from './itemState'
+import type { Strategy } from '../shared/strategy'
 
 export type StatusFilter = 'all' | 'sellable' | 'listed' | 'awaiting' | 'restricted'
 
@@ -16,11 +17,23 @@ export const STATUS_FILTERS: Array<{ id: StatusFilter; label: string }> = [
   { id: 'restricted', label: 'Locked' },
 ]
 
+export type StrategyFilter = 'all' | Strategy | 'none'
+
+export const STRATEGY_FILTERS: Array<{ id: StrategyFilter; label: string }> = [
+  { id: 'all', label: 'Any strategy' },
+  { id: 'dump', label: 'Dump' },
+  { id: 'premium', label: 'Premium' },
+  { id: 'trader', label: 'Trader' },
+  { id: 'none', label: 'No strategy' },
+]
+
 export interface FilterableItem extends ListingStateInput {
   name: string
   market_hash_name: string
   rarity?: { name?: string | null } | null
   own?: { stickers: string | null } | null
+  strategy?: Strategy | null
+  dump_candidate?: boolean
 }
 
 /** Everything a search word may match: name, wear (also as FN/MW/…), rarity, attached stickers and charms. */
@@ -52,8 +65,15 @@ function matchesStatus(item: FilterableItem, status: StatusFilter): boolean {
   return state === status
 }
 
-/** Items matching every word of `query` (any order, case-insensitive, from the start of a word) and the status. */
-export function filterItems<T extends FilterableItem>(items: readonly T[], query: string, status: StatusFilter): T[] {
+// Dump also lists the candidates: items without a strategy that Dump would sell well.
+function matchesStrategy(item: FilterableItem, strategy: StrategyFilter): boolean {
+  if (strategy === 'all') return true
+  if (strategy === 'none') return item.strategy == null
+  return item.strategy === strategy || (strategy === 'dump' && !!item.dump_candidate)
+}
+
+/** Items matching every word of `query` (any order, case-insensitive, from the start of a word) the status and the strategy. */
+export function filterItems<T extends FilterableItem>(items: readonly T[], query: string, status: StatusFilter, strategy: StrategyFilter = 'all'): T[] {
   // Each word must start a word in the item ("ak" finds AK-47, not StatTrak).
   const words = query
     .toLowerCase()
@@ -61,7 +81,7 @@ export function filterItems<T extends FilterableItem>(items: readonly T[], query
     .filter(Boolean)
     .map((w) => new RegExp('(?:^|[^\\p{L}\\p{N}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u'))
   return items.filter((item) => {
-    if (!matchesStatus(item, status)) return false
+    if (!matchesStatus(item, status) || !matchesStrategy(item, strategy)) return false
     if (words.length === 0) return true
     const hay = haystack(item)
     return words.every((w) => w.test(hay))

@@ -33,7 +33,10 @@ import { PurchaseEditor, type Purchase } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
 import { DumpDialog } from './DumpDialog'
 import { DUMP_MAX, type DumpResult } from '../shared/dump'
-import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
+import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
+import { StrategyPicker } from './StrategyPicker'
+import { StrategyNote, StrategyTags } from './StrategyNote'
+import type { PremiumGap, Strategy, TraderSuggestion } from '../shared/strategy'
 import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
 import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type PendingView } from './itemState'
@@ -71,6 +74,11 @@ interface GridItem {
   purchase?: Purchase | null
   sold?: SoldReference | null
   csfloat?: CsfloatItemState | null
+  strategy?: Strategy | null
+  strategy_scope?: 'asset' | 'name' | null
+  dump_candidate?: boolean
+  suggestion?: TraderSuggestion | null
+  premium_gap?: PremiumGap | null
 }
 
 interface SyncStatus {
@@ -165,6 +173,7 @@ export default function App() {
   const [grouping, setGrouping] = useState(true)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>('all')
   const [sellPrices, setSellPrices] = useState<Record<string, string>>({})
   const [compare, setCompare] = useState<CompareRow | null>(null)
   const [compareLoading, setCompareLoading] = useState(false)
@@ -723,6 +732,7 @@ export default function App() {
             {baseName(item.name)}
             {st && <span className="stat-badge">StatTrak</span>}
           </h3>
+          <StrategyTags item={item} />
         </div>
 
         <div className="c-body">
@@ -987,6 +997,20 @@ export default function App() {
                 {stickerCount > 0 && `${idParts.length > 0 ? ' · ' : ''}${stickerCount} sticker${stickerCount > 1 ? 's' : ''} attached`}
               </p>
             )}
+            {(() => {
+              const copies = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name)
+              return (
+                <StrategyPicker
+                  key={current.assetid}
+                  assetid={current.assetid}
+                  strategy={current.strategy ?? null}
+                  scope={current.strategy_scope ?? null}
+                  copies={copies.length}
+                  overrides={copies.filter((i) => i.strategy_scope === 'asset').length}
+                  onSaved={() => void loadGrid()}
+                />
+              )
+            })()}
           </div>
           <button className="btn btn-icon modal-close" aria-label="Close" onClick={closeDetail}>
             ×
@@ -1149,6 +1173,13 @@ export default function App() {
             <CsfloatBox key={current.assetid} item={current} info={grid?.csfloat ?? null} log={pushLog} refresh={() => refreshGrid()} />
           )}
 
+          {steamBox && priceable && (
+            <StrategyNote
+              item={current}
+              listed={listed}
+              onFill={(cents) => setSellPrices((prev) => ({ ...prev, [current.assetid]: centsToEuros(cents) }))}
+            />
+          )}
           {steamBox && priceable && chips.length > 0 && (
             <div className="quick-prices">
               <span className="quick-prices-label">Quick ask · you get / buyers see</span>
@@ -1217,13 +1248,15 @@ export default function App() {
             const copies = [current, ...all].slice(0, DUMP_MAX)
             const total = all.length + 1
             const title = `Sell into the highest Steam buy order (${formatEuro(current.prices.steam.highest_buy_cents)})`
+            // The Dump strategy makes these the main buttons.
+            const cls = current.strategy === 'dump' ? 'btn btn-primary' : 'btn btn-ghost'
             return (
               <div className="sell-row">
-                <button className="btn btn-ghost" title={title} onClick={() => setDumpIds([current.assetid])}>
+                <button className={cls} title={title} onClick={() => setDumpIds([current.assetid])}>
                   Dump
                 </button>
                 {copies.length > 1 && (
-                  <button className="btn btn-ghost" title={title} onClick={() => setDumpIds(copies.map((i) => i.assetid))}>
+                  <button className={cls} title={title} onClick={() => setDumpIds(copies.map((i) => i.assetid))}>
                     {copies.length < total ? `Dump ${copies.length} of ${total} copies` : `Dump all ${total} copies`}
                   </button>
                 )}
@@ -1243,13 +1276,13 @@ export default function App() {
     )
   }
 
-  const filtering = query.trim() !== '' || statusFilter !== 'all'
+  const filtering = query.trim() !== '' || statusFilter !== 'all' || strategyFilter !== 'all'
   const view = useMemo<{ groups: RarityGroup<GridItem>[] | null; items: GridItem[] | null; shown: number }>(() => {
     if (!grid) return { groups: null, items: null, shown: 0 }
-    const items = filterItems(grid.items, query, statusFilter)
+    const items = filterItems(grid.items, query, statusFilter, strategyFilter)
     if (!grouping) return { groups: null, items, shown: items.length }
     return { groups: groupByRarity(items), items: null, shown: items.length }
-  }, [grid, grouping, query, statusFilter])
+  }, [grid, grouping, query, statusFilter, strategyFilter])
 
   useEffect(() => {
     // Logged-out = no inventory view at all: every inventory-related section is
@@ -1444,6 +1477,18 @@ export default function App() {
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             >
               {STATUS_FILTERS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="grid-status"
+              aria-label="Show items with strategy"
+              value={strategyFilter}
+              onChange={(e) => setStrategyFilter(e.target.value as StrategyFilter)}
+            >
+              {STRATEGY_FILTERS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
                 </option>

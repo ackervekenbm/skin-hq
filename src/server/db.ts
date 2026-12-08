@@ -5,6 +5,9 @@ import Database from 'better-sqlite3'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { decryptSecret, encryptSecret } from './crypto'
+import type { Strategy, StrategyRow } from '../shared/strategy'
+
+export type { StrategyRow }
 
 const dataDir = path.resolve(process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data'))
 mkdirSync(dataDir, { recursive: true })
@@ -138,6 +141,16 @@ db.exec(`
       market_hash_name TEXT NOT NULL,
       fetched_at TEXT NOT NULL,
       PRIMARY KEY (provider, market_hash_name)
+    );
+    -- The strategy you picked (#15). assetid '' is the default for every copy of
+    -- the skin; a row with an assetid overrides it. Never pruned: rows only come
+    -- from clicks, and a row for an asset you no longer own is never read.
+    CREATE TABLE IF NOT EXISTS strategies (
+      market_hash_name TEXT NOT NULL,
+      assetid TEXT NOT NULL DEFAULT '',
+      strategy TEXT NOT NULL CHECK (strategy IN ('dump', 'premium', 'trader')),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (market_hash_name, assetid)
     );
   `)
 
@@ -658,5 +671,30 @@ export function deleteCsfloatListings(assetids: string[]): void {
   const stmt = db.prepare('DELETE FROM csfloat_listings WHERE assetid = ?')
   db.transaction(() => {
     for (const assetid of assetids) stmt.run(assetid)
+  })()
+}
+
+export function listStrategies(): StrategyRow[] {
+  return db.prepare('SELECT * FROM strategies').all() as StrategyRow[]
+}
+
+/**
+ * `allCopies`: the pick becomes the skin's default and every per-copy pick is
+ * dropped (null clears the skin). Otherwise only this copy's own pick is set,
+ * or dropped by null so the copy follows the skin again.
+ */
+export function setStrategy(input: { hash: string; assetid: string; strategy: Strategy | null; allCopies: boolean }): void {
+  const { hash, assetid, strategy, allCopies } = input
+  db.transaction(() => {
+    if (allCopies) db.prepare('DELETE FROM strategies WHERE market_hash_name = ?').run(hash)
+    else db.prepare('DELETE FROM strategies WHERE market_hash_name = ? AND assetid = ?').run(hash, assetid)
+    if (strategy) {
+      db.prepare('INSERT INTO strategies (market_hash_name, assetid, strategy, updated_at) VALUES (?, ?, ?, ?)').run(
+        hash,
+        allCopies ? '' : assetid,
+        strategy,
+        new Date().toISOString(),
+      )
+    }
   })()
 }

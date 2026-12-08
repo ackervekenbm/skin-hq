@@ -29,6 +29,7 @@ maFile.
 - 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side, and what similar floats actually sold for.
 - 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
 - 🏷️ **Listing manager.** Sell, cancel and relist at a new price, or **Dump** into the highest buy order, then approve it in Steam Mobile.
+- 🧭 **Strategies.** Mark a skin (or one copy) as Dump, Premium or Trader, filter on it, and get a Trader price that never goes under what you paid.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
 - 📱 **On your phone too.** Add it to your home screen and it opens full screen with its own icon.
 - 🎨 **Four styles:** Onyx, Dusk, Ember and Blue.
@@ -63,7 +64,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - **Every CS2 item you can sell**, with name, icon, wear/float and market status. **Group by rarity** or switch to a **Flat list**.
 - **Search** by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm.
-- **Filters** show all items but the locked ones, or only sellable, listed (on Steam or CSFloat), awaiting or locked items.
+- **Filters** show all items but the locked ones, or only sellable, listed (on Steam or CSFloat), awaiting or locked items. A second filter shows only items with a given [strategy](#strategies), or none.
 - **Locked items** (recently bought or traded) show when Steam lets you sell them.
 - Items that can never be sold on the Market (medals, coins, default graffiti, storage units) are left out.
 
@@ -96,6 +97,19 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 - To change the price of a listed item, type the new one and press **Relist**: the app cancels the old listing and lists it again for you to approve.
 - **Sell on CSFloat** (with a CSFloat API key, [settings](docs/deploy/operations.md#settings)): the detail view switches between **Steam** and **CSFloat**. On CSFloat you type what the buyer pays, in US dollars (like 12.34), and see the euro estimate and what you get after CSFloat's 2% fee; more than 20% under the CSFloat floor (or the Steam price, when CSFloat has none) needs an extra tick for that price. **Delist** takes it off again (to change the price, delist and list again). Listings made on the CSFloat website show up too. An item listed or sold on one market can't be sold on the other: SkinHQ refuses a Steam sell, relist or dump of a CSFloat item, and takes a CSFloat listing down when the item gets listed on Steam or leaves your inventory. When it sells, a line at the top says so, with a link to your CSFloat trades: accept the sale and send the trade offer there, with CSFloat's browser extension. SkinHQ never sends trade offers itself. CSFloat is checked every 5 minutes.
 - **Dump** (in the detail view, when Steam has a buy order) sells into the highest Steam buy order: **Dump** for this copy, **Dump all N copies** for up to 20 copies of the same item. It reads the buy orders fresh, then shows what you get, what it costs to go further down the buy orders when there are more copies than top buy orders (every copy is listed at the one price that fills them all), and whether that is less than you paid. More than 20% under the lowest listing needs an extra tick. If the highest buy order dropped since you opened it, or there are no longer enough buy orders, nothing is sold and you see the new price. You approve each listing in Steam Mobile: it sells the moment you approve it if that buy order is still there, otherwise it stays listed at that price, so decline it there if you can't approve it now. Not while a sync is running, and not while earlier sells of the same item still await your approval; while a dump runs, Sell and Relist wait for it. If Steam's answer to a sell gets lost, that copy shows as unknown: check Steam Mobile before you dump it again. Unlike the **At top buy** quick ask, which fills the sell box from the last sync's price for one item, Dump checks the price live and refuses when it dropped. SkinHQ assumes your Steam wallet is in euros.
+
+</details>
+
+<details>
+<summary><strong>Strategies</strong></summary>
+
+- In an item's detail view, pick what you plan to do with it: **None**, **Dump** (sell fast into buy orders), **Premium** (list high once and wait) or **Trader** (list a little over what it sells for). The card shows the label.
+- With several copies of a skin, the pick is for this copy only, unless you tick **all N copies**: then every copy follows it, and it replaces any per-copy picks (the box says how many). A copy with its own pick says "this copy only". When a copy comes back under a new Steam asset id, it follows the skin's pick again.
+- **Trader** suggests a price in the sell box: 2% over Steam's median of the last 7 days, but 1 cent under the cheapest listing that isn't yours, and always more than the highest buy order would give you. With fewer than 5 recent sales it goes 1 cent under the cheapest listing instead. It never goes under what you paid after Steam's fees (in Steam wallet money). When getting that back needs a price above the cheapest listing, it says **hold** and shows the price you would need. When a buy order sits within a cent of the cheapest listing, it points you to Dump. The note shows how sure it is and how old the prices are.
+- **Use suggestion** (or **Fill €…** on a listed item) only puts the price in the box: you still press **Sell** or **Relist** and approve it in Steam Mobile. A listed Trader item whose price is 3% or more off the suggestion gets a badge on its card (only while its prices are less than a day old).
+- **Premium** shows how far your listing is over recent Steam sales (or over the cheapest listing without them).
+- **Dump** makes the Dump buttons the main ones. The **Dump** filter also shows **Dump candidates**: sellable items without a strategy that cost €2 or less, sell at least 20 times a day on Steam, and have a buy order no more than 20% under the cheapest listing.
+- Nothing is ever listed on its own. Suggestions are for Steam only for now.
 
 </details>
 
@@ -154,8 +168,8 @@ Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encodi
 
 Everything is in one SQLite file, `skin-hq.db` in the data folder
 (`/app/data` in the container, `data/` when you run it from a checkout): your
-Steam session, your purchase prices and the inventory, price and listings
-cache. The browser keeps only your UI style.
+Steam session, your purchase prices, the strategy you pick per skin or per
+copy, and the inventory, price and listings cache. The browser keeps only your UI style.
 
 - **Your credentials go only to Steam** (its login service, then `steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session cookies.
 - **The session cookies are encrypted** with the key you supply in `SKINHQ_SESSION_KEY`. The key lives in your `.env` (or your container settings) only, never in the repo. When you run it from a checkout without `SKINHQ_SESSION_KEY`, the app makes a key for you and keeps it in `data/.dev-session-key`.
@@ -256,6 +270,7 @@ each pull request.
     ├── shared/                    # used by server and client
     │   ├── fees.ts                # market fees, best net
     │   ├── money.ts               # reading typed euro amounts
+    │   ├── strategy.ts            # strategies, Dump candidates, the Trader price suggestion
     │   └── sold.ts                # wear bands, the recently-sold types
     └── vite-env.d.ts              # build-info constants
 ```

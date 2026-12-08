@@ -982,6 +982,26 @@ input::placeholder {
   font-size: 12px;
 }
 
+.strategy-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.strategy-picker .segmented {
+  display: flex;
+  gap: 4px;
+}
+
+.strategy-picker [aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+
 .modal-close {
   position: absolute;
   top: 12px;
