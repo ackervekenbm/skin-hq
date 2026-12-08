@@ -558,6 +558,11 @@ async function fetchText(url: string, qs: Record<string, unknown> = {}, retries 
   throw lastErr ?? new Error('HTTP error 429')
 }
 
+// Steam formats counts with thousands separators ("1,234"); parseInt would stop at the comma.
+export function parseCount(text: string): number {
+  return Number(text.replace(/\D/g, '')) || 0
+}
+
 export async function priceOverview(hashName: string, currency = CURRENCY_EUR): Promise<SteamPriceOverview> {
   const text = await fetchText('https://steamcommunity.com/market/priceoverview/', {
     appid: APPID,
@@ -572,7 +577,7 @@ export async function priceOverview(hashName: string, currency = CURRENCY_EUR): 
     lowest_price: body.lowest_price ?? null,
     median_cents: body.median_price ? parsePriceToCents(body.median_price) : null,
     median_price: body.median_price ?? null,
-    volume: body.volume ? parseInt(body.volume, 10) : null,
+    volume: body.volume ? parseCount(body.volume) : null,
   }
 }
 
