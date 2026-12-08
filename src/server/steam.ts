@@ -353,7 +353,8 @@ async function readContext(contextid: string): Promise<SteamItem[]> {
   const items = await steamWeb.inventoryContents(contextid, 3)
   if (items.length > 0 || !listItems().some((r) => r.contextid === contextid)) return items
   console.warn(`[inventory] context ${contextid} came back empty while items are stored there, reading it again`)
-  await sleep(700)
+  // Long enough that Steam doesn't just serve the same cached empty answer again.
+  await sleep(3000)
   return steamWeb.inventoryContents(contextid, 3)
 }
 
