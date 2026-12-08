@@ -96,10 +96,7 @@ export function formatAutoSyncMin(min: number): string {
   return min % 60 === 0 ? `auto-sync every ${min / 60}h` : `auto-sync every ${min}m`
 }
 
-export function wearOf(hash: string): string {
-  const m = hash.match(/\(([^)]+)\)$/)
-  return m ? m[1] : ''
-}
+export { wearOf } from '../shared/sold'
 
 export function isStatTrak(name: string, hash: string): boolean {
   return /^StatTrak/i.test(name) || /^StatTrak/i.test(hash)

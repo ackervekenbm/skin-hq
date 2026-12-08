@@ -155,3 +155,21 @@ describe('purchase routes', () => {
     expect(db.getPurchase('202')).toBeUndefined()
   })
 })
+
+describe('sold route', () => {
+  it('answers what an owned item sold for, null for an unknown one, 400 for a bad id', async () => {
+    const db = await import('../src/server/db')
+    const hash = 'M4A4 | Howl (Field-Tested)'
+    db.upsertItems([
+      { assetid: '301', appid: 730, contextid: '2', market_hash_name: hash, name: hash, type: null, icon_url: null, tradable: 1, marketable: 1, raw: '{}', own_float: 0.2, own_seed: null, own_stickers: null, updated_at: '2026-12-01T00:00:00Z' },
+    ])
+    db.insertPriceSnapshot({ market_hash_name: hash, provider: 'steam', lowest_cents: 5000, median_cents: 4800, volume: 6 })
+    expect((await fetch(`${base}/api/sold?assetid=abc`)).status).toBe(400)
+    expect((await fetch(`${base}/api/sold`)).status).toBe(400)
+    expect(await (await fetch(`${base}/api/sold?assetid=999`)).json()).toEqual({ sold: null })
+    // No CSFloat key in tests: Steam's aggregate only.
+    expect(await (await fetch(`${base}/api/sold?assetid=301`)).json()).toMatchObject({
+      sold: { csfloat: null, steam: { source: 'steam', reference_cents: 4800, n: 6, confidence: 'medium' }, primary: { source: 'steam' }, recent: [] },
+    })
+  })
+})

@@ -94,6 +94,29 @@ db.exec(`
       origin TEXT NOT NULL CHECK (origin IN ('import', 'manual')),
       updated_at TEXT NOT NULL
     );
+    -- Individual sold listings from marketplaces that publish them (CSFloat), in
+    -- EUR cents converted at fetch time. At most 100 per item (storeSales), kept
+    -- 90 days by sold_at (pruneSales).
+    CREATE TABLE IF NOT EXISTS sales (
+      provider TEXT NOT NULL,
+      sale_id TEXT NOT NULL,
+      market_hash_name TEXT NOT NULL,
+      sold_at TEXT NOT NULL,
+      price_cents INTEGER NOT NULL,
+      float_value REAL,
+      paint_seed INTEGER,
+      fetched_at TEXT NOT NULL,
+      PRIMARY KEY (provider, sale_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sales_hash ON sales (market_hash_name, sold_at);
+    -- When each item's sales were last asked for, also when the answer was empty
+    -- or failed, so a restart doesn't refetch everything.
+    CREATE TABLE IF NOT EXISTS sales_fetches (
+      provider TEXT NOT NULL,
+      market_hash_name TEXT NOT NULL,
+      fetched_at TEXT NOT NULL,
+      PRIMARY KEY (provider, market_hash_name)
+    );
   `)
 
   // Migrations for pre-P1-B databases: add the liquidity/float columns that
@@ -304,9 +327,103 @@ export function prunePriceSnapshots(now = new Date()): number {
          UNION
          SELECT MAX(id) FROM price_snapshots WHERE had_error = 0 AND fetched_at >= ?
            GROUP BY market_hash_name, provider, substr(fetched_at, 1, 10)
+         UNION
+         -- A Steam row whose priceoverview failed but orderbook answered has no
+         -- median: keep the day's last row that has one (steamDailyMedians).
+         SELECT MAX(id) FROM price_snapshots WHERE had_error = 0 AND median_cents IS NOT NULL AND fetched_at >= ?
+           GROUP BY market_hash_name, provider, substr(fetched_at, 1, 10)
        )`,
     )
-    .run(cutoff).changes
+    .run(cutoff, cutoff).changes
+}
+
+export interface SaleInput {
+  sale_id: string
+  /** ISO 8601 */
+  sold_at: string
+  price_cents: number
+  float_value: number | null
+  paint_seed: number | null
+}
+
+export interface SaleRow extends SaleInput {
+  provider: string
+  market_hash_name: string
+}
+
+/**
+ * Adds one fetch's sales of an item (a sale already stored keeps its first
+ * price), trims the item to its 100 newest sales and records the
+ * fetch time, also for an empty or failed fetch.
+ */
+export function storeSales(provider: string, hash: string, rows: SaleInput[], now = new Date()): void {
+  const at = now.toISOString()
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO sales (provider, sale_id, market_hash_name, sold_at, price_cents, float_value, paint_seed, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  db.transaction(() => {
+    for (const r of rows) insert.run(provider, r.sale_id, hash, r.sold_at, r.price_cents, r.float_value, r.paint_seed, at)
+    db.prepare(
+      `DELETE FROM sales WHERE provider = ? AND market_hash_name = ? AND sale_id NOT IN (
+         SELECT sale_id FROM sales WHERE provider = ? AND market_hash_name = ? ORDER BY sold_at DESC LIMIT ?)`,
+    ).run(provider, hash, provider, hash, 100)
+    db.prepare(
+      `INSERT INTO sales_fetches (provider, market_hash_name, fetched_at) VALUES (?, ?, ?)
+       ON CONFLICT(provider, market_hash_name) DO UPDATE SET fetched_at = excluded.fetched_at`,
+    ).run(provider, hash, at)
+  })()
+}
+
+/** When each item's sales were last fetched from `provider`. */
+export function salesFetchedAt(provider: string): Map<string, string> {
+  const rows = db.prepare('SELECT market_hash_name, fetched_at FROM sales_fetches WHERE provider = ?').all(provider) as Array<{
+    market_hash_name: string
+    fetched_at: string
+  }>
+  return new Map(rows.map((r) => [r.market_hash_name, r.fetched_at]))
+}
+
+/** Every stored sale since `since` (ISO), newest first. */
+export function listSales(provider: string, since: string): SaleRow[] {
+  return db
+    .prepare(
+      `SELECT provider, sale_id, market_hash_name, sold_at, price_cents, float_value, paint_seed
+       FROM sales WHERE provider = ? AND sold_at >= ? ORDER BY sold_at DESC`,
+    )
+    .all(provider, since) as SaleRow[]
+}
+
+/** Deletes sales older than 90 days; returns how many went. */
+export function pruneSales(now = new Date()): number {
+  const cutoff = new Date(now.getTime() - 90 * 86_400_000).toISOString()
+  return db.prepare('DELETE FROM sales WHERE sold_at < ?').run(cutoff).changes
+}
+
+export interface SteamDay {
+  /** UTC 'YYYY-MM-DD' */
+  day: string
+  median_cents: number
+  volume: number | null
+}
+
+/** Per item, Steam's 24 h sold median from the last successful snapshot of each UTC day since `since` (ISO) that has one. */
+export function steamDailyMedians(since: string): Map<string, SteamDay[]> {
+  const rows = db
+    .prepare(
+      `SELECT market_hash_name, substr(fetched_at, 1, 10) AS day, median_cents, volume FROM price_snapshots WHERE id IN (
+         SELECT MAX(id) FROM price_snapshots
+         WHERE provider = 'steam' AND had_error = 0 AND median_cents IS NOT NULL AND fetched_at >= ?
+         GROUP BY market_hash_name, substr(fetched_at, 1, 10))`,
+    )
+    .all(since) as Array<SteamDay & { market_hash_name: string }>
+  const byHash = new Map<string, SteamDay[]>()
+  for (const { market_hash_name, ...day } of rows) {
+    const list = byHash.get(market_hash_name)
+    if (list) list.push(day)
+    else byHash.set(market_hash_name, [day])
+  }
+  return byHash
 }
 
 // Per item and provider: the newest successful snapshot, or the newest failed

@@ -26,7 +26,7 @@ maFile.
 
 - 🎒 **Your whole inventory.** Every CS2 item you can sell, with name, icon, wear/float and market status, grouped by rarity or as a flat list.
 - 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
-- 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side.
+- 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side, and what similar floats actually sold for.
 - 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
 - 🏷️ **Listing manager.** Sell, cancel and relist at a new price, or **Dump** into the highest buy order, then approve it in Steam Mobile.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
@@ -74,7 +74,8 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after each market's fee) from CSFloat and Skinport, side by side in euros. CSFloat's dollar prices are converted at the European Central Bank's daily rate. Skinport needs no key: its whole price list is fetched at most every 10 minutes. CSFloat is only asked once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)); Settings lists the price sources in use.
 - Every card shows the CSFloat and Skinport floors under **Other markets**, with the **best net**: the most you'd receive after each market's seller fee, and where. The detail view says which market nets you more, and by how much. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
-- **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits). It also fetches CSFloat's highest buy order, which the next sync clears again.
+- **Recently sold:** with a CSFloat key, cards of skins show **Sold ≈** what comparable items sold for on CSFloat in the last 90 days, where sales close to your float and recent sales count most, or Steam's 7-day median (all floats) when CSFloat has too few, and a **?** when there are only a few comparable sales. The detail view lists the newest sales (date, price, float, seed) next to Steam's median of the last 7 days, which covers all floats. Sales are fetched for up to 40 skins per sync, each at most once a day.
+- **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits). It also fetches CSFloat's highest buy order, which the next sync clears again, and the item's CSFloat sales.
 
 </details>
 
@@ -101,7 +102,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <summary><strong>Sync and the cache</strong></summary>
 
 - Everything is synced by paced background jobs into a local SQLite cache, so the screen never waits on live Steam calls. The server syncs on its own every 60 minutes by default, and **Sync now** runs one right away.
-- Prices are kept for 90 days (one per day, plus the newest), so the file stays small.
+- Prices are kept for 90 days (one per day, plus the newest), and CSFloat sales for 90 days (at most 100 per item), so the file stays small.
 - A failed price fetch keeps the last good price on screen and is retried at the next sync.
 
 </details>
@@ -236,8 +237,9 @@ each pull request.
     │   ├── db.ts                  # SQLite tables and queries
     │   ├── steam.ts               # Steam login, inventory + market calls
     │   ├── steamWeb.ts            # Steam session cookies + requests
-    │   ├── sync.ts                # background sync: inventory, listings, prices
+    │   ├── sync.ts                # background sync: inventory, listings, prices, sales
     │   ├── price.ts               # price providers (Steam, CSFloat, Skinport)
+    │   ├── sold.ts                # recently sold: float-weighted CSFloat sales, Steam's weekly median
     │   ├── orderbook.ts           # reads the Steam order book
     │   ├── compare.ts / fees.ts   # Steam vs. CSFloat vs. Skinport, net after fees, best net
     │   ├── purchaseCsv.ts         # purchase-price CSV import and matching
@@ -250,7 +252,8 @@ each pull request.
     ├── client/                    # React UI: grid, filters, grouping, item details, settings
     ├── shared/                    # used by server and client
     │   ├── fees.ts                # market fees, best net
-    │   └── money.ts               # reading typed euro amounts
+    │   ├── money.ts               # reading typed euro amounts
+    │   └── sold.ts                # wear bands, the recently-sold types
     └── vite-env.d.ts              # build-info constants
 ```
 

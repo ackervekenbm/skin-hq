@@ -11,6 +11,7 @@ import { relist, sellAndTrack } from './selling'
 import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
+import { soldReference } from './sold'
 import { providers } from './price'
 import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NOTES, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
@@ -113,6 +114,15 @@ export function createApp(): Express {
       return
     }
     res.json({ compare: buildCompare(hash) })
+  })
+
+  app.get('/api/sold', (req, res) => {
+    const { assetid } = req.query
+    if (!isSteamId(assetid)) {
+      res.status(400).json({ error: 'assetid query param (digits) is required' })
+      return
+    }
+    res.json({ sold: soldReference(assetid) })
   })
 
   app.post('/api/sync', async (_req, res) => {

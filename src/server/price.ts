@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { latestPriceSnapshots } from './db'
+import { latestPriceSnapshots, type SaleInput } from './db'
 import { FX_EUR_USD, usdToEurCents } from './fees'
 import { marketOrderSpread, priceOverview } from './steam'
 
@@ -35,9 +35,20 @@ export interface PriceOptions {
   detail?: boolean
 }
 
+export interface SalesResult {
+  sales: SaleInput[]
+  error?: string
+  /** As ItemPrice.fatal. */
+  fatal?: boolean
+}
+
 export interface PriceProvider {
   name: string
   getItem(hashName: string, opts?: PriceOptions): Promise<ItemPrice>
+  /** Recent individual sales, for marketplaces that publish them (CSFloat). */
+  getSales?(hashName: string, opts?: PriceOptions): Promise<SalesResult>
+  /** Called when a sync's price phase starts: forget the last pass's failures. */
+  resetPass?(): void
 }
 
 class SteamProvider implements PriceProvider {
@@ -83,8 +94,10 @@ interface CSFloatListingItem {
 }
 
 interface CSFloatListing {
+  id?: string | number
   price?: number
-  item?: CSFloatListingItem
+  sold_at?: string
+  item?: CSFloatListingItem & { market_hash_name?: string }
 }
 
 function mapStickers(item: CSFloatListingItem | undefined): StickerRef[] | null {
@@ -150,6 +163,10 @@ class CSFloatProvider implements PriceProvider {
 
   constructor(private readonly apiKey: string) {}
 
+  resetPass(): void {
+    this.unavailableStreak = 0
+  }
+
   // Retryable: 429 (Retry-After, else 2 s then 4 s) and 5xx/network/timeout
   // (once, after 2 s). Terminal: 401/403 and unparsable answers. `quick` (the
   // manual refresh) never waits: a 429 is fatal at once, a 5xx is not retried.
@@ -201,18 +218,24 @@ class CSFloatProvider implements PriceProvider {
     }
   }
 
-  async getItem(hashName: string, opts: PriceOptions = {}): Promise<ItemPrice> {
-    const fail = (error: string, fatal?: boolean): ItemPrice => ({ provider: this.name, currency: 'EUR', lowest_cents: null, error, fatal })
-    const url = `https://csfloat.com/api/v1/listings?market_hash_name=${encodeURIComponent(hashName)}&limit=1&sort_by=lowest_price&type=buy_now`
-    const answer = await this.request(url, {}, !!opts.detail)
+  /** The listing rows a GET answers with, or why there are none. */
+  private async listings(url: string, quick: boolean): Promise<{ rows: CSFloatListing[] } | { error: string; fatal?: boolean }> {
+    const answer = await this.request(url, {}, quick)
     if (!answer.ok) {
-      if (!answer.unavailable) return fail(answer.error, answer.fatal)
+      if (!answer.unavailable) return answer
       // A CSFloat outage would cost every item two timeouts; give up after a few in a row.
-      return fail(answer.error, ++this.unavailableStreak >= CSFLOAT_UNAVAILABLE_LIMIT)
+      return { error: answer.error, fatal: ++this.unavailableStreak >= CSFLOAT_UNAVAILABLE_LIMIT }
     }
     this.unavailableStreak = 0
-    const listings = rowsOf<CSFloatListing>(answer.body)
-    if (!listings) return fail('CSFloat answered in an unexpected format', true)
+    const rows = rowsOf<CSFloatListing>(answer.body)
+    return rows ? { rows } : { error: 'CSFloat answered in an unexpected format', fatal: true }
+  }
+
+  async getItem(hashName: string, opts: PriceOptions = {}): Promise<ItemPrice> {
+    const url = `https://csfloat.com/api/v1/listings?market_hash_name=${encodeURIComponent(hashName)}&limit=1&sort_by=lowest_price&type=buy_now`
+    const answer = await this.listings(url, !!opts.detail)
+    if ('error' in answer) return { provider: this.name, currency: 'EUR', lowest_cents: null, error: answer.error, fatal: answer.fatal }
+    const listings = answer.rows
     const rate = await eurUsdRate()
     const lowest = listings.filter((l) => typeof l.price === 'number').reduce<number>((min, l) => Math.min(min, l.price as number), Infinity)
     const first = listings[0]
@@ -225,6 +248,29 @@ class CSFloatProvider implements PriceProvider {
       paint_seed: first?.item?.paint_seed ?? null,
       stickers: mapStickers(first?.item),
     }
+  }
+
+  // Unofficial route; only the first page is read.
+  async getSales(hashName: string, opts: PriceOptions = {}): Promise<SalesResult> {
+    const answer = await this.listings(`https://csfloat.com/api/v1/history/${encodeURIComponent(hashName)}/sales`, !!opts.detail)
+    if ('error' in answer) return { sales: [], error: answer.error, fatal: answer.fatal }
+    const rate = await eurUsdRate()
+    const sales = answer.rows.flatMap((r): SaleInput[] => {
+      const soldAt = typeof r.sold_at === 'string' ? Date.parse(r.sold_at) : NaN
+      const name = r.item?.market_hash_name
+      if (typeof r.price !== 'number' || !(r.price > 0) || Number.isNaN(soldAt) || (name != null && name !== hashName)) return []
+      const float = typeof r.item?.float_value === 'number' ? r.item.float_value : null
+      return [
+        {
+          sale_id: r.id != null ? String(r.id) : `${r.sold_at}|${r.price}|${float}`,
+          sold_at: new Date(soldAt).toISOString(),
+          price_cents: usdToEurCents(r.price, rate),
+          float_value: float,
+          paint_seed: typeof r.item?.paint_seed === 'number' ? r.item.paint_seed : null,
+        },
+      ]
+    })
+    return { sales }
   }
 
   // Best effort: an unofficial route, so any failure just leaves the top buy order empty.

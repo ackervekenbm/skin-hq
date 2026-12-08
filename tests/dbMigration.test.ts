@@ -53,6 +53,10 @@ describe('opening an old database', () => {
     expect(columns(db, 'purchases')).toEqual([
       'assetid', 'market_hash_name', 'float_value', 'paid_cents', 'paid_at', 'source', 'notes', 'origin', 'updated_at',
     ])
+    expect(columns(db, 'sales')).toEqual([
+      'provider', 'sale_id', 'market_hash_name', 'sold_at', 'price_cents', 'float_value', 'paint_seed', 'fetched_at',
+    ])
+    expect(columns(db, 'sales_fetches')).toEqual(['provider', 'market_hash_name', 'fetched_at'])
   })
 
   it('drops the old USD CSFloat prices once', async () => {

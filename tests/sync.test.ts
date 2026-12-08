@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow, PurchaseRow } from '../src/server/db'
+import type { SoldReference, SoldView } from '../src/shared/sold'
 
 const dbMock = vi.hoisted(() => ({
   insertPriceSnapshot: vi.fn(),
@@ -27,8 +28,11 @@ const listingsMock = vi.hoisted(() => ({
   refreshListings: vi.fn(async () => ({ ok: true as const, total: 0, confirmed: [] })),
 }))
 
+const soldMock = vi.hoisted(() => ({ soldViews: vi.fn(() => new Map<string, SoldView>()) }))
+
 vi.mock('../src/server/db', () => dbMock)
 vi.mock('../src/server/listings', () => listingsMock)
+vi.mock('../src/server/sold', async (original) => ({ ...(await original<object>()), ...soldMock }))
 
 import { attachedItemHashes, buildGrid, enrichOwnStickers, makeListingLookup } from '../src/server/sync'
 
@@ -407,5 +411,24 @@ describe('buildGrid locked and never-sellable items', () => {
     })
     dbMock.listPurchases.mockReturnValue([])
     dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(), latestAt: null })
+  })
+})
+
+describe('buildGrid sold reference', () => {
+  const ref = (source: 'csfloat' | 'steam'): SoldReference => ({
+    source, reference_cents: 1000, n: 5, n_eff: 3, confidence: 'medium', window_days: source === 'csfloat' ? 90 : 7, newest_at: null,
+  })
+  it('shows the primary reference, but only for items with CSFloat sales', () => {
+    dbMock.listItems.mockReturnValue([itemRow({ assetid: 'BOTH' }), itemRow({ assetid: 'STEAM' }), itemRow({ assetid: 'NONE' })])
+    soldMock.soldViews.mockReturnValue(
+      new Map([
+        ['BOTH', { csfloat: ref('csfloat'), steam: ref('steam'), primary: ref('csfloat'), recent: [] }],
+        ['STEAM', { csfloat: null, steam: ref('steam'), primary: ref('steam'), recent: [] }],
+      ]),
+    )
+    const sold = Object.fromEntries(buildGrid().items.map((i) => [i.assetid, i.sold?.source ?? null]))
+    expect(sold).toEqual({ BOTH: 'csfloat', STEAM: null, NONE: null })
+    expect(soldMock.soldViews).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ assetid: 'BOTH' })]))
+    soldMock.soldViews.mockReturnValue(new Map())
   })
 })

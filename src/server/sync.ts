@@ -8,22 +8,27 @@ import {
   listMyListings,
   listPurchases,
   prunePriceSnapshots,
+  pruneSales,
+  salesFetchedAt,
+  storeSales,
   type PriceSnapshotRow,
 } from './db'
 import { pendingByAssetId, pendingDeadlines, refreshListings } from './listings'
-import type { ItemPrice, PriceOptions, PriceProvider } from './price'
+import type { ItemPrice, PriceOptions, PriceProvider, SalesResult } from './price'
 import { providers, registeredSnapshots } from './price'
 import * as steam from './steam'
 import { bestFromPrices, steamNetFromBuyerPrice } from './fees'
 import { portfolioSummary, type PortfolioSummary } from './portfolio'
+import { isSalesCandidate, soldViews } from './sold'
+import type { SoldReference } from '../shared/sold'
 
 export interface SyncStatus {
   running: boolean
   startedAt: string | null
-  phase: 'idle' | 'inventory' | 'listings' | 'prices'
+  phase: 'idle' | 'inventory' | 'listings' | 'prices' | 'sales'
   current: number
   total: number
-  last: { inventory: string | null; listings: string | null; prices: string | null }
+  last: { inventory: string | null; listings: string | null; prices: string | null; sales: string | null }
   errors: string[]
   blockMessage: string | null
   completedRuns: number
@@ -48,6 +53,8 @@ export interface GridItem {
   pricesSyncedAt: string | null
   /** What you paid (EUR cents); null without a purchase price. */
   purchase: { paid_cents: number; paid_at: string | null; source: string | null; notes: string | null } | null
+  /** What it recently sold for (SoldView.primary); null unless CSFloat has sales for it. */
+  sold: SoldReference | null
 }
 
 // A sell Steam accepted but has not turned into a listing yet. See listings.ts.
@@ -192,6 +199,10 @@ const PRICE_429_ABORT = Number(process.env.SYNC_PRICE_429_ABORT ?? 3)
 // is skipped, and the price phase is stale-gated (PRICE_FRESH_MS), so frequent
 // cadences are cheap.
 export const AUTO_SYNC_MIN = Number(process.env.SYNC_INTERVAL_MIN ?? 60)
+// Sales history (CSFloat) is fetched for at most SALES_PER_PASS items per sync,
+// each item at most once per SALES_FRESH_MS.
+const SALES_PER_PASS = 40
+const SALES_FRESH_MS = 24 * 60 * 60_000
 
 class SyncEngine {
   private running = false
@@ -199,7 +210,7 @@ class SyncEngine {
   private phase: SyncStatus['phase'] = 'idle'
   private current = 0
   private total = 0
-  private last: SyncStatus['last'] = { inventory: null, listings: null, prices: null }
+  private last: SyncStatus['last'] = { inventory: null, listings: null, prices: null, sales: null }
   private errors: string[] = []
   private blockMessage: string | null = null
   private completedRuns = 0
@@ -247,7 +258,8 @@ class SyncEngine {
     try {
       await this.syncInventory()
       await this.syncListings()
-      await this.syncPrices()
+      const skipped = await this.syncPrices()
+      await this.syncSales(skipped)
     } finally {
       this.running = false
       this.phase = 'idle'
@@ -300,7 +312,10 @@ class SyncEngine {
     console.info(`[sync] listings: ${res.total} active`)
   }
 
-  private async syncPrices(): Promise<void> {
+  /** Returns the providers that went fatal, so the sales phase doesn't ask them again. */
+  private async syncPrices(): Promise<Set<string>> {
+    // Failures of the last sync (or a manual refresh) must not count against this one.
+    for (const p of providers) p.resetPass?.()
     const now = Date.now()
     const listedHashes = [...new Set(listMyListings().map((l) => l.market_hash_name).filter((h): h is string => !!h))]
     const listedSet = new Set(listedHashes)
@@ -340,11 +355,14 @@ class SyncEngine {
         return priority(a) - priority(b) || freshAt(a) - freshAt(b)
       })
     const toPrice = staleSorted
+    // A provider that went fatal (bad key, rate-limited, unreadable answers)
+    // is skipped for the rest of this pass, with one error instead of one per item.
+    const skipped = new Set<string>()
 
     if (toPrice.length === 0) {
       this.last.prices = new Date().toISOString()
       console.info('[sync] prices already fresh — nothing to refresh')
-      return
+      return skipped
     }
 
     this.phase = 'prices'
@@ -357,9 +375,6 @@ class SyncEngine {
     const run = providers.length > 0
     if (!run) this.pushError('prices: no price providers configured')
 
-    // A provider that went fatal (bad key, rate-limited, unreadable answers)
-    // is skipped for the rest of this pass, with one error instead of one per item.
-    const skipped = new Set<string>()
     for (const hash of toPrice) {
       this.current++
       let hashOk = false
@@ -400,6 +415,49 @@ class SyncEngine {
     console.info(
       `[sync] prices: ${okCount}/${this.current} steam hashes snapshotted in this pass${aborted ? ' (aborted early on 429s)' : ''}, ${candidates.length - toPrice.length} fresh skipped, ${pruned} old snapshots pruned`,
     )
+    return skipped
+  }
+
+  // Best effort, after the prices so it can never slow or abort them: up to
+  // SALES_PER_PASS items whose sales are older than SALES_FRESH_MS, listed ones
+  // first. Quick requests (a 429 ends the phase, no waits): it reruns next sync.
+  private async syncSales(skipped: Set<string>): Promise<void> {
+    const provider = providers.find((p) => p.getSales)
+    if (!provider) return
+    try {
+      if (skipped.has(provider.name)) return
+      const now = Date.now()
+      const fetched = salesFetchedAt(provider.name)
+      const at = (hash: string): number => Date.parse(fetched.get(hash) ?? '') || 0
+      const listed = new Set(listMyListings().map((l) => l.market_hash_name))
+      const todo = [...new Set(listItems().filter(isSalesCandidate).map((i) => i.market_hash_name))]
+        .filter((h) => now - at(h) > SALES_FRESH_MS)
+        .sort((a, b) => Number(!listed.has(a)) - Number(!listed.has(b)) || at(a) - at(b))
+        .slice(0, SALES_PER_PASS)
+      this.phase = 'sales'
+      this.current = 0
+      this.total = todo.length
+      const failed: string[] = []
+      for (const hash of todo) {
+        this.current++
+        const res = await fetchSales(provider, hash)
+        if (res.error) console.warn(`[sync] ${provider.name} sales ${hash} failed`, res.error)
+        if (res.fatal) {
+          this.pushError(`${provider.name} sales: ${res.error}; skipped for the rest of this sync`)
+          break
+        }
+        if (res.error) failed.push(res.error)
+        // Also on a plain error, so the item is retried after SALES_FRESH_MS rather than every sync.
+        storeSales(provider.name, hash, res.sales)
+        await sleep(PRICE_DELAY_MS)
+      }
+      // One line for the whole phase: a gone route must not flood the error list.
+      if (failed.length) this.pushError(`${provider.name} sales: ${failed.length}/${todo.length} items failed (first: ${failed[0]})`)
+      this.last.sales = new Date().toISOString()
+      console.info(`[sync] sales: ${this.current}/${todo.length} items fetched`)
+    } finally {
+      pruneSales()
+    }
   }
 }
 
@@ -411,6 +469,14 @@ async function fetchPrice(provider: PriceProvider, hash: string, opts?: PriceOpt
     return await provider.getItem(hash, opts)
   } catch (err) {
     return { provider: provider.name, currency: 'EUR', lowest_cents: null, error: (err as Error).message }
+  }
+}
+
+async function fetchSales(provider: PriceProvider, hash: string): Promise<SalesResult> {
+  try {
+    return await provider.getSales!(hash, { detail: true })
+  } catch (err) {
+    return { sales: [], error: (err as Error).message }
   }
 }
 
@@ -457,6 +523,11 @@ export async function refreshItemPrices(hash: string): Promise<string[]> {
     const res = await fetchPrice(provider, hash, { detail: true })
     storePrice(hash, provider.name, res)
     if (res.error) errors.push(`${provider.name}: ${res.error}`)
+    if (provider.getSales && !res.fatal && listItems().some((i) => i.market_hash_name === hash && isSalesCandidate(i))) {
+      const sales = await fetchSales(provider, hash)
+      if (!sales.fatal) storeSales(provider.name, hash, sales.sales)
+      if (sales.error) errors.push(`${provider.name} sales: ${sales.error}`)
+    }
   }
   return errors
 }
@@ -555,6 +626,7 @@ export function buildGrid(): GridResponse {
   // the Locked filter) and counted. Items that can never be sold (medals,
   // default graffiti, storage units) carry no unlock date and are left out.
   const shown = all.filter((i) => keepVisible(i) || !!rawFields(i).unlocks_at)
+  const sold = soldViews(shown)
 
   const items: GridItem[] = shown
     .map((i) => {
@@ -595,6 +667,8 @@ export function buildGrid(): GridResponse {
         pending,
         pricesSyncedAt,
         purchase: bought ? { paid_cents: bought.paid_cents, paid_at: bought.paid_at, source: bought.source, notes: bought.notes } : null,
+        // Steam's 24 h median is already on the card; a sold line only with CSFloat sales.
+        sold: sold.get(i.assetid)?.csfloat ? (sold.get(i.assetid)?.primary ?? null) : null,
       }
     })
     .sort(
