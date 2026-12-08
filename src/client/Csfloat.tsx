@@ -51,6 +51,8 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
   const [typed, setTyped] = useState('')
   // The price the "list under the market anyway" tick was given for: consent holds for that price only.
   const [consentCents, setConsentCents] = useState<number | null>(null)
+  // A price the server refused as too far under the market (its prices can be newer than this grid's).
+  const [refusedCents, setRefusedCents] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (!info) return <p className="hint">CSFloat is off: set CSFLOAT_API_KEY to sell there.</p>
@@ -72,6 +74,8 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
     } catch (err) {
       const message = (err as Error).message
       setError(message)
+      // The server's floor check refused it: offer the tick-box for this price.
+      if (/20% under the market/.test(message)) setRefusedCents(usdToCents(typed))
       log('err', `${what}: ${message}`)
     } finally {
       setBusy(false)
@@ -121,7 +125,7 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
   const floorEur = item.prices.csfloat?.lowest_cents
   const floorUsd = floorEur != null && floorEur > 0 ? Math.round(floorEur * rate) : null
   // Bots snipe underpriced buy-now listings: more than 20% under the floor (or the Steam net) needs a tick.
-  const under = cents != null && underpriced(cents, floorEur, item.prices.steam?.lowest_cents, rate)
+  const under = cents != null && (refusedCents === cents || underpriced(cents, floorEur, item.prices.steam?.lowest_cents, rate))
   const consent = cents != null && consentCents === cents
   const list = () =>
     cents != null &&

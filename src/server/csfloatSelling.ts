@@ -124,9 +124,13 @@ function forgetListing(assetid: string): void {
 
 async function readTrades(): Promise<{ rows: TradeRow[]; cut: boolean } | Failure> {
   const rows: TradeRow[] = []
+  const seen = new Set<string>()
   for (let page = 0; page < TRADES_PAGES; page++) {
     const got = await readRows<TradeRow>(`${CSFLOAT_API}/me/trades?role=seller&limit=${TRADES_LIMIT}&page=${page}`, 'trades')
     if (!Array.isArray(got)) return got
+    // A page that starts with a trade already read: CSFloat ignored `page`, so more may exist unseen.
+    if (got[0]?.id != null && seen.has(String(got[0].id))) return { rows, cut: true }
+    for (const t of got) if (t.id != null) seen.add(String(t.id))
     rows.push(...got)
     if (got.length < TRADES_LIMIT) return { rows, cut: false }
   }

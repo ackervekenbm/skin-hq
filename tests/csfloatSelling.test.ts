@@ -206,11 +206,36 @@ describe('refreshCsfloat', () => {
     row('2', { misses: 1 })
     age('1', 60_000)
     age('2', 60_000)
-    setTrades(...Array.from({ length: 49 }, (_, n) => ({ ...trade(String(5000 + n), 'verified'), id: `X${n}` })), { ...trade('1', 'verified'), id: 'T7' })
+    let page = 0
+    const finished = (n: number) => ({ ...trade(String(5000 + n), 'verified'), id: `P${page}-${n}` })
+    routes.trades = [() => json({ trades: page++ === 2 ? [...Array.from({ length: 49 }, (_, n) => finished(n)), { ...trade('1', 'verified'), id: 'T7' }] : Array.from({ length: 50 }, (_, n) => finished(n)) })]
     await cs.refreshCsfloat()
     expect(calls('trades').map(([u]) => new URL(String(u)).searchParams.get('page'))).toEqual(['0', '1', '2', '3', '4'])
     expect(get('1')).toBeUndefined()
     expect(get('2')).toMatchObject({ misses: 1 }) // cut: a miss proves nothing
+  })
+
+  it('stops paging when CSFloat ignores the page (the next page repeats), and treats the pages as cut', async () => {
+    row('2', { misses: 1 })
+    age('2', 60_000)
+    setTrades(...Array.from({ length: 50 }, (_, n) => ({ ...trade(String(5000 + n), 'verified'), id: `X${n}` })))
+    await cs.refreshCsfloat()
+    expect(calls('trades')).toHaveLength(2)
+    expect(get('2')).toMatchObject({ misses: 1 })
+  })
+
+  it.each([
+    ['a new open trade', () => setTrades({ ...trade('1', 'cancelled'), id: 'T7' }, { ...trade('1', 'queued'), id: 'T8' }), 'sold'],
+    ['a stall listing', () => {
+      setTrades({ ...trade('1', 'cancelled'), id: 'T7' })
+      setStall(stallRow('1'))
+    }, 'listed'],
+  ])('keeps a sold row whose trade ended when the asset has %s', async (_what, arrange, state) => {
+    row('1', { state: 'sold', trade_id: 'T7' })
+    age('1', 60_000)
+    arrange()
+    await cs.refreshCsfloat()
+    expect(get('1')?.state).toBe(state)
   })
 
   it('does not import back a listing delisted while the pass ran', async () => {
