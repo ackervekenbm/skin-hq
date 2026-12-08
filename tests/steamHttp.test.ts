@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   saveSession: vi.fn(),
   upsertItems: vi.fn(),
   getItem: vi.fn(),
+  listItems: vi.fn((): Array<{ contextid: string }> => []),
   pruneItemsExcept: vi.fn(() => 0),
 }))
 vi.mock('../src/server/db', () => db)
@@ -182,6 +183,61 @@ describe('inventory', () => {
     expect(callsTo('https://steamcommunity.com/inventory/').map(([u]) => u.pathname.split('/').pop())).toEqual(['2', '2', '16'])
     const persisted = db.upsertItems.mock.calls.flatMap(([rows]) => rows as Array<{ assetid: string; contextid: string }>)
     expect(persisted.map((r) => r.contextid)).toEqual(Array(6).fill('2'))
+  })
+
+  describe('an empty answer (#132)', () => {
+    const EMPTY = { success: 1, total_inventory_count: 0 }
+    // Context `ctx` answers empty for its first `empties` reads (count=1000: not the float pass).
+    const emptyFirst = (ctx: string, empties: number) => {
+      let n = 0
+      return (url: URL) => {
+        const read = url.pathname.endsWith(`/${ctx}`) && url.searchParams.get('count') === '1000' && !url.searchParams.get('start_assetid')
+        return read && n++ < empties ? json(EMPTY) : servePages(url)
+      }
+    }
+    const reads = (ctx: string) => callsTo('https://steamcommunity.com/inventory/').filter(([u]) => u.pathname.endsWith(`/${ctx}`) && u.searchParams.get('count') === '1000' && !u.searchParams.get('start_assetid'))
+    const run = async (route: Route, stored: string[]) => {
+      vi.useFakeTimers()
+      const steam = await load()
+      db.listItems.mockReturnValue(stored.map((contextid) => ({ contextid })))
+      routes['https://steamcommunity.com/inventory/'] = route
+      const pending = steam.getInventory()
+      await vi.runAllTimersAsync()
+      return pending
+    }
+
+    it('reads context 2 again and prunes nothing when the second read has the items', async () => {
+      const { items } = await run(emptyFirst('2', 1), ['2'])
+      expect(reads('2')).toHaveLength(2)
+      expect(items).toHaveLength(golden.length)
+      expect(db.pruneItemsExcept).toHaveBeenCalledWith(expect.arrayContaining(items.map((i) => i.assetid)))
+    })
+
+    it('prunes context 2 when the second read is empty too', async () => {
+      await run(emptyFirst('2', 2), ['2'])
+      expect(reads('2')).toHaveLength(2)
+      const [[kept]] = db.pruneItemsExcept.mock.calls as unknown as string[][][]
+      expect(kept).toHaveLength(1) // only the context-16 listing is left
+    })
+
+    it('clears an inventory that really emptied', async () => {
+      await run(() => json(EMPTY), ['2', '16'])
+      expect(reads('2')).toHaveLength(2)
+      expect(reads('16')).toHaveLength(2)
+      expect(db.pruneItemsExcept).toHaveBeenCalledWith([])
+    })
+
+    it('trusts an empty first answer when nothing is stored in that context', async () => {
+      await run(emptyFirst('2', 1), [])
+      expect(reads('2')).toHaveLength(1)
+      expect(db.pruneItemsExcept).toHaveBeenCalledWith(expect.any(Array))
+    })
+
+    it('reads context 16 again before dropping listed items', async () => {
+      const { items } = await run(emptyFirst('16', 1), ['16'])
+      expect(reads('16')).toHaveLength(2)
+      expect(items.filter((i) => i.contextid === '16')).toHaveLength(1)
+    })
   })
 
   it('reports which wanted assets are still sellable', async () => {
