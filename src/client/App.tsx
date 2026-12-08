@@ -27,7 +27,7 @@ import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
 import { PurchaseEditor, type Purchase } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
 import { filterItems, STATUS_FILTERS, type StatusFilter } from './filter'
-import { bestFromPrices, steamBuyerPriceFromSeller, type BestCashOut, type Venue } from '../shared/fees'
+import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
 import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, type PendingView } from './itemState'
 
@@ -85,7 +85,6 @@ interface GridResponse {
   portfolio?: PortfolioSummary
 }
 
-const VENUE_LABEL: Record<Venue, string> = { steam: 'Steam', csfloat: 'CSFloat', skinport: 'Skinport' }
 const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
 
 /** "CSFloat nets 4.2% more than Steam." for the detail view; null with a single venue. */

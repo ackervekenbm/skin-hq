@@ -4,7 +4,7 @@
 import { steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
 
 // The server's CSV import parses amounts the same way, so this lives in shared/.
-import { eurosToCents } from '../shared/money'
+import { eurosToCents, isZeroAmount } from '../shared/money'
 export { eurosToCents }
 
 /** Profit or loss as "+€4.10 (+33%)"; the percentage only when something was paid. */
@@ -16,7 +16,7 @@ export function formatPnl(cents: number, paidCents: number): string {
 
 /** A typed purchase price in cents; unlike a sell ask, €0 is a price (drops, case openings). */
 export function paidToCents(input: string): number | null {
-  return /^\s*€?\s*0+([.,]0*)?\s*€?\s*$/.test(input) ? 0 : eurosToCents(input)
+  return isZeroAmount(input) ? 0 : eurosToCents(input)
 }
 
 /** A CSV file's text: UTF-8, else Windows-1252 (Excel's export on Windows), so € and ™ survive. */

@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { postJson } from './api'
 import { centsToEuros, formatAmount, formatPnl, paidToCents, type GridPrice } from './format'
-import { bestFromPrices, type Venue } from '../shared/fees'
+import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
   paid_cents: number
@@ -12,8 +12,6 @@ export interface Purchase {
   source: string | null
   notes: string | null
 }
-
-const VENUE: Record<Venue, string> = { steam: 'Steam', csfloat: 'CSFloat', skinport: 'Skinport' }
 
 const formatDate = (iso: string): string =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -85,7 +83,7 @@ export function PurchaseEditor({
                     <span className={best.net_cents < purchase.paid_cents ? 'pnl-neg' : 'pnl-pos'} title="What the best venue nets after its seller fee, minus what you paid">
                       {formatPnl(best.net_cents - purchase.paid_cents, purchase.paid_cents)}
                     </span>
-                    {` vs ${VENUE[best.venue]}`}
+                    {` vs ${VENUE_LABEL[best.venue]}`}
                   </>
                 ) : (
                   ' — no price yet'

@@ -264,7 +264,7 @@ export function createApp(): Express {
   })
 
   // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the
-  // same plan; a commit carries the preview's summary and gets 409 when the
+  // same plan; a commit carries the preview's check and gets 409 when the
   // inventory changed in between.
   app.post('/api/purchases/import', (req, res) => {
     const { csv, commit, expect } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown }
@@ -283,13 +283,13 @@ export function createApp(): Express {
     }
     const plan = planImport(read, listItems(), new Map(listPurchases().map((p) => [p.assetid, p])))
     if (commit === true) {
-      if (JSON.stringify(expect) !== JSON.stringify(plan.summary)) {
+      if (expect !== plan.check) {
         res.status(409).json({ error: 'Your inventory changed since the preview. Preview the file again.' })
         return
       }
       upsertPurchases(plan.writes.map((w) => ({ ...w, origin: 'import' as const })))
     }
-    res.json({ summary: plan.summary, rows: plan.rows, committed: commit === true ? plan.writes.length : 0 })
+    res.json({ summary: plan.summary, rows: plan.rows, check: plan.check, committed: commit === true ? plan.writes.length : 0 })
   })
 
   const distDir = path.resolve(process.cwd(), 'dist')

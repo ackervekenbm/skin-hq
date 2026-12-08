@@ -145,7 +145,7 @@ AK-47 | Redline (Field-Tested),0.2725,"12,50",4/3/2026,Skinport
 Kilowatt Case,,"0,80",,Steam
 ```
 
-Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encoding; up to 1 MB and 5000 rows. An empty cell keeps what is stored. A row with only a name fills copies without a float one by one; if your copies have floats, add the float. Rows that match nothing are listed in the preview.
+Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encoding; up to 1 MB and 5000 rows. In a comma file, amounts like 12,50 need quotes (Google Sheets adds them); a row with more cells than the header is refused. An empty cell keeps what is stored. A row with only a name fills copies without a float one by one; if your copies have floats, add the float. Rows that match nothing are listed in the preview.
 
 ## Where your data lives
 

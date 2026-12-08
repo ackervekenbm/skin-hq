@@ -61,7 +61,7 @@ describe('parsePaid', () => {
   it.each([
     ['12,50', 1250], ['12.50', 1250], ['€12,50', 1250], ['€ 12,50', 1250], ['12,50 €', 1250], ['12,50 EUR', 1250],
     ['EUR 3', 300], ['1.234,56', 123456], ['1,234.56', 123456], ['1 234,56', 123456], ['0,5', 50], ['12', 1200],
-    ['0', 0], ['0,00', 0], ['€0', 0],
+    ['0', 0], ['0,00', 0], ['€0', 0], ['12.5', 1250], ['12.345,67', 1234567],
   ])('%s → %i cents', (raw, cents) => {
     expect(parsePaid(raw)).toBe(cents)
   })
@@ -69,6 +69,9 @@ describe('parsePaid', () => {
   it.each([
     ['$12', /EUR only/], ['12 USD', /EUR only/], ['-3', /negative/], ['abc', /not an amount/], ['', /no price/],
     ['100000,01', /over/], ['1,234', /ambiguous/], ['12.345', /ambiguous/], ['1.234', /ambiguous/],
+    ['1.234.567', /not an amount/], ['1,234,567', /not an amount/], ['12.34.56', /not an amount/], ['1,23,45', /not an amount/],
+    ['1.2.3', /not an amount/], ['1..2', /not an amount/], ['1.23,4', /not an amount/], ['12,3456', /not an amount/],
+    ['1.234.56', /not an amount/], ['1.234.567,89', /over/],
   ])('%s is invalid', (raw, reason) => {
     expect(parsePaid(raw)).toMatch(reason)
   })
@@ -155,9 +158,26 @@ describe('readPurchaseRows', () => {
   })
 
   it('takes short and long rows, and empty cells as "no value"', () => {
-    const r = read('name,price,date,source\nA,1\nB,2,,,extra')
+    const r = read('name,price,date,source\nA,1\nB,2,,, ,')
     expect(r).toMatchObject({ rows: [{ name: 'A', paid_cents: 100 }, { name: 'B', paid_cents: 200 }] })
     if ('rows' in r) expect(r.rows[0].paid_at).toBeUndefined()
+  })
+
+  it('refuses a row with more filled cells than the header: an unquoted decimal comma', () => {
+    const r = read('name,price\nAK,12,50')
+    expect(r).toMatchObject({ rows: [], invalid: [{ line: 2, reason: expect.stringMatching(/more cells than the header/) }] })
+    expect(read('name,price,qty\nCase,0,80,3')).toMatchObject({ rows: [], invalid: [{ reason: expect.stringMatching(/more cells/) }] })
+  })
+
+  it('needs a quantity in plain digits', () => {
+    for (const qty of ['1e2', '2.0', ' +3', '0x2']) {
+      expect(read(`name,price,qty\nCase,1,"${qty}"`)).toMatchObject({ invalid: [{ reason: expect.stringMatching(/quantity/) }] })
+    }
+  })
+
+  it('refuses a wear column that contradicts the name', () => {
+    expect(read('name,wear,price\nAK-47 | Redline (Field-Tested),MW,1')).toMatchObject({ invalid: [{ reason: expect.stringMatching(/wear/) }] })
+    expect(read('name,wear,price\nAK-47 | Redline (Field-Tested),FT,1')).toMatchObject({ invalid: [], rows: [{ key: 'ak-47 | redline (ft)' }] })
   })
 
   it('lists invalid rows with their line and reason', () => {

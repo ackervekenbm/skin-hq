@@ -183,7 +183,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   name + float at the typed precision, else float-less copies in asset id
   order; `hasFloat` treats 0 as none). Preview and commit of
   `/api/purchases/import` run the same plan; a commit carries the preview's
-  summary and gets 409 when it no longer matches. Columns missing from the
+  summary and asset targets (`check`) and gets 409 when they no longer match. Columns missing from the
   file or empty cells keep the stored value; an import never deletes.
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`

@@ -57,6 +57,7 @@ export const csfloatNetFromPrice = (priceCents: number): number => netAfter(pric
 export const skinportNetFromPrice = (priceCents: number): number => netAfter(priceCents, SKINPORT_SELLER_FEE)
 
 export type Venue = 'steam' | 'csfloat' | 'skinport'
+export const VENUE_LABEL: Record<Venue, string> = { steam: 'Steam', csfloat: 'CSFloat', skinport: 'Skinport' }
 const VENUES: Venue[] = ['steam', 'csfloat', 'skinport']
 const NET_FROM_PRICE: Record<Venue, (cents: number) => number> = {
   steam: steamNetFromBuyerPrice,

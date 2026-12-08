@@ -11,6 +11,8 @@ interface ImportResult {
   summary: Record<Status, number>
   rows: Array<{ line: number; name: string; status: Status; reason?: string; paid_cents?: number; previous_paid_cents?: number; paid_at?: string }>
   committed: number
+  /** Fingerprint of the plan; a commit sends it back and gets 409 if the plan changed. */
+  check: string
 }
 
 const LABEL: Record<Status, string> = {
@@ -37,7 +39,7 @@ export function PurchaseImport({ onImported }: { onImported: () => void }) {
     setError(null)
     setMessage(null)
     try {
-      const r = await postJson<ImportResult>('/api/purchases/import', commit ? { csv: text, commit, expect: preview?.summary } : { csv: text })
+      const r = await postJson<ImportResult>('/api/purchases/import', commit ? { csv: text, commit, expect: preview?.check } : { csv: text })
       if (commit) {
         setPreview(null)
         setCsv(null)
@@ -45,8 +47,11 @@ export function PurchaseImport({ onImported }: { onImported: () => void }) {
         onImported()
       } else setPreview(r)
     } catch (err) {
-      setPreview(null)
-      setError((err as Error).message)
+      const msg = (err as Error).message
+      // A failed commit (usually 409: the inventory changed) shows the fresh preview.
+      if (commit) await run(text, false)
+      else setPreview(null)
+      setError(msg)
     } finally {
       setBusy(false)
     }

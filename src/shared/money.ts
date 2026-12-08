@@ -4,6 +4,9 @@
 // Euro amounts as people type them ("12,50", "€ 1.234,56"), for the sell box
 // and the purchase-price import.
 
+/** "0", "0,00", "€ 0": a price of nothing, which eurosToCents (a sell ask) refuses. */
+export const isZeroAmount = (input: string): boolean => /^\s*€?\s*0+([.,]0*)?\s*€?\s*$/.test(input)
+
 function eurosFromNumber(cleaned: string): number | null {
   const amount = Number(cleaned)
   if (!Number.isFinite(amount) || amount <= 0) return null

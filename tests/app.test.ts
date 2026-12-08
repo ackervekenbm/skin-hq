@@ -124,7 +124,7 @@ describe('purchase routes', () => {
     expect(preview.committed).toBe(0)
     expect(preview.rows[0]).toMatchObject({ status: 'new', assetid: '101', paid_cents: 1250, paid_at: '2026-04-03' })
 
-    const commit = await (await post('/api/purchases/import', { csv, commit: true, expect: preview.summary })).json()
+    const commit = await (await post('/api/purchases/import', { csv, commit: true, expect: preview.check })).json()
     expect(commit.committed).toBe(2)
     const again = await (await post('/api/purchases/import', { csv })).json()
     expect(again.summary).toMatchObject({ new: 0, unchanged: 2 })
@@ -136,8 +136,22 @@ describe('purchase routes', () => {
     expect(preview.summary.unmatched).toBe(1)
     const db = await import('../src/server/db')
     db.upsertItems([row('103', 'M4A1-S | Nitro (Minimal Wear)')])
-    const res = await post('/api/purchases/import', { csv, commit: true, expect: preview.summary })
+    const res = await post('/api/purchases/import', { csv, commit: true, expect: preview.check })
     expect(res.status).toBe(409)
     expect(db.getPurchase('103')).toBeUndefined()
+  })
+
+  it('answers 409 when the same summary would now land on another asset', async () => {
+    const db = await import('../src/server/db')
+    db.upsertItems([row('201', 'Revolution Case')])
+    const csv = 'name,price\nRevolution Case,2'
+    const preview = await (await post('/api/purchases/import', { csv })).json()
+    expect(preview.rows[0]).toMatchObject({ status: 'new', assetid: '201' })
+    // The case left and came back under a new asset id: still "1 new", but not the asset you saw.
+    db.db.prepare("DELETE FROM items WHERE assetid = '201'").run()
+    db.upsertItems([row('202', 'Revolution Case')])
+    const res = await post('/api/purchases/import', { csv, commit: true, expect: preview.check })
+    expect(res.status).toBe(409)
+    expect(db.getPurchase('202')).toBeUndefined()
   })
 })

@@ -5,7 +5,8 @@
 // inventory item each row belongs to. Pure (no db): the route feeds it the
 // items and purchases, and preview and commit run the same plan.
 
-import { eurosToCents } from '../shared/money'
+import { createHash } from 'node:crypto'
+import { eurosToCents, isZeroAmount } from '../shared/money'
 import type { ItemRow, PurchaseRow } from './db'
 
 export const MAX_CSV_BYTES = 1024 * 1024
@@ -87,10 +88,13 @@ export function parsePaid(raw: string): number | string {
   if (!text) return 'no price'
   if (/[$£¥]|usd|gbp/i.test(text)) return 'EUR only'
   if (/^-/.test(text)) return 'negative price'
-  if (!/^[\d.,]+$/.test(text)) return `"${raw.trim()}" is not an amount`
+  if (isZeroAmount(text)) return 0
   // A lone separator before 3 digits could be thousands or decimals: 1,234 or 1.234.
   if (/^\d+[.,]\d{3}$/.test(text)) return `"${raw.trim()}" is ambiguous, write 1234 or 1.234,00`
-  if (/^0+([.,]0*)?$/.test(text)) return 0
+  // "12,50" / "12.5", or thousands groups with the other separator before the cents: "1.234,56", "1,234.56".
+  if (!/^\d+([.,]\d{1,2})?$/.test(text) && !/^\d{1,3}([.,])\d{3}(\1\d{3})*(?!\1)[.,]\d{1,2}$/.test(text)) {
+    return `"${raw.trim()}" is not an amount`
+  }
   const cents = eurosToCents(text)
   if (cents == null) return `"${raw.trim()}" is not an amount`
   if (cents > MAX_PAID_CENTS) return 'over €100 000'
@@ -140,7 +144,9 @@ const WEARS: Array<[RegExp, string]> = [
   [/^(well-worn|well worn|ww)$/, 'ww'],
   [/^(battle-scarred|battle scarred|bs)$/, 'bs'],
 ]
-const wearToken = (s: string): string | null => WEARS.find(([re]) => re.test(s.trim()))?.[1] ?? null
+const wearToken = (s: string): string | null => WEARS.find(([re]) => re.test(s.trim().toLowerCase()))?.[1] ?? null
+/** The wear in a name's trailing brackets, as a token ("ft"), or null. */
+const nameWear = (name: string): string | null => wearToken(/\(([^)]*)\)\s*$/.exec(name)?.[1] ?? '')
 
 /**
  * One matching key for a sheet's name and a market hash name: case, spacing,
@@ -222,6 +228,17 @@ export function readPurchaseRows(text: string, now = new Date()): ReadResult {
     const name = cell('name')
     const fail = (reason: string): void => void invalid.push({ line, name: name || cell('assetid'), reason })
 
+    // An unquoted "12,50" in a comma file splits into two cells and would read as €12.
+    if (cells.slice(header.cells.length).some((c) => c.trim())) {
+      fail('more cells than the header: put amounts with a comma in quotes or use ;')
+      continue
+    }
+    const wear = cell('wear') && wearToken(cell('wear'))
+    if (wear && nameWear(name) && wear !== nameWear(name)) {
+      fail(`the wear column says ${cell('wear')} but the name says another wear`)
+      continue
+    }
+
     const assetid = cell('assetid') || null
     if (assetid && !/^\d{1,20}$/.test(assetid)) {
       fail(`asset id "${assetid}" is not a number`)
@@ -258,8 +275,8 @@ export function readPurchaseRows(text: string, now = new Date()): ReadResult {
     }
     let qty = 1
     if (cell('qty')) {
-      qty = Number(cell('qty'))
-      if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) {
+      qty = /^\d+$/.test(cell('qty')) ? Number(cell('qty')) : NaN
+      if (!(qty >= 1 && qty <= MAX_QTY)) {
         fail(`quantity "${cell('qty')}" must be a whole number from 1 to ${MAX_QTY}`)
         continue
       }
@@ -325,6 +342,8 @@ export interface ImportPlan {
   summary: ImportSummary
   rows: PreviewRow[]
   writes: PurchaseWrite[]
+  /** Fingerprint of summary + which asset gets which price: the commit must see the same one. */
+  check: string
 }
 
 // The worst outcome of a CSV line's copies is the one the preview shows.
@@ -404,5 +423,7 @@ export function planImport(read: { rows: CsvPurchase[]; invalid: RowError[] }, i
     })
   }
   rows.sort((a, b) => a.line - b.line)
-  return { summary, rows, writes }
+  const targets = writes.map((w) => `${w.assetid}:${w.paid_cents}`).sort()
+  const check = createHash('sha256').update(JSON.stringify([summary, targets])).digest('hex').slice(0, 16)
+  return { summary, rows, writes, check }
 }
