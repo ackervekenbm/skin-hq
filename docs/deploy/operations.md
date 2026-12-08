@@ -10,7 +10,7 @@ key; leaving one out, or empty, keeps the default.
 | Variable | Default | What it does |
 |---|---|---|
 | `SKINHQ_SESSION_KEY` | (required) | Encrypts the stored Steam session cookies. Any long random string; `openssl rand -hex 32` is the norm. Changing it means signing in to Steam again |
-| `CSFLOAT_API_KEY` | none | CSFloat key (<https://csfloat.com/api>). Fills the CSFloat price column; without it that column stays empty |
+| `CSFLOAT_API_KEY` | none | CSFloat key (<https://csfloat.com/api>). Fills the CSFloat price column; without it CSFloat isn't asked at all and its column stays empty |
 | `SKINHQ_ALLOWED_HOSTS` | none | Host names SkinHQ answers to besides `localhost` and IP addresses, comma-separated, e.g. `skin-hq.example.home,nas.local`. Needed for any name you open it through (a reverse proxy, a `.local` name); others get `421` |
 | `SYNC_INTERVAL_MIN` | `60` | Minutes between automatic syncs of inventory, listings and prices. `0` turns them off: only **Sync now** syncs |
 | `SYNC_PRICE_FRESH_MS` | `21600000` (6 h) | A price younger than this isn't fetched again, which keeps frequent syncs cheap and under Steam's limits |
@@ -20,7 +20,7 @@ key; leaving one out, or empty, keeps the default.
 | `SKINHQ_DECLINE_GRACE_MS` | `90000` (90 s) | How long a sell waits for your phone confirmation before the app asks Steam whether it went through |
 | `SKINHQ_PENDING_TTL_MS` | `1800000` (30 min) | After this, a sell that was never confirmed or declined stops blocking the item |
 | `SKINHQ_RELIST_GAP_MS` | `1500` | Pause between cancelling the old listing and placing the new one when you relist |
-| `FX_EUR_USD` | `1.1` | How many USD one EUR buys, used to compare Steam's euro prices with CSFloat's dollar prices |
+| `FX_EUR_USD` | `1.1` | How many USD one EUR buys. Only a fallback: CSFloat's dollar prices are converted to euros at the European Central Bank's daily rate, and this is used while that can't be fetched |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Address the server listens on |
 | `PORT` | `3000` | Port the server listens on. Leave it alone in Docker: the healthcheck probes `3000` |
 | `DATA_DIR` | `./data` (`/app/data` in the image) | Folder holding `skin-hq.db` |

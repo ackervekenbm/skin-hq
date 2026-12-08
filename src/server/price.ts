@@ -1,6 +1,8 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
+import { latestPriceSnapshots } from './db'
+import { FX_EUR_USD, usdToEurCents } from './fees'
 import { marketOrderSpread, priceOverview } from './steam'
 
 export interface StickerRef {
@@ -24,11 +26,18 @@ export interface ItemPrice {
   paint_seed?: number | null
   stickers?: StickerRef[] | null
   error?: string
+  /** The provider can't answer anything else this pass (bad key, rate-limited, changed API). */
+  fatal?: boolean
+}
+
+export interface PriceOptions {
+  /** A manual per-item refresh: fetch extras (CSFloat's top buy order) and never wait on retries. */
+  detail?: boolean
 }
 
 export interface PriceProvider {
   name: string
-  getItem(hashName: string): Promise<ItemPrice>
+  getItem(hashName: string, opts?: PriceOptions): Promise<ItemPrice>
 }
 
 class SteamProvider implements PriceProvider {
@@ -39,6 +48,8 @@ class SteamProvider implements PriceProvider {
       const [overview, spread] = await Promise.allSettled([priceOverview(hashName), marketOrderSpread(hashName)])
       const ov = overview.status === 'fulfilled' ? overview.value : null
       const det = spread.status === 'fulfilled' ? spread.value : null
+      // Keep Steam's own error text: the sync's 429 abort matches on it.
+      const reasons = [overview, spread].flatMap((r) => (r.status === 'rejected' ? [String((r.reason as Error)?.message ?? r.reason)] : []))
       return {
         provider: this.name,
         currency: 'EUR',
@@ -48,7 +59,7 @@ class SteamProvider implements PriceProvider {
         sell_count: det?.sell_count ?? undefined,
         buy_count: det?.buy_count ?? undefined,
         highest_buy_cents: det?.highest_buy_cents ?? null,
-        error: ov?.success || det ? undefined : 'no listing data',
+        error: ov?.success || det ? undefined : (reasons.find((m) => /\b429\b/.test(m)) ?? reasons[0] ?? 'no listing data'),
       }
     } catch (err) {
       return { provider: this.name, currency: 'EUR', lowest_cents: null, error: (err as Error).message }
@@ -90,42 +101,160 @@ function mapStickers(item: CSFloatListingItem | undefined): StickerRef[] | null 
     })
 }
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+// ECB euro reference rate (USD per EUR), published on business days. Fetched
+// only when a CSFloat price needs converting, cached 12 h; on a failure the
+// FX_EUR_USD fallback is used and the ECB is asked again after 1 h.
+const ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'
+let fx: { rate: number; until: number } | null = null
+let fxLoading: Promise<number> | null = null
+
+export function eurUsdRate(): Promise<number> {
+  if (fx && Date.now() < fx.until) return Promise.resolve(fx.rate)
+  fxLoading ??= (async () => {
+    try {
+      const res = await fetch(ECB_URL, { signal: AbortSignal.timeout(8000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const rate = Number(/currency=['"]USD['"]\s+rate=['"]([\d.]+)['"]/.exec(await res.text())?.[1])
+      if (!(rate >= 0.5 && rate <= 2)) throw new Error('no plausible USD rate in the ECB file')
+      fx = { rate, until: Date.now() + 12 * 3_600_000 }
+    } catch (err) {
+      console.warn(`[price] ECB rate unavailable (${(err as Error).message}), using FX_EUR_USD=${FX_EUR_USD}`)
+      fx = { rate: FX_EUR_USD, until: Date.now() + 3_600_000 }
+    } finally {
+      fxLoading = null
+    }
+    return fx.rate
+  })()
+  return fxLoading
+}
+
+type CSFloatAnswer = { ok: true; body: unknown } | { ok: false; error: string; fatal?: boolean; unavailable?: boolean }
+
+const CSFLOAT_TIMEOUT_MS = 8000
+const CSFLOAT_MAX_429_RETRIES = 2
+// Consecutive items CSFloat could not answer (5xx, timeouts) before it is skipped for the pass.
+const CSFLOAT_UNAVAILABLE_LIMIT = 3
+
+/** CSFloat answers come as `{ data: [...] }` or a bare array; anything else is null. */
+function rowsOf<T>(body: unknown): T[] | null {
+  if (Array.isArray(body)) return body as T[]
+  const data = (body as { data?: unknown } | null)?.data
+  return Array.isArray(data) ? (data as T[]) : null
+}
+
 class CSFloatProvider implements PriceProvider {
   readonly name = 'csfloat'
+  private unavailableStreak = 0
 
-  async getItem(hashName: string): Promise<ItemPrice> {
+  constructor(private readonly apiKey: string) {}
+
+  // Retryable: 429 (Retry-After, else 2 s then 4 s) and 5xx/network/timeout
+  // (once, after 2 s). Terminal: 401/403 and unparsable answers. `quick` (the
+  // manual refresh) never waits: a 429 is fatal at once, a 5xx is not retried.
+  private async request(url: string, init: RequestInit, quick: boolean): Promise<CSFloatAnswer> {
+    let retries429 = 0
+    let retriedDown = false
+    for (;;) {
+      let res: Response
+      try {
+        res = await fetch(url, {
+          ...init,
+          headers: { Accept: 'application/json', Authorization: this.apiKey, ...init.headers },
+          signal: AbortSignal.timeout(CSFLOAT_TIMEOUT_MS),
+        })
+      } catch (err) {
+        if (!quick && !retriedDown) {
+          retriedDown = true
+          await sleep(2000)
+          continue
+        }
+        return { ok: false, error: `CSFloat unavailable (${(err as Error).message})`, unavailable: true }
+      }
+      if (res.ok) {
+        try {
+          return { ok: true, body: await res.json() }
+        } catch {
+          return { ok: false, error: 'CSFloat answered in an unexpected format', fatal: true }
+        }
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, error: `CSFloat rejected the API key (HTTP ${res.status})`, fatal: true }
+      }
+      if (res.status === 429) {
+        if (quick || retries429 >= CSFLOAT_MAX_429_RETRIES) return { ok: false, error: 'CSFloat rate-limited (HTTP 429)', fatal: true }
+        const after = Number(res.headers.get('retry-after'))
+        await sleep(after > 0 ? Math.min(after, 30) * 1000 : 2000 * 2 ** retries429)
+        retries429++
+        continue
+      }
+      if (res.status >= 500) {
+        if (!quick && !retriedDown) {
+          retriedDown = true
+          await sleep(2000)
+          continue
+        }
+        return { ok: false, error: `CSFloat unavailable (HTTP ${res.status})`, unavailable: true }
+      }
+      return { ok: false, error: `HTTP ${res.status}` }
+    }
+  }
+
+  async getItem(hashName: string, opts: PriceOptions = {}): Promise<ItemPrice> {
+    const fail = (error: string, fatal?: boolean): ItemPrice => ({ provider: this.name, currency: 'EUR', lowest_cents: null, error, fatal })
+    const url = `https://csfloat.com/api/v1/listings?market_hash_name=${encodeURIComponent(hashName)}&limit=1&sort_by=lowest_price&type=buy_now`
+    const answer = await this.request(url, {}, !!opts.detail)
+    if (!answer.ok) {
+      if (!answer.unavailable) return fail(answer.error, answer.fatal)
+      // A CSFloat outage would cost every item two timeouts; give up after a few in a row.
+      return fail(answer.error, ++this.unavailableStreak >= CSFLOAT_UNAVAILABLE_LIMIT)
+    }
+    this.unavailableStreak = 0
+    const listings = rowsOf<CSFloatListing>(answer.body)
+    if (!listings) return fail('CSFloat answered in an unexpected format', true)
+    const rate = await eurUsdRate()
+    const lowest = listings.filter((l) => typeof l.price === 'number').reduce<number>((min, l) => Math.min(min, l.price as number), Infinity)
+    const first = listings[0]
+    return {
+      provider: this.name,
+      currency: 'EUR',
+      lowest_cents: Number.isFinite(lowest) ? usdToEurCents(lowest, rate) : null,
+      highest_buy_cents: opts.detail ? await this.topBuyOrder(hashName, rate) : null,
+      float_value: first?.item?.float_value ?? null,
+      paint_seed: first?.item?.paint_seed ?? null,
+      stickers: mapStickers(first?.item),
+    }
+  }
+
+  // Best effort: an unofficial route, so any failure just leaves the top buy order empty.
+  private async topBuyOrder(hashName: string, rate: number): Promise<number | null> {
     try {
-      const apiKey = process.env.CSFLOAT_API_KEY
-      if (!apiKey) {
-        return { provider: this.name, currency: 'USD', lowest_cents: null, error: 'no CSFLOAT_API_KEY configured' }
-      }
-      const url = `https://csfloat.com/api/v1/listings?market_hash_name=${encodeURIComponent(hashName)}&limit=1&sort_by=lowest_price&type=buy_now`
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json', Authorization: apiKey },
-        signal: AbortSignal.timeout(5000),
-      })
-      if (!res.ok) {
-        return { provider: this.name, currency: 'USD', lowest_cents: null, error: `HTTP ${res.status}` }
-      }
-      const payload = (await res.json()) as { data?: CSFloatListing[]; message?: string }
-      const listings = Array.isArray(payload?.data) ? payload.data : []
-      if (!listings.length && typeof payload.message === 'string') {
-        return { provider: this.name, currency: 'USD', lowest_cents: null, error: `unexpected response: ${payload.message}` }
-      }
-      const lowest = listings.filter((l) => typeof l.price === 'number').reduce<number>((min, l) => Math.min(min, l.price as number), Infinity)
-      const first = listings[0]
-      return {
-        provider: this.name,
-        currency: 'USD',
-        lowest_cents: Number.isFinite(lowest) ? lowest : null,
-        float_value: first?.item?.float_value ?? null,
-        paint_seed: first?.item?.paint_seed ?? null,
-        stickers: mapStickers(first?.item),
-      }
-    } catch (err) {
-      return { provider: this.name, currency: 'USD', lowest_cents: null, error: (err as Error).message }
+      const answer = await this.request(
+        'https://csfloat.com/api/v1/buy-orders/similar-orders?limit=1',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ market_hash_name: hashName }) },
+        true,
+      )
+      const prices = (answer.ok ? (rowsOf<{ price?: unknown }>(answer.body) ?? []) : []).map((o) => o.price).filter((p): p is number => typeof p === 'number')
+      return prices.length ? usdToEurCents(Math.max(...prices), rate) : null
+    } catch {
+      return null
     }
   }
 }
 
-export const providers: PriceProvider[] = [new SteamProvider(), new CSFloatProvider()]
+// CSFloat needs an API key; without one it isn't asked at all.
+const csfloatKey = process.env.CSFLOAT_API_KEY
+export const providers: PriceProvider[] = [new SteamProvider(), ...(csfloatKey ? [new CSFloatProvider(csfloatKey)] : [])]
+
+/**
+ * latestPriceSnapshots without the rows of providers this install no longer
+ * asks (CSFloat after its key was removed): their last price would otherwise
+ * show, and count toward the best net, forever.
+ */
+export function registeredSnapshots(): ReturnType<typeof latestPriceSnapshots> {
+  const { byItem, latestAt } = latestPriceSnapshots()
+  const names = new Set(providers.map((p) => p.name))
+  for (const rows of byItem.values()) for (const name of rows.keys()) if (!names.has(name)) rows.delete(name)
+  return { byItem, latestAt }
+}

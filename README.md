@@ -71,9 +71,9 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <details>
 <summary><strong>Price comparison</strong></summary>
 
-- Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after fees) from CSFloat. The CSFloat column fills in once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)).
-- The detail view says which side nets you more. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
-- **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits).
+- Per item: the Steam lowest price and volume, buy-order depth, and third-party listings (net after fees) from CSFloat, all in euros. CSFloat's dollar prices are converted at the European Central Bank's daily rate. CSFloat is only asked once you set a CSFloat API key ([settings](docs/deploy/operations.md#settings)); Settings lists the price sources in use.
+- Every card shows the **best net**: the most you'd receive after each market's seller fee, and where. The detail view says which market nets you more, and by how much. Steam proceeds stay in your Steam wallet; a cash-out marketplace pays real money.
+- **Refresh prices** in an item's detail view fetches that one item right away instead of waiting for the next sync (once every 30 s per item, and not while a sync is running, to stay under Steam's limits). It also fetches CSFloat's highest buy order, which the next sync clears again.
 
 </details>
 
@@ -202,7 +202,7 @@ each pull request.
     │   ├── sync.ts                # background sync: inventory, listings, prices
     │   ├── price.ts               # price providers (Steam, CSFloat)
     │   ├── orderbook.ts           # reads the Steam order book
-    │   ├── compare.ts / fees.ts   # Steam vs. CSFloat, net after fees
+    │   ├── compare.ts / fees.ts   # Steam vs. CSFloat, net after fees, best net
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
     │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
     │   ├── guard.ts               # allowed host names, no cross-site writes

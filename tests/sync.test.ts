@@ -227,6 +227,24 @@ function pendingRow(over: Partial<PendingListingRow> = {}): PendingListingRow {
   }
 }
 
+describe('buildGrid price sources', () => {
+  it('lists the providers it asks and hides rows of the ones it no longer asks', () => {
+    // No CSFLOAT_API_KEY in tests, so only Steam is registered.
+    dbMock.listItems.mockReturnValue([itemRow()])
+    listingsMock.pendingByAssetId.mockReturnValue(new Map())
+    const rows = new Map([
+      ['steam', steamSnapshot({ lowest_cents: 100 })],
+      ['csfloat', steamSnapshot({ provider: 'csfloat', lowest_cents: 90, fetched_at: '2026-09-21T00:00:00Z' })],
+    ])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([[itemRow().market_hash_name, rows]]), latestAt: null })
+    const grid = buildGrid()
+    expect(grid.providers).toEqual(['steam'])
+    expect(Object.keys(grid.items[0].prices)).toEqual(['steam'])
+    expect(grid.items[0].pricesSyncedAt).toBe('2026-09-20T00:00:00Z')
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(), latestAt: null })
+  })
+})
+
 describe('buildGrid pending sells', () => {
   beforeEach(() => {
     dbMock.listItems.mockReturnValue([])

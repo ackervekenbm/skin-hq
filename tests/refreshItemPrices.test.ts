@@ -38,6 +38,9 @@ describe('refreshItemPrices', () => {
     const errors = await refreshItemPrices('AK-47 | Vulcan (Field-Tested)')
 
     expect(errors).toEqual(['csfloat: HTTP 401'])
+    // The manual refresh asks for the detail extras (CSFloat's top buy order).
+    expect(steam.getItem).toHaveBeenCalledWith('AK-47 | Vulcan (Field-Tested)', { detail: true })
+    expect(csfloat.getItem).toHaveBeenCalledWith('AK-47 | Vulcan (Field-Tested)', { detail: true })
     expect(dbMock.insertPriceSnapshot).toHaveBeenCalledTimes(2)
     expect(dbMock.insertPriceSnapshot).toHaveBeenCalledWith(
       expect.objectContaining({ market_hash_name: 'AK-47 | Vulcan (Field-Tested)', provider: 'steam', lowest_cents: 1250, volume: 4, had_error: 0 }),

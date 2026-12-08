@@ -2,13 +2,8 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import {
-  csfloatNetFromPrice,
-  steamBuyerPriceFromSeller,
-  steamNetFromBuyerPrice,
-  toUsdCents,
-  toEurCents,
-} from '../src/server/fees'
+import { bestCashOut, csfloatNetFromPrice, plausibleRate, steamBuyerPriceFromSeller, steamNetFromBuyerPrice, usdToEurCents } from '../src/server/fees'
+import { skinportNetFromPrice } from '../src/shared/fees'
 
 describe('steamBuyerPriceFromSeller', () => {
   it('charges the 5% transaction fee and 10% publisher fee on top', () => {
@@ -51,15 +46,55 @@ describe('csfloatNetFromPrice', () => {
   })
 })
 
-describe('currency conversion', () => {
-  it('converts EUR to USD at the default 1.1 rate', () => {
-    expect(toUsdCents(100, 'EUR')).toBe(110)
-    expect(toUsdCents(100, 'USD')).toBe(100)
+describe('skinportNetFromPrice', () => {
+  it('deducts the 8% seller fee, flooring to the cent', () => {
+    expect(skinportNetFromPrice(10000)).toBe(9200)
+    expect(skinportNetFromPrice(596)).toBe(548)
+    expect(skinportNetFromPrice(0)).toBe(0)
+  })
+})
+
+describe('plausibleRate', () => {
+  it('keeps a believable rate and replaces anything else with 1.1', () => {
+    expect(plausibleRate(1.17)).toBe(1.17)
+    expect(plausibleRate(Number('1,10'))).toBe(1.1)
+    expect(plausibleRate(0)).toBe(1.1)
+    expect(plausibleRate(110)).toBe(1.1)
+  })
+})
+
+describe('usdToEurCents', () => {
+  it('divides by the USD-per-EUR rate and rounds to the cent', () => {
+    expect(usdToEurCents(1250, 1.25)).toBe(1000)
+    expect(usdToEurCents(110, 1.1)).toBe(100)
+    expect(usdToEurCents(66921, 1.1)).toBe(60837)
+  })
+})
+
+describe('bestCashOut', () => {
+  it('picks the venue that nets the most and says by how much it beats the runner-up', () => {
+    // Steam €11.50 nets €10.00; CSFloat €10.50 nets €10.29.
+    const best = bestCashOut({ steam: 1150, csfloat: 1050 })
+    expect(best).toMatchObject({ venue: 'csfloat', net_cents: 1029, runnerUp: 'steam' })
+    expect(best!.deltaPercent).toBeCloseTo(2.9, 5)
   })
 
-  it('converts USD back to EUR', () => {
-    expect(toEurCents(110, 'USD')).toBe(100)
-    expect(toEurCents(100, 'EUR')).toBe(100)
-    expect(toEurCents(66921, 'USD')).toBe(60837)
+  it('ranks all three venues', () => {
+    expect(bestCashOut({ steam: 1150, csfloat: 1000, skinport: 1200 })).toMatchObject({ venue: 'skinport', net_cents: 1104, runnerUp: 'steam' })
+  })
+
+  it('answers for a single venue, without a runner-up', () => {
+    expect(bestCashOut({ steam: 1150, csfloat: null })).toEqual({ venue: 'steam', net_cents: 1000, runnerUp: null, deltaPercent: null })
+  })
+
+  it('gives a tie to the earlier venue with a delta of 0', () => {
+    // CSFloat 1000 nets 980; Skinport 1066 nets 980.
+    expect(bestCashOut({ skinport: 1066, csfloat: 1000 })).toEqual({ venue: 'csfloat', net_cents: 980, runnerUp: 'skinport', deltaPercent: 0 })
+  })
+
+  it('ignores prices that net nothing, so the delta never divides by zero', () => {
+    expect(bestCashOut({ steam: 1, csfloat: 1000 })).toMatchObject({ venue: 'csfloat', runnerUp: null, deltaPercent: null })
+    expect(bestCashOut({ steam: 0, csfloat: null })).toBeNull()
+    expect(bestCashOut({})).toBeNull()
   })
 })

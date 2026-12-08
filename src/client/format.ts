@@ -29,8 +29,8 @@ export function formatEuro(cents: number | null | undefined): string {
   return `€${(cents / 100).toFixed(2)}`
 }
 
-export function formatAmount(cents: number, currency: 'EUR' | 'USD'): string {
-  return `${currency === 'USD' ? '$' : '€'}${(cents / 100).toFixed(2)}`
+export function formatAmount(cents: number): string {
+  return `€${(cents / 100).toFixed(2)}`
 }
 
 export function formatGridPrice(p: GridPrice | null | undefined): string {
@@ -41,7 +41,7 @@ export function formatGridPrice(p: GridPrice | null | undefined): string {
     // data" — surface that state instead of a bare dash.
     return p && p.had_error === 0 ? 'no listings' : '—'
   }
-  return formatAmount(p.lowest_cents, p.provider === 'csfloat' ? 'USD' : 'EUR')
+  return formatAmount(p.lowest_cents)
 }
 
 export function formatFloat(f: number | null | undefined): string {

@@ -66,8 +66,7 @@ describe('formatEuro / formatAmount', () => {
   })
 
   it('routes the currency symbol correctly', () => {
-    expect(formatAmount(1250, 'EUR')).toBe('€12.50')
-    expect(formatAmount(1250, 'USD')).toBe('$12.50')
+    expect(formatAmount(1250)).toBe('€12.50')
   })
 })
 
@@ -93,9 +92,9 @@ describe('formatGridPrice', () => {
     expect(formatGridPrice({ ...base, had_error: 0 })).toBe('no listings')
   })
 
-  it('formats a real lowest price with the provider currency', () => {
+  it('formats a real lowest price in euros for every provider', () => {
     expect(formatGridPrice({ ...base, provider: 'steam', lowest_cents: 2450 })).toBe('€24.50')
-    expect(formatGridPrice({ ...base, provider: 'csfloat', lowest_cents: 2450 })).toBe('$24.50')
+    expect(formatGridPrice({ ...base, provider: 'csfloat', lowest_cents: 2450 })).toBe('€24.50')
   })
 })
 

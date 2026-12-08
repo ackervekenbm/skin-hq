@@ -126,7 +126,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   container (`HOST` env).
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies), plus `items` /
-  `price_snapshots` / `my_listings` / `pending_listings`. `price_snapshots`
+  `price_snapshots` / `my_listings` / `pending_listings`. Every price is
+  stored in EUR cents. Schema changes only add nullable columns; one-off data
+  fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows). `price_snapshots`
   is pruned after each price phase (`prunePriceSnapshots`): the newest row and
   the newest successful row per item+provider, plus the last successful row of
   each day for 90 days. `latestPriceSnapshots` returns the newest successful
@@ -147,10 +149,23 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   inventory pager (`inventoryContents`, which throws rather than return a
   partial list). A login redirect or a 403 `null` inventory triggers
   `probeSessionNow()`; only the probe clears a session.
-- `src/server/price.ts` — pluggable price providers. Steam provider
-  combines `priceoverview` with the SSR orderbook (`marketOrderSpread`);
-  CSFloat provider is a best-effort raw fetch. Provider interface:
-  `{ name, getItem(hash) }`.
+- `src/server/price.ts` — pluggable price providers. Interface:
+  `{ name, getItem(hash, { detail? }) }`; an `ItemPrice` with `fatal` means
+  the provider can't answer anything else this pass, and the sync skips it
+  with one phase error. Steam combines `priceoverview` with the SSR orderbook
+  (`marketOrderSpread`). CSFloat is registered only with `CSFLOAT_API_KEY`;
+  retryable errors (429 with `Retry-After`, 5xx/timeouts) vs terminal ones
+  (401/403, unreadable answers); the 3rd item in a row it can't answer is
+  fatal; `detail` (the manual refresh) never waits or retries and adds the
+  top buy order (`similar-orders`, best effort). USD is converted to EUR at
+  the ECB daily rate (`eurUsdRate`, fetched lazily on the first CSFloat price,
+  cached 12 h, `FX_EUR_USD` fallback). `registeredSnapshots()` hides rows of
+  providers that are no longer registered (grid + compare). In the sync's
+  price phase only Steam's own 429s count toward the abort.
+- `src/shared/fees.ts` — seller-fee math per venue and `bestCashOut()`, the
+  stable "where does selling net the most" contract (EUR cents) that the
+  grid card and the detail verdict (`compare.ts`) use; purchase-price P&L
+  (#126) builds on it.
 - `src/server/selling.ts` — `sellAndTrack()` (sell + pending-sell bookkeeping,
   used by `/api/sell`) and `relist()` (`/api/relist`: check the listing is
   that asset, cancel, re-read inventory contexts, pause, sell from the

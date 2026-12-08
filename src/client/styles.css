@@ -778,6 +778,13 @@ input::placeholder {
   font-size: 12px;
 }
 
+/* Best net spans the whole price row, under every market's section. */
+.c-best {
+  flex-basis: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
 .c-row .vol {
   color: var(--muted);
   font-size: 11px;

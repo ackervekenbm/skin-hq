@@ -10,8 +10,8 @@ import {
   type PriceSnapshotRow,
 } from './db'
 import { pendingByAssetId, pendingDeadlines, refreshListings } from './listings'
-import type { ItemPrice, PriceProvider } from './price'
-import { providers } from './price'
+import type { ItemPrice, PriceOptions, PriceProvider } from './price'
+import { providers, registeredSnapshots } from './price'
 import * as steam from './steam'
 
 export interface SyncStatus {
@@ -61,6 +61,8 @@ export interface GridResponse {
   counts: { inventory: number; marketable: number; listed: number; pending: number }
   sync: SyncStatus
   items: GridItem[]
+  /** The price sources this install asks (CSFloat only with CSFLOAT_API_KEY). */
+  providers: string[]
 }
 
 interface InventoryRawFields {
@@ -348,30 +350,38 @@ class SyncEngine {
     const run = providers.length > 0
     if (!run) this.pushError('prices: no price providers configured')
 
+    // A provider that went fatal (bad key, rate-limited, unreadable answers)
+    // is skipped for the rest of this pass, with one error instead of one per item.
+    const skipped = new Set<string>()
     for (const hash of toPrice) {
       this.current++
       let hashOk = false
       for (const provider of providers) {
+        if (skipped.has(provider.name)) continue
         const res = await fetchPrice(provider, hash)
         if (res.error) {
-          this.pushError(`${provider.name} ${hash}: ${res.error}`)
           console.warn(`[sync] ${provider.name} ${hash} failed`, res.error)
-          if (/429/.test(res.error)) {
-            consecutive429++
-            if (consecutive429 >= PRICE_429_ABORT) {
-              this.pushError(`prices: Steam rate-limited after ${consecutive429} straight 429s — price refresh aborted`)
-              console.warn(`[sync] prices: ${consecutive429} straight 429s — aborting price phase`)
-              aborted = true
-              break
-            }
+          if (res.fatal) {
+            skipped.add(provider.name)
+            this.pushError(`${provider.name}: ${res.error}; skipped for the rest of this sync`)
           } else {
-            consecutive429 = 0
+            this.pushError(`${provider.name} ${hash}: ${res.error}`)
+          }
+        }
+        storePrice(hash, provider.name, res)
+        // Only Steam's own answers count toward (or reset) the Steam 429 abort.
+        if (provider.name !== 'steam') continue
+        if (res.error && /\b429\b/.test(res.error)) {
+          if (++consecutive429 >= PRICE_429_ABORT) {
+            this.pushError(`prices: Steam rate-limited after ${consecutive429} straight 429s — price refresh aborted`)
+            console.warn(`[sync] prices: ${consecutive429} straight 429s — aborting price phase`)
+            aborted = true
+            break
           }
         } else {
           consecutive429 = 0
-          if (provider.name === 'steam') hashOk = true
+          if (!res.error) hashOk = true
         }
-        storePrice(hash, provider.name, res)
       }
       if (aborted) break
       if (hashOk) okCount++
@@ -389,9 +399,9 @@ class SyncEngine {
 export const sync = new SyncEngine()
 
 /** One provider's price for one item; a thrown error becomes an errored result. */
-async function fetchPrice(provider: PriceProvider, hash: string): Promise<ItemPrice> {
+async function fetchPrice(provider: PriceProvider, hash: string, opts?: PriceOptions): Promise<ItemPrice> {
   try {
-    return await provider.getItem(hash)
+    return await provider.getItem(hash, opts)
   } catch (err) {
     return { provider: provider.name, currency: 'EUR', lowest_cents: null, error: (err as Error).message }
   }
@@ -437,7 +447,7 @@ export async function refreshItemPrices(hash: string): Promise<string[]> {
   lastRefresh.set(hash, Date.now())
   const errors: string[] = []
   for (const provider of providers) {
-    const res = await fetchPrice(provider, hash)
+    const res = await fetchPrice(provider, hash, { detail: true })
     storePrice(hash, provider.name, res)
     if (res.error) errors.push(`${provider.name}: ${res.error}`)
   }
@@ -510,7 +520,7 @@ export function makeListingLookup(
 }
 
 export function buildGrid(): GridResponse {
-  const { byItem, latestAt } = latestPriceSnapshots()
+  const { byItem, latestAt } = registeredSnapshots()
   const listings = listMyListings()
   const all = listItems()
 
@@ -596,5 +606,6 @@ export function buildGrid(): GridResponse {
     },
     sync: sync.status(),
     items,
+    providers: providers.map((p) => p.name),
   }
 }

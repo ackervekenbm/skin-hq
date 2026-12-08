@@ -11,6 +11,7 @@ import { forgetListing, refreshListings } from './listings'
 import { relist, sellAndTrack } from './selling'
 import { buildGrid, refreshItemPrices, refreshRefusal, startAutoSync, sync } from './sync'
 import { buildCompare } from './compare'
+import { providers } from './price'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
 const app = express()
@@ -41,7 +42,8 @@ app.get('/api/auth/status', async (_req, res) => {
   // Re-probe only when the cached result is stale, so polling status never
   // hammers Steam while a dead session still auto-resolves.
   await steam.ensureSessionProbe()
-  res.json(steam.authStatus())
+  // The price sources ride along so Settings can list them while signed out.
+  res.json({ ...steam.authStatus(), providers: providers.map((p) => p.name) })
 })
 
 app.post('/api/auth/login', async (req, res) => {
