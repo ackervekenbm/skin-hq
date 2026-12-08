@@ -25,6 +25,9 @@ import { Clock } from './Clock'
 import { api } from './api'
 import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
 import { PriceTable } from './PriceTable'
+import { SoldLine } from './SoldLine'
+import { SoldTable } from './SoldTable'
+import type { SoldReference } from '../shared/sold'
 import { PurchaseEditor, type Purchase } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
 import { DumpDialog } from './DumpDialog'
@@ -64,15 +67,16 @@ interface GridItem {
   pending: PendingView | null
   pricesSyncedAt: string | null
   purchase?: Purchase | null
+  sold?: SoldReference | null
 }
 
 interface SyncStatus {
   running: boolean
   startedAt: string | null
-  phase: 'idle' | 'inventory' | 'listings' | 'prices'
+  phase: 'idle' | 'inventory' | 'listings' | 'prices' | 'sales'
   current: number
   total: number
-  last: { inventory: string | null; listings: string | null; prices: string | null }
+  last: { inventory: string | null; listings: string | null; prices: string | null; sales?: string | null }
   errors: string[]
   blockMessage?: string | null
   completedRuns?: number
@@ -758,7 +762,7 @@ export default function App() {
               </div>
               {(steam?.median_cents != null || steam?.volume != null) && (
                 <div className="c-row sub">
-                  <span className="k" title="Median of sales in the last 24h">
+                  <span className="k" title="Median of Steam sales in the last 24 h, all floats">
                     Median
                   </span>
                   <span className="v price">{steam?.median_cents != null ? formatAmount(steam.median_cents) : '—'}</span>
@@ -795,6 +799,7 @@ export default function App() {
                   </span>
                 </div>
               )}
+              <SoldLine sold={item.sold} />
             </section>
           </div>
         </div>
@@ -1034,6 +1039,11 @@ export default function App() {
               </p>
             </>
           )}
+          <SoldTable
+            key={`${current.assetid}-${compare?.steam.fetched_at}`}
+            assetid={current.assetid}
+            empty={grid && !grid.providers.includes('csfloat') ? CSFLOAT_OFF : 'No sales recorded yet.'}
+          />
         </div>
 
         <div className="modal-sell">
@@ -1316,7 +1326,7 @@ export default function App() {
           {syncDisplay?.running && (
             <span className="chip prog">
               {syncDisplay.phase}
-              {syncDisplay.phase === 'prices' && syncDisplay.total > 0 ? ` ${syncDisplay.current}/${syncDisplay.total}` : '…'}
+              {(syncDisplay.phase === 'prices' || syncDisplay.phase === 'sales') && syncDisplay.total > 0 ? ` ${syncDisplay.current}/${syncDisplay.total}` : '…'}
             </span>
           )}
           {!syncDisplay?.running && syncDisplay?.last.prices && (

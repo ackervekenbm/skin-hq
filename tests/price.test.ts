@@ -17,13 +17,14 @@ const listing = { data: [{ price: 1250, item: { float_value: 0.21, paint_seed: 4
 
 // A fetch that answers by URL: queued answers per route, the last one repeats.
 type Answer = Response | Error
-type Route = 'ecb' | 'listings' | 'buy' | 'skinport'
+type Route = 'ecb' | 'listings' | 'buy' | 'sales' | 'skinport'
 let routes: Record<Route, Answer[]>
 // Routed on the parsed host and path, never on a substring of the whole URL.
 function routeOf(url: string | URL): Route {
   const { host, pathname } = new URL(String(url))
   if (host === 'www.ecb.europa.eu') return 'ecb'
   if (host === 'api.skinport.com') return 'skinport'
+  if (host === 'csfloat.com' && pathname.startsWith('/api/v1/history/')) return 'sales'
   if (host === 'csfloat.com') return pathname === '/api/v1/buy-orders/similar-orders' ? 'buy' : 'listings'
   throw new Error(`unexpected fetch ${String(url)}`)
 }
@@ -58,7 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   fetchMock.mockClear()
-  routes = { ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })], skinport: [] }
+  routes = { ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })], sales: [], skinport: [] }
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -261,6 +262,77 @@ describe('CSFloat provider', () => {
         expect(res.error).toBeUndefined()
       }
     })
+  })
+})
+
+describe('CSFloat sales', () => {
+  const sold = (over: Record<string, unknown> = {}) => ({
+    id: 'S1', price: 1250, sold_at: '2026-12-01T10:00:00Z', item: { market_hash_name: HASH, float_value: 0.21, paint_seed: 42 }, ...over,
+  })
+  const sales = async (hash = HASH) => (await csfloat()).getSales!(hash, { detail: true })
+
+  it('reads the sold listings, in EUR, from a bare array or { data }', async () => {
+    routes.sales = [json([sold()]), json({ data: [sold({ id: 7, item: { float_value: 0.3 } })] })]
+    const p = await csfloat()
+    expect(await p.getSales!(HASH)).toEqual({
+      sales: [{ sale_id: 'S1', sold_at: '2026-12-01T10:00:00.000Z', price_cents: 1000, float_value: 0.21, paint_seed: 42 }],
+    })
+    expect((await p.getSales!(HASH)).sales).toEqual([
+      { sale_id: '7', sold_at: '2026-12-01T10:00:00.000Z', price_cents: 1000, float_value: 0.3, paint_seed: null },
+    ])
+    const [, init] = fetchMock.mock.calls.find(([u]) => routeOf(u) === 'sales')!
+    expect(init?.headers).toMatchObject({ Authorization: 'test-key' })
+  })
+
+  it('keeps only rows with a price, a date and the right item, and ids a row without one', async () => {
+    routes.sales = [
+      json([
+        sold({ id: undefined }),
+        sold({ id: 'wrong', item: { market_hash_name: 'AWP | Asiimov (Field-Tested)' } }),
+        sold({ id: 'free', price: 0 }),
+        sold({ id: 'text', price: '12.50' }),
+        sold({ id: 'undated', sold_at: 'yesterday' }),
+        sold({ id: 'nodate', sold_at: undefined }),
+      ]),
+    ]
+    expect((await sales()).sales).toEqual([
+      { sale_id: '2026-12-01T10:00:00Z|1250|0.21', sold_at: '2026-12-01T10:00:00.000Z', price_cents: 1000, float_value: 0.21, paint_seed: 42 },
+    ])
+  })
+
+  it('puts the name in the path with encodeURIComponent, like the listings query', async () => {
+    routes.sales = [json([])]
+    await sales("★ StatTrak™ M9 Bayonet | Doppler (Factory New) | Phase 2's")
+    const [url] = fetchMock.mock.calls.find(([u]) => routeOf(u) === 'sales')!
+    // The star, TM, | and spaces are escaped; ( ) and ' are left as they are, which is valid in a path.
+    expect(String(url)).toBe(
+      "https://csfloat.com/api/v1/history/%E2%98%85%20StatTrak%E2%84%A2%20M9%20Bayonet%20%7C%20Doppler%20(Factory%20New)%20%7C%20Phase%202's/sales",
+    )
+  })
+
+  it('goes fatal at once on a 429 in quick mode, without waiting', async () => {
+    routes.sales = [json({}, 429, { 'Retry-After': '20' })]
+    expect(await sales()).toEqual({ sales: [], error: 'CSFloat rate-limited (HTTP 429)', fatal: true })
+    expect(calls('sales')).toBe(1)
+  })
+
+  it('goes fatal on a rejected key or an unreadable answer, not on a 404', async () => {
+    routes.sales = [json({}, 401)]
+    expect(await sales()).toMatchObject({ error: 'CSFloat rejected the API key (HTTP 401)', fatal: true })
+    routes.sales = [json({ message: 'changed' })]
+    expect(await sales()).toMatchObject({ error: 'CSFloat answered in an unexpected format', fatal: true })
+    routes.sales = [json({}, 404)]
+    expect(await sales()).toEqual({ sales: [], error: 'HTTP 404', fatal: undefined })
+  })
+
+  it('shares the outage streak with the price lookups', async () => {
+    const p = await csfloat()
+    routes.listings = [json({}, 503)]
+    routes.sales = [json({}, 503)]
+    expect(await p.getItem(HASH, { detail: true })).toMatchObject({ fatal: false })
+    expect(await p.getItem(HASH, { detail: true })).toMatchObject({ fatal: false })
+    // Two price outages in a row make the first sales outage the third: fatal.
+    expect(await p.getSales!(HASH, { detail: true })).toMatchObject({ error: 'CSFloat unavailable (HTTP 503)', fatal: true })
   })
 })
 

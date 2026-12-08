@@ -3,6 +3,7 @@
 
 import { rmSync } from 'node:fs'
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import type { SaleInput } from '../src/server/db'
 
 // db.ts resolves DATA_DIR (and mkdirs it) at module load, so the throwaway
 // directory has to exist in the environment before the import runs. vi.hoisted
@@ -312,6 +313,68 @@ describe('prunePriceSnapshots', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("keeps the day's last Steam median when a later row of that day has none", () => {
+    vi.useFakeTimers()
+    const steamRow = (iso: string, median_cents: number | null, volume: number | null) => {
+      vi.setSystemTime(new Date(iso))
+      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: 100, median_cents, volume })
+    }
+    try {
+      // priceoverview answered in the morning; at night only the order book did.
+      steamRow('2026-11-18T06:00:00Z', 950, 12)
+      steamRow('2026-11-18T18:00:00Z', null, null)
+      steamRow('2026-11-19T06:00:00Z', 1000, 3)
+      vi.setSystemTime(new Date('2026-11-19T07:00:00Z'))
+      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: null, median_cents: 5, had_error: 1 })
+      db.prunePriceSnapshots(new Date('2026-11-20T20:00:00Z'))
+      expect(rows('M1').map((r) => r.fetched_at)).toEqual([
+        '2026-11-18T06:00:00.000Z', '2026-11-18T18:00:00.000Z', '2026-11-19T06:00:00.000Z', '2026-11-19T07:00:00.000Z',
+      ])
+      // Failed rows and rows without a median are not days of sales.
+      expect(db.steamDailyMedians('2026-11-01T00:00:00Z').get('M1')).toEqual([
+        { day: '2026-11-18', median_cents: 950, volume: 12 },
+        { day: '2026-11-19', median_cents: 1000, volume: 3 },
+      ])
+      expect(db.steamDailyMedians('2026-11-19T00:00:00Z').get('M1')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('sales', () => {
+  const sale = (id: string, sold_at: string, price_cents = 1000): SaleInput => ({ sale_id: id, sold_at, price_cents, float_value: 0.2, paint_seed: 7 })
+  const count = (hash: string) => (db.db.prepare('SELECT COUNT(*) AS n FROM sales WHERE market_hash_name = ?').get(hash) as { n: number }).n
+
+  it('adds only new sales, keeping the first price, and records every fetch', () => {
+    db.storeSales('csfloat', 'S1', [sale('a', '2026-12-01T00:00:00.000Z'), sale('b', '2026-12-02T00:00:00.000Z')], new Date('2026-12-03T00:00:00Z'))
+    db.storeSales('csfloat', 'S1', [sale('b', '2026-12-02T00:00:00.000Z', 9999), sale('c', '2026-12-04T00:00:00.000Z')], new Date('2026-12-05T00:00:00Z'))
+    db.storeSales('csfloat', 'EMPTY', [], new Date('2026-12-05T00:00:00Z'))
+    expect(db.listSales('csfloat', '2026-01-01T00:00:00Z').filter((s) => s.market_hash_name === 'S1')).toEqual([
+      { provider: 'csfloat', sale_id: 'c', market_hash_name: 'S1', sold_at: '2026-12-04T00:00:00.000Z', price_cents: 1000, float_value: 0.2, paint_seed: 7 },
+      { provider: 'csfloat', sale_id: 'b', market_hash_name: 'S1', sold_at: '2026-12-02T00:00:00.000Z', price_cents: 1000, float_value: 0.2, paint_seed: 7 },
+      { provider: 'csfloat', sale_id: 'a', market_hash_name: 'S1', sold_at: '2026-12-01T00:00:00.000Z', price_cents: 1000, float_value: 0.2, paint_seed: 7 },
+    ])
+    expect(db.listSales('csfloat', '2026-12-02T00:00:00.000Z').filter((s) => s.market_hash_name === 'S1')).toHaveLength(2)
+    expect(db.salesFetchedAt('csfloat')).toEqual(
+      new Map([['S1', '2026-12-05T00:00:00.000Z'], ['EMPTY', '2026-12-05T00:00:00.000Z']]),
+    )
+    expect(db.salesFetchedAt('other').size).toBe(0)
+  })
+
+  it('keeps the 100 newest sales of an item', () => {
+    const many = Array.from({ length: 120 }, (_, i) => sale(`m${i}`, new Date(Date.UTC(2026, 10, 1) + i * 3_600_000).toISOString()))
+    db.storeSales('csfloat', 'CAP', many)
+    expect(count('CAP')).toBe(100)
+    expect(db.listSales('csfloat', '2026-01-01T00:00:00Z').filter((s) => s.market_hash_name === 'CAP').at(-1)?.sale_id).toBe('m20')
+  })
+
+  it('prunes sales older than 90 days', () => {
+    db.storeSales('csfloat', 'OLD', [sale('o1', '2026-08-01T00:00:00.000Z'), sale('o2', '2026-11-01T00:00:00.000Z')])
+    expect(db.pruneSales(new Date('2026-12-01T00:00:00Z'))).toBeGreaterThanOrEqual(1)
+    expect(count('OLD')).toBe(1)
   })
 })
 

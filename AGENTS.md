@@ -129,7 +129,10 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies), plus `items` /
-  `price_snapshots` / `my_listings` / `pending_listings` / `purchases`.
+  `price_snapshots` / `my_listings` / `pending_listings` / `purchases` /
+  `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
+  most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
+  each item's sales were last asked for, also on an empty or failed answer).
   `purchases` (paid EUR cents, date, source, notes, `origin` import|manual)
   is keyed by assetid and never pruned with `items`: rows of sold or traded
   assets stay for realised P&L later. There is no automatic re-keying when an
@@ -138,7 +141,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows). `price_snapshots`
   is pruned after each price phase (`prunePriceSnapshots`): the newest row and
   the newest successful row per item+provider, plus the last successful row of
-  each day for 90 days. `latestPriceSnapshots` returns the newest successful
+  each day for 90 days, plus the last row of each day that has a Steam median
+  (`steamDailyMedians`). `latestPriceSnapshots` returns the newest successful
   row (the newest failed one only when none succeeded), so a 429 never hides a
   good price and failed items count as stale for the next sync.
 - `src/server/steam.ts` — Steam app logic: `login()` via `steam-session`
@@ -171,9 +175,24 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   single-flight, cached 10 min, matched by `market_hash_name` (the count of
   unmatched names is logged when the list is replaced); any failure is
   `fatal` and remembered for 6 min, so retries can't extend Skinport's
-  rate-limit block. `registeredSnapshots()` hides rows of
+  rate-limit block. Optional `getSales(hash)` (CSFloat only:
+  `/history/{name}/sales`, unofficial, first page) returns individual sales.
+  `registeredSnapshots()` hides rows of
   providers that are no longer registered (grid + compare). In the sync's
   price phase only Steam's own 429s count toward the abort.
+- `src/server/sync.ts` — phases inventory → listings → prices → sales. The
+  sales phase runs after the prices so it can't slow or abort them: up to 40
+  skins (`isSalesCandidate`: `own_float > 0` and a wear band) whose sales are
+  over 24 h old, listed first, quick requests (a 429 is fatal at once);
+  skipped when CSFloat went fatal in the price phase. The manual refresh
+  follows the same rule.
+- `src/server/sold.ts` — the recently-sold reference: CSFloat's weighted
+  lower median over 90 days, weight = recency (half-life 14 d) × float
+  closeness (Gaussian, 0.15 × the wear band's width, floor 0.01), confidence
+  from Σweights; Steam's volume-weighted median of the stored daily 24 h
+  medians of 7 days (all floats). `soldReference(assetid)` gives both per venue
+  for price suggestions (#15); `primary` is only the card's pick. `src/shared/sold.ts`
+  holds `wearOf`/`wearBand` and the types.
 - `src/shared/fees.ts` — seller-fee math per venue and `bestCashOut()`, the
   stable "where does selling net the most" contract (EUR cents).
   `bestFromPrices()` applies it to an item's latest snapshots (lowest
