@@ -1636,3 +1636,13 @@ footer {
   border-radius: 8px;
   background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
+
+/* iOS Safari zooms into any focused field under 16px and stays zoomed, so the
+   page scrolls sideways. Only iOS needs it; elsewhere the compact sizes stay. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
