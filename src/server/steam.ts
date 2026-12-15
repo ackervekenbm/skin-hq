@@ -92,11 +92,44 @@ function probeSessionOnce(): Promise<SessionProbeState> {
 }
 
 async function runProbe(): Promise<SessionProbeState> {
-  const state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
+  let state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
+  if (state === 'dead' && steamWeb.steamId()) state = await renewOrClear()
   sessionProbe = state
   sessionProbeAt = Date.now()
-  if (state === 'dead' && steamWeb.steamId()) invalidateSession('Steam rejected the stored session')
   return state
+}
+
+// The web cookies' access token lasts about a day; the refresh token from the
+// sign-in lasts months and mints new cookies without a password or Steam Guard.
+// The session is cleared only when there is no token or Steam refuses it.
+async function renewOrClear(): Promise<SessionProbeState> {
+  const stored = loadSession()
+  if (stored?.refreshToken) {
+    try {
+      const session = new LoginSession(EAuthTokenPlatformType.MobileApp, { userAgent: steamWeb.BROWSER_UA })
+      session.refreshToken = stored.refreshToken
+      try {
+        // A renewed refresh token voids the old one, so it is saved right away.
+        await session.renewRefreshToken()
+      } catch (err) {
+        // No eresult: Steam never answered (network, outage); keep the session for the next probe.
+        if (typeof (err as { eresult?: unknown }).eresult !== 'number') {
+          console.warn('[steam] Could not renew the session, will retry', (err as Error).message)
+          return 'unknown'
+        }
+        throw err
+      }
+      const cookies = await session.getWebCookies()
+      steamWeb.setCookies(cookies)
+      saveSession({ ...stored, cookies, refreshToken: session.refreshToken })
+      console.info('[steam] Renewed the web session from the refresh token')
+      return 'valid'
+    } catch (err) {
+      console.warn('[steam] Steam refused the refresh token', (err as Error).message)
+    }
+  }
+  invalidateSession('Steam rejected the stored session')
+  return 'dead'
 }
 
 // Force a fresh session-validity probe: at the start of every sync, on boot
@@ -192,7 +225,7 @@ function finishLogin(session: LoginSession, accountName: string): Promise<void> 
           sessionProbe = 'valid'
           sessionProbeAt = Date.now()
           const steamid = steamWeb.steamId() ?? ''
-          saveSession({ accountName, steamid, cookies })
+          saveSession({ accountName, steamid, cookies, refreshToken: session.refreshToken })
           resolve()
         } catch (err) {
           reject(err)

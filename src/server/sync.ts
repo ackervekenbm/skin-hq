@@ -321,12 +321,12 @@ class SyncEngine {
     // Shared with the post-sell/post-cancel reconciles in listings.ts, so a
     // scheduled sync can never race a live reconcile onto Steam's market
     // endpoint — and both clear the same pending sells.
-    const res = await refreshListings()
+    let res = await refreshListings()
+    // Steam answers 404 here when it doesn't see the session: an expired one
+    // (the probe renews it) or one just issued. Re-check, then try once more.
+    if (!res.ok && res.suspectSession && (await steam.probeSessionNow()) === 'valid') res = await refreshListings()
     if (!res.ok) {
       if (res.keptPrevious) this.pushError(`listings: ${res.error}`)
-      // A hard failure here usually means the session was silently rejected;
-      // reclassify so the running sync aborts downstream.
-      if (res.suspectSession) void steam.probeSessionNow()
       // Only blank the timestamp when we actually lost the cached data. When the
       // previous listings were kept, the last successful sync still stands —
       // nulling it would make the UI claim "never synced" and trigger a needless

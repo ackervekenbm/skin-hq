@@ -177,6 +177,9 @@ db.exec(`
   addItemCol('own_seed', 'own_seed INTEGER')
   addItemCol('own_stickers', 'own_stickers TEXT')
 
+  const sessionCols = (db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>).map((c) => c.name)
+  if (!sessionCols.includes('refresh_enc')) db.exec('ALTER TABLE sessions ADD COLUMN refresh_enc TEXT')
+
   // Data fixes, each run once. 1: CSFloat snapshots held USD cents and nothing
   // marked them; prices are stored in EUR now, so drop them (each item's next
   // price pass, or a manual refresh, fetches them again in EUR).
@@ -191,27 +194,41 @@ export interface StoredSession {
   accountName: string
   steamid: string
   cookies: string[]
+  // Steam's long-lived refresh token: renews the cookies without a new sign-in.
+  refreshToken?: string | null
 }
 
 export function saveSession(session: StoredSession): void {
   db.prepare(
-    `INSERT INTO sessions (id, account_name, steamid, cookies_enc, updated_at)
-     VALUES (1, ?, ?, ?, ?)
+    `INSERT INTO sessions (id, account_name, steamid, cookies_enc, refresh_enc, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        account_name = excluded.account_name,
        steamid = excluded.steamid,
        cookies_enc = excluded.cookies_enc,
+       refresh_enc = excluded.refresh_enc,
        updated_at = excluded.updated_at`,
-  ).run(session.accountName, session.steamid, encryptSecret(JSON.stringify(session.cookies)), new Date().toISOString())
+  ).run(
+    session.accountName,
+    session.steamid,
+    encryptSecret(JSON.stringify(session.cookies)),
+    session.refreshToken ? encryptSecret(session.refreshToken) : null,
+    new Date().toISOString(),
+  )
 }
 
 export function loadSession(): StoredSession | null {
-  const row = db.prepare('SELECT account_name, steamid, cookies_enc FROM sessions WHERE id = 1').get() as
-    | { account_name: string; steamid: string; cookies_enc: string }
+  const row = db.prepare('SELECT account_name, steamid, cookies_enc, refresh_enc FROM sessions WHERE id = 1').get() as
+    | { account_name: string; steamid: string; cookies_enc: string; refresh_enc: string | null }
     | undefined
   if (!row) return null
   try {
-    return { accountName: row.account_name, steamid: row.steamid, cookies: JSON.parse(decryptSecret(row.cookies_enc)) }
+    return {
+      accountName: row.account_name,
+      steamid: row.steamid,
+      cookies: JSON.parse(decryptSecret(row.cookies_enc)),
+      refreshToken: row.refresh_enc ? decryptSecret(row.refresh_enc) : null,
+    }
   } catch (err) {
     // Usually a changed SKINHQ_SESSION_KEY: start signed out instead of crashing.
     console.warn('[db] Stored session could not be decrypted, clearing', (err as Error).message)

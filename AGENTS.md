@@ -128,7 +128,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   the built client from `dist/`. `tests/app.test.ts` serves it on a random
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
-  Tables: `sessions` (encrypted Steam cookies), plus `items` /
+  Tables: `sessions` (encrypted Steam cookies and refresh token), plus `items` /
   `price_snapshots` / `my_listings` / `pending_listings` / `purchases` / `strategies` /
   `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
   most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
@@ -154,8 +154,15 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   (Steam Guard code or phone approval entered in the UI), restore of the
   stored session, the session probe (`GET /my`), inventory (`getInventory`,
   floats pass), `sellitem`/`removelisting`/`mylistings`, and the cookie-less
-  price fetches (`fetchText`). Session cookies are stored encrypted
-  (AES-256-GCM, key from `SKINHQ_SESSION_KEY` env).
+  price fetches (`fetchText`). Session cookies and the login's
+  refresh token are stored encrypted (AES-256-GCM, key from
+  `SKINHQ_SESSION_KEY` env). A probe that finds the session rejected first
+  renews the cookies from the refresh token (`renewOrClear`:
+  `renewRefreshToken` + `getWebCookies`, the renewed token saved at once);
+  only a refusal from Steam (an `eresult`) or a missing token clears it, a
+  network failure leaves it for the next probe. A listings refresh that
+  fails on the session (Steam's `mylistings` answers 404 when it doesn't see
+  you) re-probes and tries once more.
 - `src/server/steamWeb.ts` — the Steam Community web session on native
   `fetch`: an in-memory cookie jar fed by `steam-session`'s web cookies (only
   ever sent to `https://steamcommunity.com`; `Set-Cookie` never replaces
