@@ -171,7 +171,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `fetch`: an in-memory cookie jar fed by `steam-session`'s web cookies (only
   ever sent to `https://steamcommunity.com`; `Set-Cookie` never replaces
   `steamLoginSecure`/`sessionid`), `httpJson` (GETs back off on 429/4xx/5xx
-  except 403 and follow at most 3 same-host redirects; POSTs are never
+  except 401/403 and follow at most 3 same-host redirects; POSTs are never
   retried, so a sell can't go out twice), `loggedIn()` for the probe and the
   inventory pager (`inventoryContents`, which throws rather than return a
   partial list). A login redirect or a 403 `null` inventory triggers

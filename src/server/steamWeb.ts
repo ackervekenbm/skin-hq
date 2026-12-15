@@ -196,8 +196,8 @@ export async function httpJson(method: 'get' | 'post', uri: string, opts: Reques
       throw new HttpError(res.status, body)
     }
     // Steam reports pacing as 429, or as 400/500 with an empty body; back off
-    // on 4xx/5xx. Never on 403: it is the expired-session signal.
-    if (attempt >= retries || res.status === 403) throw new HttpError(res.status, body)
+    // on 4xx/5xx. Never on 401/403: signed out, which waiting won't change.
+    if (attempt >= retries || res.status === 401 || res.status === 403) throw new HttpError(res.status, body)
     await sleep(1000 * 2 ** attempt)
   }
 }

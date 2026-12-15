@@ -184,9 +184,9 @@ describe('httpJson', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
-  it('never retries a 403', async () => {
-    routes[ORIGIN] = () => json(null, 403)
-    await expect(httpJson('get', `${ORIGIN}/x`)).rejects.toMatchObject({ status: 403, body: null })
+  it.each([403, 401])('never retries a %i', async (status) => {
+    routes[ORIGIN] = () => json(null, status)
+    await expect(httpJson('get', `${ORIGIN}/x`)).rejects.toMatchObject({ status, body: null })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
