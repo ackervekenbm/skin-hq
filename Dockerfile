@@ -1,6 +1,6 @@
 # Build stage
 # Pinned by digest so builds are reproducible; Dependabot bumps it (docker ecosystem).
-FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS build
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
 WORKDIR /app
 ARG COMMIT_SHA
 ARG BUILD_TIME
@@ -15,7 +15,7 @@ COPY . .
 RUN npm run build:client && npm run build:server
 
 # Runtime stage — the Express server serves the compiled client and the API.
-FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
