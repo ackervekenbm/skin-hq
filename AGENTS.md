@@ -311,7 +311,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
   Copies on CSFloat are skipped in `plan()`, so they neither count toward the
   fill nor as refusals.
-- `src/server/orderbook.ts` — pure decoder (`decodeOrderbook`) for one
+- `src/server/orderbook.ts` — pure decoder (`decodeOrderbook`, from the answer text) for one
   item's order book as the React market loads it: `GET /market/orderbook
   ?q=Load&qp=[730,"<market_hash_name>"]` with `x-valve-request-type:
   queryAction`, no session (`marketOrderSpread` fetches it and refuses a

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { decodeOrderbook } from '../src/server/orderbook'
 
 // The shape of GET /market/orderbook?q=Load (checked against Steam on 2026-12-15).
-const answer = (book: unknown, success: unknown = true) => ({ data: { success, data: book } })
+const answer = (book: unknown, success: unknown = true) => JSON.stringify({ data: { success, data: book } })
 
 describe('decodeOrderbook', () => {
   it('reads the book', () => {
@@ -61,8 +61,9 @@ describe('decodeOrderbook', () => {
   it.each([
     ['an unsuccessful answer', answer({ amtMaxBuyOrder: 5 }, false)],
     ['no book', answer(null)],
-    ['another shape', { success: true, amtMaxBuyOrder: 5 }],
-    ['nothing', null],
+    ['another shape', JSON.stringify({ success: true, amtMaxBuyOrder: 5 })],
+    ['JSON null', 'null'],
+    ['an HTML page', '<html>'],
   ])('returns null for %s', (_why, body) => {
     expect(decodeOrderbook(body)).toBeNull()
   })

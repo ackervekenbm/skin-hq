@@ -38,8 +38,15 @@ function num(v: unknown): number | null {
   return v
 }
 
-export function decodeOrderbook(body: unknown): Orderbook | null {
-  const outer = (body as { data?: { success?: unknown; data?: unknown } } | null)?.data
+/** The book from the answer's text; null for an unreadable or unsuccessful answer. */
+export function decodeOrderbook(text: string): Orderbook | null {
+  let body: { data?: { success?: unknown; data?: unknown } } | null
+  try {
+    body = JSON.parse(text) as typeof body
+  } catch {
+    return null
+  }
+  const outer = body?.data
   if (outer?.success !== true || typeof outer.data !== 'object' || outer.data == null) return null
   const d = outer.data as Record<string, unknown>
   const top = num(d.amtMaxBuyOrder)

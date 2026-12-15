@@ -648,13 +648,7 @@ export async function marketOrderSpread(
     retries,
     { 'x-valve-request-type': 'queryAction' },
   )
-  let body: unknown = null
-  try {
-    body = JSON.parse(text)
-  } catch {
-    /* decodeOrderbook(null) reports it */
-  }
-  const data = decodeOrderbook(body)
+  const data = decodeOrderbook(text)
   if (data == null) throw new Error(`no orderbook for '${hashName}'`)
   if (data.eCurrency != null && data.eCurrency !== currency) {
     throw new Error(`orderbook currency mismatch for '${hashName}' (${data.eCurrency} != ${currency})`)
