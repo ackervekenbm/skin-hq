@@ -18,7 +18,7 @@ import * as steam from './steam'
 //
 // A sell on Steam is not one event but two. `sellitem` accepts the request and
 // Steam holds it until you approve the sell in the Steam Mobile app; only then
-// does the asset appear in `mylistings`. Until that second event happens the
+// does the asset appear in your listings (QueryMyListings). Until that second event happens the
 // item is in limbo: not sellable, not listed.
 //
 // This module owns everything between those two events so the grid never has
@@ -54,13 +54,9 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 export type ListingsRefresh =
   | { ok: true; total: number; confirmed: string[] }
-  | {
-      ok: false
-      keptPrevious: boolean
-      error: string
-      /** True when the request itself failed, so callers can re-check the session. */
-      suspectSession: boolean
-    }
+  // The request failed; the cached listings are kept. An empty answer is real:
+  // getMyListings throws unless Steam says OK (eResult 1).
+  | { ok: false; error: string }
 
 let inflight: Promise<ListingsRefresh> | null = null
 
@@ -77,18 +73,6 @@ export function refreshListings(): Promise<ListingsRefresh> {
   const run = (async (): Promise<ListingsRefresh> => {
     try {
       const { listings } = await steam.getMyListings()
-      const previous = listMyListings().length
-      if (listings.length === 0 && previous > 0) {
-        // Steam can transiently return "no listings" (HTTP 400 / empty body)
-        // while real listings still exist — never let that wipe the table.
-        console.warn('[listings] Steam returned no listings while we had rows; keeping previous data')
-        return {
-          ok: false,
-          keptPrevious: true,
-          error: 'Steam returned no listings but we previously had some — kept previous data',
-          suspectSession: false,
-        }
-      }
       const rows: MyListingRow[] = listings.map((l) => ({
         listingid: l.listingid,
         assetid: l.assetid ?? '',
@@ -101,7 +85,7 @@ export function refreshListings(): Promise<ListingsRefresh> {
       console.info(`[listings] ${rows.length} active${confirmed.length ? `, ${confirmed.length} pending sell(s) confirmed` : ''}`)
       return { ok: true, total: rows.length, confirmed }
     } catch (err) {
-      return { ok: false, keptPrevious: true, error: (err as Error).message, suspectSession: true }
+      return { ok: false, error: (err as Error).message }
     }
   })()
   inflight = run

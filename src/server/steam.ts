@@ -713,48 +713,54 @@ export interface ListingRow {
   marketable_restriction?: number
 }
 
+type Raw = Record<string, unknown>
+const flag = (v: unknown): boolean | undefined => (v == null ? undefined : v === 1 || v === true)
+
+// One page of the new market's QueryMyListings: { data: { eResult, rgItems, cTotal } },
+// each item { listing, description, asset }. `listing` is the old mylistings
+// object (price and fees as strings, `asset.id`); the item's text sits in `description`.
+export function parseMyListingsPage(body: Raw): { total: number; rows: ListingRow[] } {
+  const data = (body.data ?? {}) as { eResult?: number; rgItems?: Raw[]; cTotal?: number | string }
+  if (data.eResult !== 1) throw new Error(`Steam did not return your market listings (eResult ${data.eResult ?? 'missing'})`)
+  const rows = (data.rgItems ?? []).map((item) => {
+    const l = (item.listing as Raw | undefined) ?? {}
+    const asset = (l.asset as Raw | undefined) ?? (item.asset as Raw | undefined) ?? {}
+    const d = (item.description as Raw | undefined) ?? {}
+    const price = Number(l.price)
+    return {
+      listingid: String(l.listingid ?? ''),
+      assetid: String(asset.id ?? asset.assetid ?? ''),
+      price_cents: Number.isInteger(price) && price > 0 ? price : undefined,
+      name: (d.name as string) ?? undefined,
+      market_hash_name: (d.market_hash_name as string) ?? undefined,
+      icon_url: (d.icon_url as string) ?? undefined,
+      tradable: flag(d.tradable),
+      marketable: flag(d.marketable),
+      marketable_restriction: d.market_marketable_restriction as number | undefined,
+    }
+  })
+  if (rows.some((r) => !r.assetid)) console.warn('[mylistings] a listing came without an asset id; its pending sell cannot be matched')
+  return { total: Number(data.cTotal ?? 0) || 0, rows }
+}
+
 export async function getMyListings(): Promise<{ total: number; listings: ListingRow[] }> {
   requireSession()
-  const pageSize = 100
-  const MAX_PAGES = 20
+  const pageSize = 50 // what Steam's own page asks for
+  const MAX_PAGES = 40
 
+  // httpJson throws on anything but a 2xx JSON answer, after its own backoff.
   const fetchPage = async (start: number): Promise<{ total: number; rows: ListingRow[] }> => {
-    // httpJson throws on anything but a 2xx JSON answer, after its own backoff.
-    const res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
-      qs: { query: '', start, count: pageSize, norender: 1 },
+    const res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/actions', {
+      qs: { q: 'QueryMyListings', qp: JSON.stringify([start, pageSize, { category: 'active', bGetAllData: true }]) },
+      headers: { 'x-valve-request-type': 'queryAction', Referer: 'https://steamcommunity.com/market/' },
     })
-    const body = res.body as {
-      success?: number | boolean
-      total_count?: number | string
-      listings?: Record<string, Record<string, unknown>>
-    }
-    if (!(body.success === 1 || body.success === true)) {
-      throw new Error('Failed to load your market listings')
-    }
-    const total =
-      typeof body.total_count === 'string' ? parseInt(body.total_count, 10) : (body.total_count as number) ?? 0
-    const rows = Object.values(body.listings ?? {}).map((l) => {
-      const asset = (l.asset as Record<string, unknown>) ?? {}
-      return {
-        listingid: String(l.listingid ?? ''),
-        assetid: (l.assetid as string) ?? String(asset.id ?? ''),
-        price_cents: typeof l.price === 'number' ? (l.price as number) : undefined,
-        name: (asset.name as string) ?? undefined,
-        market_hash_name: (asset.market_hash_name as string) ?? undefined,
-        icon_url: (asset.icon_url as string) ?? undefined,
-        tradable: asset.tradable != null ? asset.tradable === 1 : undefined,
-        marketable: asset.marketable != null ? asset.marketable === 1 : undefined,
-        marketable_restriction: asset.market_marketable_restriction as number | undefined,
-      }
-    })
-    return { total, rows }
+    return parseMyListingsPage(res.body)
   }
 
   const first = await fetchPage(0)
   const all: ListingRow[] = [...first.rows]
   let total = first.total
-  // The endpoint reports a total_count that can exceed a single page; page
-  // through until we've seen everything or hit the safety cap.
+  // Page through until we've seen everything or hit the safety cap.
   while (total > all.length && all.length % pageSize === 0 && all.length / pageSize < MAX_PAGES) {
     const page = await fetchPage(all.length)
     if (page.rows.length === 0) break
