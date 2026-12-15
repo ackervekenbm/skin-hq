@@ -306,11 +306,41 @@ describe('session renewal from the refresh token', () => {
     expect(steam.authStatus().loggedIn).toBe(true)
   })
 
-  it('signs out when Steam refuses the token, or there is none', async () => {
-    renew.result = async () => {
-      throw Object.assign(new Error('AccessDenied'), { eresult: 15 })
+  it('keeps the session on a 429 or 5xx from Steam\'s API', async () => {
+    for (const code of [429, 503]) {
+      renew.result = async () => {
+        throw Object.assign(new Error(`WebAPI error ${code}`), { code })
+      }
+      const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+      routes['https://steamcommunity.com/my'] = dead
+      await expect(steam.probeSessionNow()).resolves.toBe('unknown')
+      expect(db.clearSession).not.toHaveBeenCalled()
     }
-    for (const row of [{ ...OLD_ROW, refreshToken: 'rt-1' }, OLD_ROW]) {
+  })
+
+  it('gives up on a renewal that never answers, keeping the session', async () => {
+    vi.useFakeTimers()
+    renew.result = () => new Promise(() => {})
+    const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+    routes['https://steamcommunity.com/my'] = dead
+    const probe = steam.probeSessionNow()
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(probe).resolves.toBe('unknown')
+    expect(db.clearSession).not.toHaveBeenCalled()
+    expect(steam.authStatus().session.state).toBe('unknown')
+  })
+
+  it('signs out when Steam refuses the token (an eresult or an HTTP 4xx), or there is none', async () => {
+    const accessDenied = Object.assign(new Error('AccessDenied'), { eresult: 15 })
+    const unauthorized = Object.assign(new Error('WebAPI error 401'), { code: 401 })
+    for (const [row, error] of [
+      [{ ...OLD_ROW, refreshToken: 'rt-1' }, accessDenied],
+      [{ ...OLD_ROW, refreshToken: 'rt-1' }, unauthorized],
+      [OLD_ROW, accessDenied],
+    ] as const) {
+      renew.result = async () => {
+        throw error
+      }
       vi.clearAllMocks()
       const steam = await load(row)
       routes['https://steamcommunity.com/my'] = dead
