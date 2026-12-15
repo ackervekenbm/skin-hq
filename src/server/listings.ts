@@ -18,7 +18,7 @@ import * as steam from './steam'
 //
 // A sell on Steam is not one event but two. `sellitem` accepts the request and
 // Steam holds it until you approve the sell in the Steam Mobile app; only then
-// does the asset appear in `mylistings`. Until that second event happens the
+// does the asset appear in your listings (QueryMyListings). Until that second event happens the
 // item is in limbo: not sellable, not listed.
 //
 // This module owns everything between those two events so the grid never has

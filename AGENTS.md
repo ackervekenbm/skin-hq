@@ -153,7 +153,11 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 - `src/server/steam.ts` — Steam app logic: `login()` via `steam-session`
   (Steam Guard code or phone approval entered in the UI), restore of the
   stored session, the session probe (`GET /my`), inventory (`getInventory`,
-  floats pass), `sellitem`/`removelisting`/`mylistings`, and the cookie-less
+  floats pass), `sellitem`/`removelisting`, your listings (`getMyListings`:
+  the React market's `GET /market/actions?q=QueryMyListings&qp=[start, 50,
+  {category: 'active', bGetAllData: true}]` with `x-valve-request-type:
+  queryAction`, parsed by `parseMyListingsPage`; anything but `eResult` 1
+  throws; the old `/market/mylistings` is gone, 404 for everyone), and the cookie-less
   price fetches (`fetchText`). Session cookies and the login's
   refresh token are stored encrypted (AES-256-GCM, key from
   `SKINHQ_SESSION_KEY` env). A probe that finds the session rejected first
@@ -162,8 +166,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   only a refusal from Steam (an `eresult`, or an HTTP 4xx other than 429)
   or a missing token clears it; a network failure, a 429/5xx or no answer
   within 20 s leaves it for the next probe. A listings refresh that
-  fails on the session (Steam's `mylistings` answers 404 when it doesn't see
-  you) re-probes and tries once more.
+  fails on the session re-probes and tries once more.
 - `src/server/steamWeb.ts` — the Steam Community web session on native
   `fetch`: an in-memory cookie jar fed by `steam-session`'s web cookies (only
   ever sent to `https://steamcommunity.com`; `Set-Cookie` never replaces

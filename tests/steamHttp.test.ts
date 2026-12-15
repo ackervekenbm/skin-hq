@@ -350,3 +350,55 @@ describe('session renewal from the refresh token', () => {
     }
   })
 })
+
+describe('my listings from the new market', () => {
+  const item = (n: number) => ({
+    listing: { listingid: `L${n}`, price: '150', steam_fee: '7', publisher_fee: '15', currencyid: 2003, asset: { appid: 730, contextid: '2', id: `A${n}`, amount: '1' } },
+    description: { name: `Skin ${n}`, market_hash_name: `Skin ${n} (Field-Tested)`, icon_url: 'icon', tradable: 1, marketable: true },
+  })
+  const page = (items: unknown[], cTotal: number, eResult = 1) => ({ data: { eResult, rgItems: items, cTotal } })
+
+  it('maps a page onto listing rows', async () => {
+    const steam = await load()
+    expect(steam.parseMyListingsPage(page([item(1)], 1))).toEqual({
+      total: 1,
+      rows: [
+        {
+          listingid: 'L1',
+          assetid: 'A1',
+          price_cents: 150,
+          name: 'Skin 1',
+          market_hash_name: 'Skin 1 (Field-Tested)',
+          icon_url: 'icon',
+          tradable: true,
+          marketable: true,
+          marketable_restriction: undefined,
+        },
+      ],
+    })
+  })
+
+  it('refuses an answer without eResult 1 instead of reporting no listings', async () => {
+    const steam = await load()
+    expect(() => steam.parseMyListingsPage(page([], 0, 21))).toThrow(/eResult 21/)
+    expect(() => steam.parseMyListingsPage({})).toThrow(/eResult missing/)
+  })
+
+  it('asks /market/actions page by page as a query action', async () => {
+    const steam = await load()
+    const all = Array.from({ length: 60 }, (_, i) => item(i))
+    routes['https://steamcommunity.com/market/actions'] = (url) => {
+      const [start, count] = JSON.parse(url.searchParams.get('qp') ?? '[]') as [number, number]
+      return json(page(all.slice(start, start + count), all.length))
+    }
+    const { total, listings } = await steam.getMyListings()
+    expect(total).toBe(60)
+    expect(listings.map((l) => l.assetid)).toEqual(all.map((_, i) => `A${i}`))
+    const calls = callsTo('https://steamcommunity.com/market/actions')
+    expect(calls).toHaveLength(2)
+    const [url, init] = calls[0]
+    expect(url.searchParams.get('q')).toBe('QueryMyListings')
+    expect(JSON.parse(url.searchParams.get('qp') ?? '')).toEqual([0, 50, { category: 'active', bGetAllData: true }])
+    expect(header(init, 'x-valve-request-type')).toBe('queryAction')
+  })
+})
