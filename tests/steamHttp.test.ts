@@ -401,6 +401,7 @@ describe('my listings from the new market', () => {
     expect(JSON.parse(url.searchParams.get('qp') ?? '')).toEqual([0, 50, { category: 'active', bGetAllData: true }])
     expect(header(init, 'x-valve-request-type')).toBe('queryAction')
   })
+})
 
 describe('order book', () => {
   const book = (eCurrency: number) => json({ data: { success: true, data: { amtMaxBuyOrder: 11, amtMinSellOrder: 12, eCurrency, cBuyOrders: 3, cSellOrders: 4, rgCompactBuyOrders: [11, 3] } } })
