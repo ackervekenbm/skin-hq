@@ -4,7 +4,7 @@
 import { EAuthSessionGuardType, EAuthTokenPlatformType, LoginSession } from 'steam-session'
 import type { StartSessionResponse } from 'steam-session/dist/interfaces-external'
 import { clearSession, getItem, listItems, loadSession, pruneItemsExcept, saveSession, upsertItems } from './db'
-import { decodeSsrOrderbook } from './orderbook'
+import { decodeOrderbook } from './orderbook'
 import { attachedFromDescriptions, inspectFromProperties, type OwnItemFloat } from './floats'
 import { unlockDate } from './locks'
 import * as steamWeb from './steamWeb'
@@ -585,14 +585,14 @@ export interface SteamPriceOverview {
   volume: number | null
 }
 
-async function fetchText(url: string, qs: Record<string, unknown> = {}, retries = 3): Promise<string> {
+async function fetchText(url: string, qs: Record<string, unknown> = {}, retries = 3, headers: Record<string, string> = {}): Promise<string> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(qs)) {
     if (v != null) u.searchParams.set(k, String(v))
   }
   let lastErr: Error | null = null
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*' } })
+    const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*', ...headers } })
     if (res.status === 429) {
       lastErr = new Error('HTTP error 429')
       await sleep(1000 * 2 ** attempt)
@@ -636,21 +636,20 @@ export interface MarketOrderSpread {
   buy_levels: Array<[number, number]>
 }
 
-// Steam now renders the market as a React SSR app that embeds the full order
-// book in its `renderContext` payload (see orderbook.ts), so fetch the listing
-// page and decode that block instead of hunting item_nameid.
+// The exact item's order book, as Steam's own market page loads it (see orderbook.ts).
 export async function marketOrderSpread(
   hashName: string,
   currency = CURRENCY_EUR,
   retries = 3,
 ): Promise<MarketOrderSpread> {
-  const page = await fetchText(
-    `https://steamcommunity.com/market/listings/${APPID}/${encodeURIComponent(hashName)}/`,
-    { country: 'US', currency },
+  const text = await fetchText(
+    'https://steamcommunity.com/market/orderbook',
+    { q: 'Load', qp: JSON.stringify([APPID, hashName]) },
     retries,
+    { 'x-valve-request-type': 'queryAction' },
   )
-  const data = decodeSsrOrderbook(page, hashName, APPID)
-  if (data == null) throw new Error(`no embedded orderbook for '${hashName}'`)
+  const data = decodeOrderbook(text)
+  if (data == null) throw new Error(`no orderbook for '${hashName}'`)
   if (data.eCurrency != null && data.eCurrency !== currency) {
     throw new Error(`orderbook currency mismatch for '${hashName}' (${data.eCurrency} != ${currency})`)
   }

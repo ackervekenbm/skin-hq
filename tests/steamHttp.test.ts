@@ -402,3 +402,31 @@ describe('my listings from the new market', () => {
     expect(header(init, 'x-valve-request-type')).toBe('queryAction')
   })
 })
+
+describe('order book', () => {
+  const book = (eCurrency: number) => json({ data: { success: true, data: { amtMaxBuyOrder: 11, amtMinSellOrder: 12, eCurrency, cBuyOrders: 3, cSellOrders: 4, rgCompactBuyOrders: [11, 3] } } })
+
+  it('asks /market/orderbook for the exact item as a query action', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/orderbook'] = () => book(3)
+    await expect(steam.marketOrderSpread('AK-47 | Redline (Field-Tested)')).resolves.toEqual({
+      lowest_sell_cents: 12,
+      sell_count: 4,
+      highest_buy_cents: 11,
+      buy_count: 3,
+      buy_levels: [[11, 3]],
+    })
+    const [[url, init]] = callsTo('https://steamcommunity.com/market/orderbook')
+    expect(url.searchParams.get('q')).toBe('Load')
+    expect(JSON.parse(url.searchParams.get('qp') ?? '')).toEqual([730, 'AK-47 | Redline (Field-Tested)'])
+    expect(header(init, 'x-valve-request-type')).toBe('queryAction')
+  })
+
+  it('refuses a book in another currency or an unreadable answer', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/orderbook'] = () => book(1)
+    await expect(steam.marketOrderSpread('X')).rejects.toThrow(/currency mismatch/)
+    routes['https://steamcommunity.com/market/orderbook'] = () => new Response('<html>', { status: 200 })
+    await expect(steam.marketOrderSpread('X')).rejects.toThrow(/no orderbook/)
+  })
+})

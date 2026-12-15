@@ -179,8 +179,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 - `src/server/price.ts` — pluggable price providers. Interface:
   `{ name, getItem(hash, { detail? }) }`; an `ItemPrice` with `fatal` means
   the provider can't answer anything else this pass, and the sync skips it
-  with one phase error. Steam combines `priceoverview` with the SSR orderbook
-  (`marketOrderSpread`). CSFloat is registered only with `CSFLOAT_API_KEY`;
+  with one phase error. Steam combines `priceoverview` with the orderbook
+  (`marketOrderSpread`, see `orderbook.ts`). CSFloat is registered only with `CSFLOAT_API_KEY`;
   its requests go through `csfloatRequest` (`csfloat.ts`); retryable errors (429 with `Retry-After`, 5xx/timeouts) vs terminal ones
   (401/403, unreadable answers); the 3rd item in a row it can't answer is
   fatal; `detail` (the manual refresh) never waits or retries and adds the
@@ -311,13 +311,15 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
   Copies on CSFloat are skipped in `plan()`, so they neither count toward the
   fill nor as refusals.
-- `src/server/orderbook.ts` — pure decoder for the order book that Steam's
-  React SSR listing page embeds in its `renderContext` payload, including the
-  `rgCompactBuyOrders` depth as `buyLevels`, which is `[]` (so no dump)
-  unless every price and quantity is a positive integer, prices strictly
-  fall and the first one is `amtMaxBuyOrder` (the classic
-  `Market_LoadOrderSpread` HTML globals and the `itemordershistogram`
-  endpoint that needs `item_nameid` are both gone).
+- `src/server/orderbook.ts` — pure decoder (`decodeOrderbook`, from the answer text) for one
+  item's order book as the React market loads it: `GET /market/orderbook
+  ?q=Load&qp=[730,"<market_hash_name>"]` with `x-valve-request-type:
+  queryAction`, no session (`marketOrderSpread` fetches it and refuses a
+  non-EUR book). It reads the `rgCompactBuyOrders` depth as `buyLevels`,
+  which is `[]` (so no dump) unless every price and quantity is a positive
+  integer, prices strictly fall and the first one is `amtMaxBuyOrder`. The
+  listing page is no use: `/market/listings/730/<name>` redirects to the
+  skin's group page (`G…`, all wears), which embeds one default wear's book.
 - `src/server/locks.ts` — pure: when a temporarily locked item becomes
   marketable (`unlockDate`, from the owner text's `[date]` token or its
   "Tradable/Marketable After" date text, read in UTC), stored as `unlocks_at` in the item's
