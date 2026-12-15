@@ -26,6 +26,7 @@ export type SessionProbeState = 'valid' | 'dead' | 'throttled' | 'unknown'
 // app idles.
 const PROBE_TTL_MS = Number(process.env.SKINHQ_PROBE_TTL_MS ?? 10 * 60_000)
 const PROBE_TIMEOUT_MS = 10_000
+const RENEW_TIMEOUT_MS = 20_000
 
 let sessionProbe: SessionProbeState = 'unknown'
 let sessionProbeAt = 0
@@ -92,11 +93,48 @@ function probeSessionOnce(): Promise<SessionProbeState> {
 }
 
 async function runProbe(): Promise<SessionProbeState> {
-  const state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
+  let state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
+  // The renewal's HTTP client has no time limit of its own; a hung call must not hold every later probe.
+  if (state === 'dead' && steamWeb.steamId()) state = await withTimeout(renewOrClear(), RENEW_TIMEOUT_MS).catch(() => 'unknown' as const)
   sessionProbe = state
   sessionProbeAt = Date.now()
-  if (state === 'dead' && steamWeb.steamId()) invalidateSession('Steam rejected the stored session')
   return state
+}
+
+// The web cookies' access token lasts about a day; the refresh token from the
+// sign-in lasts months and mints new cookies without a password or Steam Guard.
+// The session is cleared only when there is no token or Steam refuses it.
+async function renewOrClear(): Promise<SessionProbeState> {
+  const stored = loadSession()
+  if (stored?.refreshToken) {
+    try {
+      const session = new LoginSession(EAuthTokenPlatformType.MobileApp, { userAgent: steamWeb.BROWSER_UA })
+      session.refreshToken = stored.refreshToken
+      try {
+        // A renewed refresh token voids the old one, so it is saved right away.
+        await session.renewRefreshToken()
+      } catch (err) {
+        // Neither an eresult nor an HTTP 4xx (429 aside): Steam never answered (network,
+        // outage), so keep the session for the next probe.
+        const { eresult, code } = err as { eresult?: unknown; code?: unknown }
+        const refused = typeof code === 'number' && code >= 400 && code < 500 && code !== 429
+        if (typeof eresult !== 'number' && !refused) {
+          console.warn('[steam] Could not renew the session, will retry', (err as Error).message)
+          return 'unknown'
+        }
+        throw err
+      }
+      const cookies = await session.getWebCookies()
+      steamWeb.setCookies(cookies)
+      saveSession({ ...stored, cookies, refreshToken: session.refreshToken })
+      console.info('[steam] Renewed the web session from the refresh token')
+      return 'valid'
+    } catch (err) {
+      console.warn('[steam] Steam refused the refresh token', (err as Error).message)
+    }
+  }
+  invalidateSession('Steam rejected the stored session')
+  return 'dead'
 }
 
 // Force a fresh session-validity probe: at the start of every sync, on boot
@@ -192,7 +230,7 @@ function finishLogin(session: LoginSession, accountName: string): Promise<void> 
           sessionProbe = 'valid'
           sessionProbeAt = Date.now()
           const steamid = steamWeb.steamId() ?? ''
-          saveSession({ accountName, steamid, cookies })
+          saveSession({ accountName, steamid, cookies, refreshToken: session.refreshToken })
           resolve()
         } catch (err) {
           reject(err)
@@ -681,20 +719,10 @@ export async function getMyListings(): Promise<{ total: number; listings: Listin
   const MAX_PAGES = 20
 
   const fetchPage = async (start: number): Promise<{ total: number; rows: ListingRow[] }> => {
-    let res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
+    // httpJson throws on anything but a 2xx JSON answer, after its own backoff.
+    const res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
       qs: { query: '', start, count: pageSize, norender: 1 },
     })
-    if (res.status !== 200) {
-      // Steam's mylistings endpoint can transiently return HTTP 400 (empty body)
-      // when the account is being paced. One short retry, then a clear error.
-      await sleep(3000)
-      res = await steamWeb.httpJson('get', 'https://steamcommunity.com/market/mylistings/render/', {
-        qs: { query: '', start, count: pageSize, norender: 1 },
-      })
-    }
-    if (res.status !== 200) {
-      throw new Error('Steam rejected the listings request (HTTP ' + res.status + ') — temporary, will retry next sync')
-    }
     const body = res.body as {
       success?: number | boolean
       total_count?: number | string

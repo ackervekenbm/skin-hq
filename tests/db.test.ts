@@ -379,6 +379,14 @@ describe('sales', () => {
 })
 
 describe('loadSession', () => {
+  it('keeps the refresh token encrypted next to the cookies', () => {
+    db.saveSession({ accountName: 'me', steamid: '76561198000000000', cookies: ['a=b'], refreshToken: 'rt-secret' })
+    expect(db.loadSession()?.refreshToken).toBe('rt-secret')
+    expect(JSON.stringify(db.db.prepare('SELECT * FROM sessions').get())).not.toContain('rt-secret')
+    db.saveSession({ accountName: 'me', steamid: '76561198000000000', cookies: ['a=b'] })
+    expect(db.loadSession()?.refreshToken).toBeNull()
+  })
+
   it('clears a session stored under another key instead of throwing', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     db.saveSession({ accountName: 'me', steamid: '76561198000000000', cookies: ['a=b'] })

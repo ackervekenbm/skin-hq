@@ -19,6 +19,21 @@ const db = vi.hoisted(() => ({
 }))
 vi.mock('../src/server/db', () => db)
 
+// The refresh-token renewal: a stand-in LoginSession whose Steam answers the test sets.
+const renew = vi.hoisted(() => ({ result: async (): Promise<string | undefined> => undefined }))
+vi.mock('steam-session', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LoginSession: class {
+    refreshToken: string | undefined
+    async renewRefreshToken() {
+      this.refreshToken = (await renew.result()) ?? this.refreshToken
+    }
+    async getWebCookies() {
+      return ['steamLoginSecure=76561198000000000%7C%7Cfresh', 'sessionid=new']
+    }
+  },
+}))
+
 // A row saved by the steamcommunity-based version: steam-session's MobileApp web cookies.
 const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiI3NjU2MTE5ODAwMDAwMDAwMCJ9.c2ln'
 const OLD_ROW = { accountName: 'bram', steamid: '76561198000000000', cookies: [`steamLoginSecure=76561198000000000%7C%7C${JWT}`, 'sessionid=abc'] }
@@ -260,5 +275,78 @@ describe('session probe', () => {
     routes['https://steamcommunity.com/my'] = () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/' } })
     await expect(steam.probeSessionNow()).resolves.toBe('unknown')
     expect(steam.authStatus().loggedIn).toBe(true)
+  })
+})
+
+describe('session renewal from the refresh token', () => {
+  const dead = () => new Response(null, { status: 302, headers: { location: 'https://steamcommunity.com/login/home/?goto=%2Fmy' } })
+
+  it('swaps a rejected session for fresh cookies and stores the renewed token', async () => {
+    renew.result = async () => 'rt-2'
+    const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+    routes['https://steamcommunity.com/my'] = dead
+    await expect(steam.probeSessionNow()).resolves.toBe('valid')
+    expect(db.clearSession).not.toHaveBeenCalled()
+    expect(db.saveSession).toHaveBeenCalledWith({
+      ...OLD_ROW,
+      cookies: ['steamLoginSecure=76561198000000000%7C%7Cfresh', 'sessionid=new'],
+      refreshToken: 'rt-2',
+    })
+    expect(steam.authStatus().loggedIn).toBe(true)
+  })
+
+  it('keeps the session when Steam could not be reached, to retry later', async () => {
+    renew.result = async () => {
+      throw new Error('socket hang up')
+    }
+    const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+    routes['https://steamcommunity.com/my'] = dead
+    await expect(steam.probeSessionNow()).resolves.toBe('unknown')
+    expect(db.clearSession).not.toHaveBeenCalled()
+    expect(steam.authStatus().loggedIn).toBe(true)
+  })
+
+  it('keeps the session on a 429 or 5xx from Steam\'s API', async () => {
+    for (const code of [429, 503]) {
+      renew.result = async () => {
+        throw Object.assign(new Error(`WebAPI error ${code}`), { code })
+      }
+      const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+      routes['https://steamcommunity.com/my'] = dead
+      await expect(steam.probeSessionNow()).resolves.toBe('unknown')
+      expect(db.clearSession).not.toHaveBeenCalled()
+    }
+  })
+
+  it('gives up on a renewal that never answers, keeping the session', async () => {
+    vi.useFakeTimers()
+    renew.result = () => new Promise(() => {})
+    const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+    routes['https://steamcommunity.com/my'] = dead
+    const probe = steam.probeSessionNow()
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(probe).resolves.toBe('unknown')
+    expect(db.clearSession).not.toHaveBeenCalled()
+    expect(steam.authStatus().session.state).toBe('unknown')
+  })
+
+  it('signs out when Steam refuses the token (an eresult or an HTTP 4xx), or there is none', async () => {
+    const accessDenied = Object.assign(new Error('AccessDenied'), { eresult: 15 })
+    const unauthorized = Object.assign(new Error('WebAPI error 401'), { code: 401 })
+    for (const [row, error] of [
+      [{ ...OLD_ROW, refreshToken: 'rt-1' }, accessDenied],
+      [{ ...OLD_ROW, refreshToken: 'rt-1' }, unauthorized],
+      [OLD_ROW, accessDenied],
+    ] as const) {
+      renew.result = async () => {
+        throw error
+      }
+      vi.clearAllMocks()
+      const steam = await load(row)
+      routes['https://steamcommunity.com/my'] = dead
+      await expect(steam.probeSessionNow()).resolves.toBe('dead')
+      expect(db.clearSession).toHaveBeenCalled()
+      expect(steam.authStatus().loggedIn).toBe(false)
+    }
   })
 })
