@@ -461,7 +461,7 @@ export function csfloatGrid(rows: CsfloatListingRow[]): CsfloatGrid | null {
 
 // ── Watch loop ─────────────────────────────────────────────────────────────
 
-const POLL_MIN = Number(process.env.SKINHQ_CSFLOAT_POLL_MIN ?? 5)
+const POLL_MIN = Number(process.env.SKINHQ_CSFLOAT_POLL_MIN || 5)
 const MAX_DELAY_MS = 60 * 60_000
 
 /** The wait before the next poll: the base after a success, doubled on a 429, the cap after a rejected key, the rest of a pause. */

@@ -214,17 +214,18 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 // Every currently-stale hash is priced in one pass; no per-pass cap. Pacing
 // and the 429 abort keep long drains Steam-friendly, and the stale gate makes
 // later passes cheap once the backlog is covered.
-const PRICE_DELAY_MS = Number(process.env.SYNC_PRICE_DELAY_MS ?? 1000)
+const PRICE_DELAY_MS = Number(process.env.SYNC_PRICE_DELAY_MS || 1000)
 // Steam's price endpoint throttles aggressively (undocumented, burst-based).
 // 6h keeps normal usage comfortably under it; override with SYNC_PRICE_FRESH_MS.
-const PRICE_FRESH_MS = Number(process.env.SYNC_PRICE_FRESH_MS ?? 6 * 60 * 60_000)
-const PRICE_429_ABORT = Number(process.env.SYNC_PRICE_429_ABORT ?? 3)
+const PRICE_FRESH_MS = Number(process.env.SYNC_PRICE_FRESH_MS || 6 * 60 * 60_000)
+const PRICE_429_ABORT = Number(process.env.SYNC_PRICE_429_ABORT || 3)
 // How often the server auto-syncs on its own (inventory, listings, prices) so
 // an always-on deployment stays current without a manual "Sync now". 0 = no
 // scheduled syncs. Syncs never overlap: a tick that lands while one is running
 // is skipped, and the price phase is stale-gated (PRICE_FRESH_MS), so frequent
 // cadences are cheap.
-export const AUTO_SYNC_MIN = Number(process.env.SYNC_INTERVAL_MIN ?? 60)
+// `||`, not `??`, on every setting: compose passes an unset one as an empty string.
+export const AUTO_SYNC_MIN = Number(process.env.SYNC_INTERVAL_MIN || 60)
 // Sales history (CSFloat) is fetched for at most SALES_PER_PASS items per sync,
 // each item at most once per SALES_FRESH_MS.
 const SALES_PER_PASS = 40

@@ -13,7 +13,7 @@ function loadKey(): Buffer {
     throw new Error('SKINHQ_SESSION_KEY is required in production; see .env.example')
   }
 
-  const keyFile = path.resolve(process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data'), '.dev-session-key')
+  const keyFile = path.resolve(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'), '.dev-session-key')
   try {
     return createHash('sha256').update(readFileSync(keyFile, 'utf8').trim()).digest()
   } catch {

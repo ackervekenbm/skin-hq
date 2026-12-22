@@ -13,8 +13,8 @@ startAutoSync()
 startCsfloatWatch(() => sync.status().running)
 
 const distDir = path.resolve(process.cwd(), 'dist')
-const port = Number(process.env.PORT ?? 3000)
-const host = process.env.HOST ?? '127.0.0.1'
+const port = Number(process.env.PORT || 3000)
+const host = process.env.HOST || '127.0.0.1'
 
 app.listen(port, host, () => {
   if (existsSync(path.join(distDir, 'index.html'))) {
