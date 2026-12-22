@@ -9,7 +9,7 @@ import type { Strategy, StrategyRow } from '../shared/strategy'
 
 export type { StrategyRow }
 
-const dataDir = path.resolve(process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data'))
+const dataDir = path.resolve(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'))
 mkdirSync(dataDir, { recursive: true })
 
 export const db = new Database(path.join(dataDir, 'skin-hq.db'))

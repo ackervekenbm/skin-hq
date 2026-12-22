@@ -44,11 +44,11 @@ const RECONCILE_BACKOFF = 1.4
 // still being offered for sale. Steam mobile confirmations land in seconds to
 // a couple of minutes; an asset Steam still wants to sell after this window was
 // almost certainly never committed to the market.
-const DECLINE_GRACE_MS = Number(process.env.SKINHQ_DECLINE_GRACE_MS ?? 90_000)
+const DECLINE_GRACE_MS = Number(process.env.SKINHQ_DECLINE_GRACE_MS || 90_000)
 
 // Absolute lifetime of a pending sell. Bounds the "awaiting approval" state so
 // a confirmation that is neither approved nor rejected stops blocking the item.
-const PENDING_TTL_MS = Number(process.env.SKINHQ_PENDING_TTL_MS ?? 30 * 60_000)
+const PENDING_TTL_MS = Number(process.env.SKINHQ_PENDING_TTL_MS || 30 * 60_000)
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
