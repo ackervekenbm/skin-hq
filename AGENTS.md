@@ -4,7 +4,7 @@ A local, single-user Counter-Strike 2 listing workspace. It pulls your CS2
 inventory, shows Steam + third-party market prices and liquidity, and lets
 you manage Steam Market listings via a **semi-auto** workflow — listing
 actions are prepared by the app but confirmed by you on your phone in the
-Steam Mobile app. No maFile, no 2FA/Steam Guard automation.
+Steam Mobile app (CSFloat listings go live without that step). No maFile, no 2FA/Steam Guard automation.
 
 One npm package: Express + better-sqlite3 backend (`src/server/`), React +
 Vite frontend (`src/client/`), code shared by both in `src/shared/`.
