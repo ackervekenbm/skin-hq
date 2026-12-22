@@ -252,6 +252,26 @@ describe('buildGrid price sources', () => {
   })
 })
 
+describe('buildGrid price age', () => {
+  const ageOf = (...rows: PriceSnapshotRow[]) => {
+    dbMock.listItems.mockReturnValue([itemRow({ assetid: 'A1' })])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['AK-47 | Vulcan', new Map(rows.map((r) => [r.provider, r]))]]), latestAt: null })
+    const at = buildGrid().items[0].pricesSyncedAt
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(), latestAt: null })
+    return at
+  }
+  const skinport = steamSnapshot({ provider: 'skinport', fetched_at: '2026-09-21T00:00:00Z' })
+
+  it("is Steam's, also when another source was refreshed later", () => {
+    expect(ageOf(steamSnapshot(), skinport)).toBe('2026-09-20T00:00:00Z')
+  })
+
+  it('never comes from a failed fetch', () => {
+    expect(ageOf(steamSnapshot({ had_error: 1 }), skinport)).toBe('2026-09-21T00:00:00Z')
+    expect(ageOf(steamSnapshot({ had_error: 1 }))).toBeNull()
+  })
+})
+
 describe('buildGrid pending sells', () => {
   beforeEach(() => {
     dbMock.listItems.mockReturnValue([])
