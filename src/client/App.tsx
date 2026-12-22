@@ -1263,7 +1263,7 @@ export default function App() {
               </div>
             )
           })()}
-          {steamBox && priceable && (sellPrices[current.assetid] ?? '').trim() !== '' && typedAsk == null && (
+          {steamBox && priceable && typedAsk == null && !/^\s*€?\s*(\d+[.,]|0?|[.,])\s*$/.test(sellPrices[current.assetid] ?? '') && (
             <p className="hint hint-err">Type an amount like 12,50 or 1234,50 (1,234 could mean two things).</p>
           )}
           {steamBox && priceable && (

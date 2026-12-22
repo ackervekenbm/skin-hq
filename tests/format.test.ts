@@ -51,6 +51,8 @@ describe('eurosToCents', () => {
     expect(eurosToCents('12.50')).toBe(1250)
     expect(eurosToCents('12,50')).toBe(1250)
     expect(eurosToCents('0.99')).toBe(99)
+    expect(eurosToCents(',50')).toBe(50)
+    expect(eurosToCents('.5')).toBe(50)
   })
 
   it('strips euro signs and whitespace', () => {

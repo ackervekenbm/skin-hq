@@ -16,7 +16,7 @@ const EUROS = /^(?:(\d+)|(\d{1,3}(?:([.,])\d{3})(?:\3\d{3})*)(?!\3)(?=[.,]))(?:[
  * must never guess.
  */
 export function eurosToCents(input: string): number | null {
-  const m = EUROS.exec(input.replace(/[€\s]/g, ''))
+  const m = EUROS.exec(input.replace(/[€\s]/g, '').replace(/^(?=[.,]\d)/, '0'))
   if (!m) return null
   const cents = Number((m[1] ?? m[2]).replace(/[.,]/g, '')) * 100 + Number((m[4] ?? '').padEnd(2, '0'))
   return cents > 0 ? cents : null
