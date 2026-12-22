@@ -11,9 +11,9 @@ const dbMock = vi.hoisted(() => ({
   getCsfloatListing: vi.fn(),
 }))
 const listingsMock = vi.hoisted(() => ({
-  clearPendingSell: vi.fn(),
   forgetListing: vi.fn(),
   markPendingSell: vi.fn(),
+  pendingByAssetId: vi.fn(() => new Map()),
   refreshListings: vi.fn(async () => ({ ok: true })),
 }))
 const steamMock = vi.hoisted(() => ({
@@ -41,12 +41,34 @@ beforeEach(() => {
 describe('sellAndTrack', () => {
   it('marks an accepted sell as pending, and leaves a refused one alone', async () => {
     expect(await sellAndTrack('A1', '2', 900)).toEqual(accepted)
-    expect(listingsMock.clearPendingSell).toHaveBeenCalledWith('A1')
     expect(listingsMock.markPendingSell).toHaveBeenCalledWith({ assetid: 'A1', market_hash_name: 'AK', price_cents: 900 })
 
     vi.clearAllMocks()
     steamMock.sellItem.mockResolvedValue({ success: false, needs_mobile_confirmation: false, is_pending: false, message: 'no' })
     expect((await sellAndTrack('A1', '2', 900)).success).toBe(false)
+    expect(listingsMock.markPendingSell).not.toHaveBeenCalled()
+  })
+
+  it('watches a sell whose answer was lost like an accepted one, and says so', async () => {
+    steamMock.sellItem.mockRejectedValue(new Error('timed out'))
+    expect(await sellAndTrack('A1', '2', 900)).toMatchObject({ success: false, unknown: true, message: 'timed out: check Steam Mobile before selling it again' })
+    expect(listingsMock.markPendingSell).toHaveBeenCalledWith({ assetid: 'A1', market_hash_name: 'AK', price_cents: 900 })
+  })
+
+  it('keeps the item waiting, at its first price, when Steam says an earlier sell still awaits approval', async () => {
+    steamMock.sellItem.mockResolvedValue({ success: false, needs_mobile_confirmation: false, is_pending: true, message: 'You already have a listing for this item pending confirmation.' })
+    listingsMock.pendingByAssetId.mockReturnValueOnce(new Map([['A1', { price_cents: 700 }]]))
+    expect((await sellAndTrack('A1', '2', 900)).success).toBe(false)
+    expect(listingsMock.markPendingSell).toHaveBeenLastCalledWith({ assetid: 'A1', market_hash_name: 'AK', price_cents: 700 })
+    await sellAndTrack('A1', '2', 900)
+    expect(listingsMock.markPendingSell).toHaveBeenLastCalledWith({ assetid: 'A1', market_hash_name: 'AK', price_cents: null })
+  })
+
+  it('throws without a session: nothing was sold, so nothing is watched', async () => {
+    for (const message of ['Not logged in to Steam', 'Not Logged In']) {
+      steamMock.sellItem.mockRejectedValue(new Error(message))
+      await expect(sellAndTrack('A1', '2', 900)).rejects.toThrow(message)
+    }
     expect(listingsMock.markPendingSell).not.toHaveBeenCalled()
   })
 
@@ -90,9 +112,17 @@ describe('relist', () => {
     expect(refused).toMatchObject({ step: 'sell', success: false })
     expect('message' in refused && refused.message).toMatch(/cancelled.*price too low.*not listed now/)
 
-    steamMock.sellItem.mockRejectedValue(new Error('session expired'))
+    steamMock.sellItem.mockRejectedValue(new Error('Not Logged In'))
     const thrown = await relist('L1', 'A1', 1100)
-    expect('message' in thrown && thrown.message).toMatch(/cancelled.*session expired.*not listed now/)
+    expect('message' in thrown && thrown.message).toMatch(/cancelled.*Not Logged In.*not listed now/)
+  })
+
+  it("doesn't claim the item is unlisted when the new sell's answer was lost", async () => {
+    steamMock.sellItem.mockRejectedValue(new Error('timed out'))
+    const r = await relist('L1', 'A1', 1100)
+    expect(r).toMatchObject({ step: 'sell', success: false, unknown: true })
+    expect('message' in r && r.message).toMatch(/cancelled.*timed out.*check Steam Mobile/)
+    expect('message' in r && r.message).not.toMatch(/not listed now/)
   })
 
   it('still sells when the context refresh fails, from the stored context', async () => {

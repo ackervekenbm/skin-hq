@@ -142,6 +142,14 @@ describe('pending_listings', () => {
     expect(pending[0].price_cents).toBe(900)
   })
 
+  it('starts the wait over when a retry supersedes an old attempt', () => {
+    db.upsertPendingListing(row({ assetid: 'OLD' }))
+    db.db.prepare("UPDATE pending_listings SET created_at = '2026-01-01T00:00:00.000Z' WHERE assetid = 'OLD'").run()
+    db.upsertPendingListing(row({ assetid: 'OLD' }))
+    const age = Date.now() - Date.parse(db.listPendingListings().find((p) => p.assetid === 'OLD')!.created_at)
+    expect(age).toBeLessThan(60_000)
+  })
+
   it('resets a declined row to awaiting when the item is listed again', () => {
     db.upsertPendingListing(row())
     db.setPendingListingState(['P1'], 'declined')
