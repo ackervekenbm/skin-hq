@@ -281,7 +281,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`
   adds it as `portfolio`); a purchase without a price is cost, not P&L.
 - `src/server/selling.ts` — `sellAndTrack()` (sell + pending-sell bookkeeping,
-  used by `/api/sell`) and `relist()` (`/api/relist`: check the listing is
+  used by `/api/sell` and Dump; a timeout, 5xx or unreadable 2xx may have sold,
+  so the item is marked pending and the result is `unknown`; a 4xx is a refusal) and `relist()` (`/api/relist`: check the listing is
   that asset, cancel, re-read inventory contexts, pause, sell from the
   asset's current context; a failed re-sell reports that the item is now
   unlisted). Both refuse, before changing anything, an asset with a
@@ -305,9 +306,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   or the item has an awaiting pending sell; `/api/sell` and `/api/relist`
   answer 409 while a dump runs (`dumpRunning`). Sells go through
   `sellAndTrack` with `RELIST_GAP_MS` before each. A no-session throw stops
-  the batch (rest `aborted`); any other throw (timeout, garbled answer) may
-  have sold, so the copy is marked pending and reported `unknown`; two
-  refusals or unknowns in a row stop it. `src/shared/dump.ts` holds
+  the batch (rest `aborted`); two refusals or unknowns in a row stop it. `src/shared/dump.ts` holds
   `DUMP_MAX`, the default gap and the `DumpResult` type. Assumes a EUR wallet.
   Copies on CSFloat are skipped in `plan()`, so they neither count toward the
   fill nor as refusals.

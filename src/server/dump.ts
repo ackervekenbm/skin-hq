@@ -9,8 +9,8 @@
 import { getItem, listMyListings, type ItemRow } from './db'
 import { steamNetFromBuyerPrice } from './fees'
 import { isSteamId } from './guard'
-import { markPendingSell, pendingByAssetId } from './listings'
-import { csfloatBlock, RELIST_GAP_MS, sellAndTrack, sleep } from './selling'
+import { pendingByAssetId } from './listings'
+import { csfloatBlock, noSession, RELIST_GAP_MS, sellAndTrack, sleep } from './selling'
 import * as steam from './steam'
 import { sync } from './sync'
 import { belowMarket, DUMP_MAX, type DumpResult } from '../shared/dump'
@@ -191,21 +191,15 @@ export async function dump(body: DumpBody): Promise<{ market_hash_name: string; 
           results.push({ assetid: item.assetid, status: 'listed', bid_cents: fill!, net_cents: book.net_cents, needs_mobile_confirmation: sold.needs_mobile_confirmation })
           continue
         }
-        results.push({ assetid: item.assetid, status: 'failed', message: sold.message ?? 'Steam refused the listing' })
-        if (++strikes >= 2) stop = 'stopped after Steam refused two sells in a row'
+        // sellAndTrack already watches an unknown one, so it cannot be dumped again until it resolves.
+        results.push({ assetid: item.assetid, status: sold.unknown ? 'unknown' : 'failed', message: sold.message ?? 'Steam refused the listing' })
+        if (++strikes >= 2) stop = sold.unknown ? 'stopped after two sells in a row went wrong' : 'stopped after Steam refused two sells in a row'
       } catch (err) {
+        if (!noSession(err)) throw err
+        // Refused before or at Steam's door: nothing was sold, and nothing more will be.
         const message = (err as Error).message
-        if (/not logged in/i.test(message)) {
-          // Refused before or at Steam's door: nothing was sold, and nothing more will be.
-          results.push({ assetid: item.assetid, status: 'failed', message })
-          stop = `stopped: ${message}`
-          continue
-        }
-        // A timeout or a garbled answer: Steam may have taken the sell. Watch it
-        // like an accepted one, so it cannot be dumped again until it resolves.
-        markPendingSell({ assetid: item.assetid, market_hash_name: item.market_hash_name, price_cents: book.net_cents })
-        results.push({ assetid: item.assetid, status: 'unknown', message: `${message}: check Steam Mobile before dumping again` })
-        if (++strikes >= 2) stop = 'stopped after two sells in a row went wrong'
+        results.push({ assetid: item.assetid, status: 'failed', message })
+        stop = `stopped: ${message}`
       }
     }
     return { market_hash_name: r.name, results }

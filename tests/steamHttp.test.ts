@@ -128,6 +128,20 @@ describe('market POSTs', () => {
     expect(callsTo('https://steamcommunity.com/market/sellitem/')).toHaveLength(1)
   })
 
+  it('takes a 4xx without JSON as a refusal: Steam did not take the sell', async () => {
+    const steam = await load()
+    routes['https://steamcommunity.com/market/sellitem/'] = () => new Response('<html>Forbidden</html>', { status: 403 })
+    await expect(steam.sellItem('123', 150)).resolves.toMatchObject({ success: false, message: 'HTTP error 403' })
+  })
+
+  it('treats a 2xx sell answer it cannot read as lost, not as refused', async () => {
+    const steam = await load()
+    for (const answer of [() => new Response('<html>ok</html>'), () => json([])]) {
+      routes['https://steamcommunity.com/market/sellitem/'] = answer
+      await expect(steam.sellItem('123', 150)).rejects.toThrow('Steam sent an unreadable answer')
+    }
+  })
+
   it('does not retry a sell that failed on the network', async () => {
     const steam = await load()
     routes['https://steamcommunity.com/market/sellitem/'] = () => {

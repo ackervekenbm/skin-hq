@@ -117,11 +117,6 @@ export function markPendingSell(input: { assetid: string; market_hash_name: stri
   ensureReconciler()
 }
 
-/** Forget a pending sell so the item can be listed again (retry after a decline). */
-export function clearPendingSell(assetid: string): void {
-  deletePendingListings([assetid])
-}
-
 /** The two moments a pending sell's watch hinges on, for the UI's countdown. */
 export function pendingDeadlines(createdAt: string): { checks_at: string; gives_up_at: string } {
   const t = new Date(createdAt).getTime()
