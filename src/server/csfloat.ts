@@ -5,6 +5,8 @@
 // stall/trades poller and the selling routes (csfloatSelling.ts) all go
 // through csfloatRequest, so they share one retry policy and one cooldown.
 
+import { sleep } from './sleep'
+
 export const CSFLOAT_API = 'https://csfloat.com/api/v1'
 
 export type CSFloatAnswer =
@@ -29,8 +31,6 @@ const CSFLOAT_MAX_429_RETRIES = 2
 // How long every reader stays away after a 429 without Retry-After, or a rejected key.
 const COOLDOWN_429_MS = 60_000
 const COOLDOWN_KEY_MS = 60 * 60_000
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** CSFloat answers come as `{ data: [...] }` or a bare array; anything else is null. */
 export function rowsOf<T>(body: unknown): T[] | null {

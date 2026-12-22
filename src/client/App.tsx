@@ -2,45 +2,20 @@
 // All rights reserved.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  baseName,
-  centsToEuros,
-  eurosToCents,
-  formatAmount,
-  formatAutoSyncMin,
-  formatClock,
-  formatEuro,
-  formatFloat,
-  formatGridPrice,
-  formatUnlock,
-  formatUsd,
-  isStatTrak,
-  parseStickers,
-  quickPrices,
-  relTime,
-  wearOf,
-  type GridPrice,
-  type StickerRef,
-} from './format'
-import { Clock } from './Clock'
+import { CSFLOAT_OFF, eurosToCents, formatAutoSyncMin, formatEuro, relTime } from './format'
 import { api } from './api'
-import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
-import { PriceTable } from './PriceTable'
-import { SoldLine } from './SoldLine'
-import { SoldTable } from './SoldTable'
-import type { SoldReference } from '../shared/sold'
-import { PurchaseEditor, type Purchase } from './PurchaseEditor'
+import { PortfolioBar } from './PortfolioBar'
+import { ItemCard } from './ItemCard'
+import { DetailModal } from './DetailModal'
 import { PurchaseImport } from './PurchaseImport'
-import { DumpDialog } from './DumpDialog'
-import { DUMP_MAX, type DumpResult } from '../shared/dump'
+import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
-import { StrategyPicker } from './StrategyPicker'
-import { StrategyNote, StrategyTags } from './StrategyNote'
-import type { PremiumGap, Strategy, TraderSuggestion } from '../shared/strategy'
-import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
+import { VENUE_LABEL, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
-import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type PendingView } from './itemState'
-import { CsfloatBox, CsfloatTodoBanner, type CsfloatInfo, type CsfloatItemState } from './Csfloat'
+import { canSell, cardTime, itemState, resolvedSells } from './itemState'
+import { CsfloatTodoBanner } from './Csfloat'
+// Types only: nothing of the server ends up in the bundle.
+import type { GridItem, GridResponse, SyncStatus } from '../server/sync'
 
 interface AuthStatus {
   loggedIn: boolean
@@ -55,96 +30,6 @@ type LoginResponse =
   | { loggedIn: true; steamid: string }
   | { needsApproval: true }
   | { needsCode: true; guard: 'email' | 'mobile'; emaildomain?: string }
-
-interface GridItem {
-  assetid: string
-  contextid: string
-  name: string
-  market_hash_name: string
-  icon_url: string
-  marketable: boolean
-  marketable_restriction?: string | null
-  unlocks_at?: string | null
-  rarity: { internal_name: string | null; name: string | null; rank: number } | null
-  own: { float_value: number; paint_seed: number; stickers: string | null } | null
-  prices: Record<string, GridPrice>
-  listing: { listingid: string; price_cents: number | null } | null
-  pending: PendingView | null
-  pricesSyncedAt: string | null
-  purchase?: Purchase | null
-  sold?: SoldReference | null
-  csfloat?: CsfloatItemState | null
-  strategy?: Strategy | null
-  strategy_scope?: 'asset' | 'name' | null
-  dump_candidate?: boolean
-  suggestion?: TraderSuggestion | null
-  premium_gap?: PremiumGap | null
-}
-
-interface SyncStatus {
-  running: boolean
-  startedAt: string | null
-  phase: 'idle' | 'inventory' | 'listings' | 'prices' | 'sales'
-  current: number
-  total: number
-  last: { inventory: string | null; listings: string | null; prices: string | null; sales?: string | null }
-  errors: string[]
-  blockMessage?: string | null
-  completedRuns?: number
-  autoSyncMin?: number | null
-}
-
-interface GridResponse {
-  refreshedAt: string | null
-  counts: { inventory: number; marketable: number; listed: number; pending: number; csfloat_listed?: number }
-  sync: SyncStatus
-  items: GridItem[]
-  providers: string[]
-  portfolio?: PortfolioSummary
-  /** Selling on CSFloat; null without CSFLOAT_API_KEY. */
-  csfloat?: CsfloatInfo | null
-}
-
-const money = (cents: number | null | undefined): string | null => (cents != null ? formatAmount(cents) : null)
-
-const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
-
-/** "CSFloat nets 4.2% more than Steam." for the detail view; null with a single venue. */
-function verdictText(best: BestCashOut | null): string | null {
-  if (!best?.runnerUp || best.deltaPercent == null) return null
-  const wallet = best.venue === 'steam' || best.runnerUp === 'steam' ? ' (before wallet-vs-cash trade-offs)' : ''
-  return best.deltaPercent === 0
-    ? `${VENUE_LABEL[best.venue]} and ${VENUE_LABEL[best.runnerUp]} net the same${wallet}.`
-    : `${VENUE_LABEL[best.venue]} nets ${best.deltaPercent.toFixed(1)}% more than ${VENUE_LABEL[best.runnerUp]}${wallet}.`
-}
-
-interface CompareSide {
-  provider: Venue
-  lowest_cents: number | null
-  net_cents: number | null
-  median_cents: number | null
-  volume: number | null
-  sell_count: number | null
-  buy_count: number | null
-  highest_buy_cents: number | null
-  float_value: number | null
-  paint_seed: number | null
-  stickers: StickerRef[] | null
-  error?: string
-  fetched_at: string | null
-}
-
-interface CompareRow {
-  hash: string
-  name: string
-  icon_url: string
-  listed: boolean
-  listing_price_cents: number | null
-  steam: CompareSide
-  csfloat: CompareSide | null
-  skinport: CompareSide | null
-  best: BestCashOut | null
-}
 
 interface LogLine {
   kind: 'ok' | 'warn' | 'err'
@@ -175,15 +60,10 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>('all')
   const [sellPrices, setSellPrices] = useState<Record<string, string>>({})
-  const [compare, setCompare] = useState<CompareRow | null>(null)
-  const [compareLoading, setCompareLoading] = useState(false)
   const [detail, setDetail] = useState<GridItem | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
   const [dismissedErrors, setDismissedErrors] = useState<string[]>([])
   const [sellingIds, setSellingIds] = useState<string[]>([])
-  // The copies the Dump box in the detail view is selling, or null when it is closed.
-  const [dumpIds, setDumpIds] = useState<string[] | null>(null)
-  const [venue, setVenue] = useState<'steam' | 'csfloat'>('steam')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
     let saved: string | null = null
@@ -350,7 +230,6 @@ export default function App() {
     setLoginError(null)
     setGrid(null)
     setDetail(null)
-    setCompare(null)
     setDismissedErrors([])
     setSellingIds([])
     pushLog('ok', 'Logged out')
@@ -392,60 +271,7 @@ export default function App() {
     }
   }, [refreshGrid])
 
-  const loadCompare = useCallback(
-    async (hash: string) => {
-      setCompareLoading(true)
-      try {
-        const r = await api<{ compare: CompareRow | null }>(`/api/compare?hash=${encodeURIComponent(hash)}`)
-        setCompare(r.compare)
-      } catch (err) {
-        pushLog('err', `compare: ${(err as Error).message}`)
-      } finally {
-        setCompareLoading(false)
-      }
-    },
-    [pushLog],
-  )
-
-  function openDetail(item: GridItem) {
-    setCompare(null)
-    setVenue('steam')
-    setDetail(item)
-    setDumpIds(null)
-    openHash.current = item.market_hash_name
-    void loadCompare(item.market_hash_name)
-  }
-
-  const closeDetail = useCallback(() => {
-    setDetail(null)
-    setCompare(null)
-    openHash.current = null
-  }, [])
-
-  // Which item the detail view shows, so a refresh that finishes after you
-  // moved on doesn't paint its prices into another item.
-  const openHash = useRef<string | null>(null)
-  const [refreshingPrices, setRefreshingPrices] = useState(false)
-  // Bumped after every manual refresh so the detail view's sold table fetches again.
-  const [soldRev, setSoldRev] = useState(0)
-  async function refreshItemPrices(item: GridItem) {
-    setRefreshingPrices(true)
-    try {
-      const r = await api<{ compare: CompareRow | null; errors: string[] }>('/api/price/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ hash: item.market_hash_name }),
-      })
-      if (openHash.current === item.market_hash_name) setCompare(r.compare)
-      for (const e of r.errors) pushLog('warn', `prices ${item.name}: ${e}`)
-      if (r.errors.length === 0) pushLog('ok', `prices ${item.name}: refreshed`)
-      await refreshGrid({ silent: true })
-    } catch (err) {
-      pushLog('err', `prices ${item.name}: ${(err as Error).message}`)
-    } finally {
-      setRefreshingPrices(false)
-      setSoldRev((n) => n + 1)
-    }
-  }
+  const closeDetail = useCallback(() => setDetail(null), [])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -681,610 +507,8 @@ export default function App() {
     }
   }
 
-  function marketIcon(item: GridItem): string {
-    if (!item.icon_url) return ''
-    return `https://community.cloudflare.steamstatic.com/economy/image/${item.icon_url}`
-  }
-
-  const renderCard = (item: GridItem) => {
-    const wear = wearOf(item.market_hash_name)
-    const st = isStatTrak(item.name, item.market_hash_name)
-    const state = itemState(item)
-    const steam = item.prices.steam
-    const csfloat = item.prices.csfloat
-    const skinport = item.prices.skinport
-    const best = bestFromPrices(item.prices)
-    const stickers = parseStickers(csfloat?.stickers)
-    const ownStickersRaw = item.own
-      ? (() => {
-          try {
-            return JSON.parse(item.own.stickers ?? 'null')
-          } catch {
-            return null
-          }
-        })()
-      : null
-    const ownStickerCount =
-      ownStickersRaw && Array.isArray(ownStickersRaw.stickers) ? ownStickersRaw.stickers.length : 0
-    const stickerCount = item.own ? ownStickerCount : stickers.length
-    const isCharm = /^charm \|/i.test(item.name) || /^charm \|/i.test(item.market_hash_name)
-    const charmPattern = ownStickersRaw?.keychains?.length ? ownStickersRaw.keychains[0].pattern : null
-    const ownStickersArr =
-      ownStickersRaw && Array.isArray(ownStickersRaw.stickers)
-        ? (ownStickersRaw.stickers as Array<{ stickerId: number; slot: number; wear?: number; name?: string | null; image?: string | null }>)
-        : []
-    const ownKeychainsArr =
-      ownStickersRaw && Array.isArray(ownStickersRaw.keychains)
-        ? (ownStickersRaw.keychains as Array<{
-            stickerId: number
-            slot: number
-            pattern?: number
-            name?: string | null
-            image?: string | null
-            steam_cents?: number | null
-            csfloat_cents?: number | null
-            steam_median_cents?: number | null
-            steam_buy_cents?: number | null
-            steam_buy_count?: number | null
-            steam_volume?: number | null
-          }>)
-        : []
-    const showFloat = isCharm ? false : item.own ? item.own.float_value != null : csfloat?.float_value != null
-    const showSeed = isCharm ? false : item.own ? item.own.paint_seed != null : csfloat?.paint_seed != null
-    const showIdentity = isCharm || showFloat || showSeed
-    return (
-      <article className="item-card" key={item.assetid}>
-        <div className="c-head">
-          <h3 className="c-title">
-            {baseName(item.name)}
-            {st && <span className="stat-badge">StatTrak</span>}
-          </h3>
-          <StrategyTags item={item} />
-        </div>
-
-        <div className="c-body">
-          <div className="c-id">
-            <div className="c-img">
-              <img src={marketIcon(item)} alt="" loading="lazy" />
-            </div>
-            {showIdentity && (
-              <div className="c-float">
-                {wear && <span className="wear-badge">{wear}</span>}
-                {isCharm ? (
-                  <div className="c-frow">
-                    <span className="k">Pattern</span>
-                    <span className="fv own-float">{charmPattern ?? '—'}</span>
-                  </div>
-                ) : (
-                  <>
-                    {showFloat && (
-                      <div className="c-frow">
-                        <span className="k">Float</span>
-                        <span className={`fv${item.own ? ' own-float' : ''}`}>
-                          {item.own ? formatFloat(item.own.float_value) : formatFloat(csfloat?.float_value)}
-                        </span>
-                      </div>
-                    )}
-                    {showSeed && (
-                      <div className="c-frow">
-                        <span className="k">Seed</span>
-                        <span className="fv">{item.own ? item.own.paint_seed ?? '—' : csfloat?.paint_seed ?? '—'}</span>
-                      </div>
-                    )}
-                  </>
-                )}
-                {stickerCount > 0 && <span className="vol">{stickerCount} sticker{stickerCount > 1 ? 's' : ''}</span>}
-              </div>
-            )}
-          </div>
-
-          <div className="c-prices">
-            <section className="c-sec">
-              <h4>Steam</h4>
-              <div className="c-row">
-                <span className="k" title="Current lowest listed price">
-                  Floor
-                </span>
-                <span className="v price">{formatGridPrice(steam)}</span>
-              </div>
-              {(steam?.median_cents != null || steam?.volume != null) && (
-                <div className="c-row sub">
-                  <span className="k" title="Median of Steam sales in the last 24 h, all floats">
-                    Median
-                  </span>
-                  <span className="v price">{steam?.median_cents != null ? formatAmount(steam.median_cents) : '—'}</span>
-                  {steam?.volume != null && <span className="vol">×{steam.volume}</span>}
-                </div>
-              )}
-              {steam?.highest_buy_cents != null && (
-                <div className="c-row sub">
-                  <span className="k" title="Best current buy offer">
-                    Buy depth
-                  </span>
-                  <span className="v">{formatAmount(steam.highest_buy_cents)}</span>
-                  {steam?.buy_count != null && <span className="vol">×{steam.buy_count}</span>}
-                </div>
-              )}
-            </section>
-            <section className="c-sec">
-              <h4>Other markets</h4>
-              <div className="c-row">
-                <span className="k">CSFloat</span>
-                <span className="v price">{formatGridPrice(csfloat)}</span>
-              </div>
-              <div className="c-row">
-                <span className="k">Skinport</span>
-                <span className="v price">{formatGridPrice(skinport)}</span>
-              </div>
-              {best?.runnerUp && (
-                <div className="c-row sub c-best">
-                  <span className="k" title="Most you'd receive after each market's seller fee (Steam pays out wallet money)">
-                    Best net
-                  </span>
-                  <span className="v">
-                    {formatAmount(best.net_cents)} · {VENUE_LABEL[best.venue]}
-                  </span>
-                </div>
-              )}
-              <SoldLine sold={item.sold} />
-            </section>
-          </div>
-        </div>
-
-        {!isCharm && (ownStickersArr.length > 0 || ownKeychainsArr.length > 0) && (
-          <div className="c-subrows">
-            <span className="c-subrows-label">Attached</span>
-            {ownKeychainsArr.map((k, i) => (
-              <div className="c-subrow" key={`ck-${k.stickerId}-${i}`}>
-                <div className="sub-head">
-                  <span className="sub-name">Charm | {k.name ?? `#${k.stickerId}`}</span>
-                </div>
-                <div className="sub-body">
-                  <div className="c-id">
-                    <div className="c-img">{k.image && <img src={k.image} alt="" loading="lazy" />}</div>
-                    <div className="c-float">
-                      <div className="c-frow">
-                        <span className="k">Pattern</span>
-                        <span className="fv own-float">{k.pattern ?? '—'}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <section className="c-sec">
-                    <h4>Steam</h4>
-                    <div className="c-row">
-                      <span className="k" title="Current lowest listed price">
-                        Floor
-                      </span>
-                      <span className="v price">{k.steam_cents != null ? formatAmount(k.steam_cents) : '—'}</span>
-                    </div>
-                    {(k.steam_median_cents != null || k.steam_volume != null) && (
-                      <div className="c-row sub">
-                        <span className="k" title="Median of sales in the last 24h">
-                          Median
-                        </span>
-                        <span className="v price">
-                          {k.steam_median_cents != null ? formatAmount(k.steam_median_cents) : '—'}
-                        </span>
-                        {k.steam_volume != null && <span className="vol">×{k.steam_volume}</span>}
-                      </div>
-                    )}
-                    {k.steam_buy_cents != null && (
-                      <div className="c-row sub">
-                        <span className="k" title="Best current buy offer">
-                          Buy depth
-                        </span>
-                        <span className="v">{formatAmount(k.steam_buy_cents)}</span>
-                        {k.steam_buy_count != null && <span className="vol">×{k.steam_buy_count}</span>}
-                      </div>
-                    )}
-                  </section>
-                  <section className="c-sec">
-                    <h4>CSFloat</h4>
-                    <div className="c-row">
-                      <span className="k">Floor</span>
-                      <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents) : '—'}</span>
-                    </div>
-                  </section>
-                </div>
-              </div>
-            ))}
-            {ownStickersArr.map((s, i) => (
-              <div className="c-subrow" key={`cs-${s.stickerId}-${i}`}>
-                <div className="sub-head">
-                  <span className="sub-name">Sticker | {s.name ?? `#${s.stickerId}`}</span>
-                </div>
-                <div className="sub-body sub-body--narrow">
-                  <div className="c-id">
-                    <div className="c-img">{s.image && <img src={s.image} alt="" loading="lazy" />}</div>
-                    <div className="c-float">
-                      <div className="c-frow">
-                        <span className="k">Slot</span>
-                        <span className="fv">{s.slot}</span>
-                      </div>
-                      {s.wear != null && s.wear > 0 && (
-                        <div className="c-frow">
-                          <span className="k">Wear</span>
-                          <span className="fv">worn</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="c-foot">
-          <p
-            className="muted c-synced"
-            title={item.pricesSyncedAt ? `Prices synced ${new Date(item.pricesSyncedAt).toLocaleString()}` : 'No price snapshots yet'}
-          >
-            {state === 'awaiting' ? (
-              <span className="pending-note" title="Steam is holding this sell until you approve it in the Steam Mobile app">
-                Approve in Steam Mobile
-                {item.pending && <Clock>{(now) => ` · ${formatClock(now - new Date(item.pending!.created_at).getTime())}`}</Clock>}
-              </span>
-            ) : state === 'restricted' ? (
-              <span title={item.unlocks_at ? `Sellable from ${new Date(item.unlocks_at).toLocaleString()}` : undefined}>
-                unlocks {item.unlocks_at ? formatUnlock(item.unlocks_at) : 'later'}
-              </span>
-            ) : (
-              `prices synced ${item.pricesSyncedAt != null ? relTime(item.pricesSyncedAt) : 'never'}`
-            )}
-          </p>
-          <div className="c-foot-right">
-            <span className={`badge${stateTone(state)}`}>
-              {state === 'csfloat_listed' && item.csfloat
-                ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}${grid?.csfloat ? ` (≈ ${formatEuro(Math.round(item.csfloat.price_usd_cents / grid.csfloat.eur_usd))})` : ''}`
-                : ITEM_STATE_LABEL[state]}
-            </span>
-            <button className="btn btn-primary" onClick={() => openDetail(item)}>
-              {state === 'csfloat_sold'
-                ? 'Deliver'
-                : state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
-                ? 'Manage listing'
-                : state === 'rejected'
-                  ? 'Try again'
-                  : state === 'restricted'
-                    ? 'Details'
-                    : 'Sell'}
-            </button>
-          </div>
-        </div>
-      </article>
-    )
-  }
-
-  const renderDetailModal = (item: GridItem) => {
-    const current = grid?.items.find((i) => i.assetid === item.assetid) ?? item
-    const state = itemState(current)
-    const sellable = canSell(current)
-    const listed = canCancel(current) && current.listing != null
-    const priceable = sellable || listed
-    const submit = () => void (listed ? doRelist(current) : doSell(current))
-    const onCsfloat = state.startsWith('csfloat_')
-    const shownVenue = onCsfloat ? 'csfloat' : sellable ? venue : 'steam'
-    const steamBox = shownVenue === 'steam'
-    const chips = quickPrices(current.prices.steam)
-    const typedAsk = eurosToCents(sellPrices[current.assetid] ?? '')
-    const wear = wearOf(item.market_hash_name)
-    const st = isStatTrak(item.name, item.market_hash_name)
-    const isCharm = /^charm \|/i.test(item.name) || /^charm \|/i.test(item.market_hash_name)
-    const idParts: string[] = []
-    if (!isCharm) {
-      if (item.own?.float_value != null) idParts.push(`Float ${formatFloat(item.own.float_value)}`)
-      if (item.own?.paint_seed != null) idParts.push(`Seed ${item.own.paint_seed}`)
-    }
-    let stickerCount = 0
-    try {
-      const own = item.own?.stickers ? (JSON.parse(item.own.stickers) as { stickers?: unknown[] }) : null
-      if (own && Array.isArray(own.stickers)) stickerCount = own.stickers.length
-    } catch {
-      /* ignore malformed sticker payloads */
-    }
-    if (stickerCount === 0) stickerCount = parseStickers(item.prices.csfloat?.stickers).length
-    return (
-      <div className="modal-panel" role="dialog" aria-modal="true" aria-label={item.name} onClick={(e) => e.stopPropagation()}>
-        <div className="detail-head">
-          <div className="detail-img">
-            <img src={marketIcon(item)} alt="" loading="lazy" />
-          </div>
-          <div className="detail-title">
-            <h2>{item.name}</h2>
-            <div className="detail-meta">
-              {wear && <span className="wear-badge">{wear}</span>}
-              {st && <span className="stat-badge">StatTrak</span>}
-              {item.rarity?.name && <span className="badge">{item.rarity.name}</span>}
-            </div>
-            <p className="muted mono">{item.market_hash_name}</p>
-            {(idParts.length > 0 || stickerCount > 0) && (
-              <p className="muted detail-id">
-                {idParts.join(' · ')}
-                {stickerCount > 0 && `${idParts.length > 0 ? ' · ' : ''}${stickerCount} sticker${stickerCount > 1 ? 's' : ''} attached`}
-              </p>
-            )}
-            {(() => {
-              const copies = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name)
-              return (
-                <StrategyPicker
-                  key={current.assetid}
-                  assetid={current.assetid}
-                  strategy={current.strategy ?? null}
-                  scope={current.strategy_scope ?? null}
-                  copies={copies.length}
-                  overrides={copies.filter((i) => i.strategy_scope === 'asset').length}
-                  onSaved={() => void loadGrid()}
-                />
-              )
-            })()}
-          </div>
-          <button className="btn btn-icon modal-close" aria-label="Close" onClick={closeDetail}>
-            ×
-          </button>
-        </div>
-
-        <div className="detail-body">
-          <PurchaseEditor key={current.assetid} item={current} onSaved={() => void loadGrid()} />
-          <div className="detail-refresh">
-            <span className="muted">
-              {compare?.steam.fetched_at ? `Prices from ${relTime(compare.steam.fetched_at)}` : 'No prices fetched yet'}
-            </span>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => void refreshItemPrices(item)}
-              disabled={refreshingPrices}
-              title="Fetch this item's prices from every price source now"
-            >
-              {refreshingPrices ? 'Refreshing…' : 'Refresh prices'}
-            </button>
-          </div>
-          {!compare ? (
-            <p className="muted">{compareLoading ? 'Loading prices…' : 'No price data for this item yet.'}</p>
-          ) : (
-            <>
-              {verdictText(compare.best) && <p className="verdict">{verdictText(compare.best)}</p>}
-              <div className="compare-cols">
-                <PriceTable
-                  title={`Steam (${compare.listed ? 'listed' : 'not listed'})`}
-                  rows={[
-                    ['Floor (buyer pays)', money(compare.steam.lowest_cents)],
-                    ['Volume 24h', compare.steam.volume],
-                    ['Top buy order', money(compare.steam.highest_buy_cents)],
-                    ['Buy order quantity', compare.steam.buy_count],
-                  ]}
-                  net={['Net after ~15% fee', compare.steam.net_cents]}
-                  error={compare.steam.error}
-                />
-                <PriceTable
-                  title="CSFloat cash-out"
-                  rows={[
-                    ['Floor (buyer pays)', money(compare.csfloat?.lowest_cents)],
-                    [<span title="Fetched with the Refresh prices button only">Top buy order (on refresh)</span>, money(compare.csfloat?.highest_buy_cents)],
-                    ['Float ref', formatFloat(compare.csfloat?.float_value)],
-                    ['Paint seed', compare.csfloat?.paint_seed],
-                    ['Stickers', compare.csfloat?.stickers?.map((s) => (s.slot > 0 ? `[${s.slot}] ` : '') + s.name).join(', ') || null],
-                  ]}
-                  net={['Net after 2% fee', compare.csfloat?.net_cents ?? null]}
-                  error={compare.csfloat?.error}
-                  empty={compare.csfloat ? undefined : grid && !grid.providers.includes('csfloat') ? CSFLOAT_OFF : 'No CSFloat data synced for this item yet.'}
-                />
-                <PriceTable
-                  title="Skinport cash-out"
-                  rows={[
-                    ['Floor (buyer pays)', money(compare.skinport?.lowest_cents)],
-                    ['Listings', compare.skinport?.sell_count],
-                    ['Median price', money(compare.skinport?.median_cents)],
-                  ]}
-                  net={['Net after 8% fee', compare.skinport?.net_cents ?? null]}
-                  error={compare.skinport?.error}
-                  empty={compare.skinport ? undefined : 'No Skinport data synced for this item yet.'}
-                />
-              </div>
-              <p className="muted footnote">
-                All prices in EUR; CSFloat converted from USD at the ECB daily rate (or FX_EUR_USD while it can't be fetched).
-                Steam proceeds stay in your wallet (not cash); CSFloat and Skinport pay out cash.
-              </p>
-            </>
-          )}
-          <SoldTable
-            key={`${current.assetid}-${soldRev}`}
-            assetid={current.assetid}
-            empty={grid && !grid.providers.includes('csfloat') ? CSFLOAT_OFF : 'No sales recorded yet.'}
-          />
-        </div>
-
-        <div className="modal-sell">
-          <div className="c-status">
-            <span className={`badge${stateTone(state)}`}>{ITEM_STATE_LABEL[state]}</span>
-            {(() => {
-              // Steam's listing price, like the sell box, is what you receive; buyers pay Steam's fee on top.
-              const ask = state === 'listed' ? current.listing?.price_cents : state === 'awaiting' ? current.pending?.price_cents : null
-              return ask != null ? (
-                <span className="mono price">
-                  you get {formatEuro(ask)} · buyers see {formatEuro(steamBuyerPriceFromSeller(ask))}
-                </span>
-              ) : null
-            })()}
-          </div>
-
-          {state === 'awaiting' && current.pending && (
-            <p className="hint" aria-live="off">
-              Steam is holding this sell until you approve it in the Steam Mobile app. Nothing is live on the market yet, and
-              this card updates by itself once you do.{' '}
-              <Clock>
-                {(now) => {
-                  const p = current.pending!
-                  const at = (iso: string) => new Date(iso).getTime()
-                  return (
-                    <>
-                      <span className="mono">Waiting {formatClock(now - at(p.created_at))}.</span>
-                      {p.checks_at && p.gives_up_at && (
-                        <>
-                          {' '}
-                          {now < at(p.checks_at)
-                            ? `The app asks Steam whether it went through in ${formatClock(at(p.checks_at) - now)}`
-                            : 'The app is checking with Steam'}
-                          , and stops waiting in {formatClock(at(p.gives_up_at) - now)}.
-                        </>
-                      )}
-                    </>
-                  )
-                }}
-              </Clock>
-            </p>
-          )}
-          {state === 'restricted' && (
-            <p className="hint">
-              Steam doesn't let you sell this on the Market yet
-              {current.unlocks_at
-                ? `: it unlocks ${formatUnlock(current.unlocks_at)} (${new Date(current.unlocks_at).toLocaleString()}).`
-                : '.'}
-            </p>
-          )}
-          {state === 'rejected' && (
-            <div className="hint hint-warn retry">
-              <p>
-                That sell wasn't approved in Steam Mobile: it was declined there, or the confirmation expired (Steam doesn't say
-                which). Nothing was listed and the item is available again.
-              </p>
-              {current.pending?.price_cents != null && (
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => void doSell(current, current.pending?.price_cents ?? undefined)}
-                  disabled={sellingIds.includes(current.assetid)}
-                >
-                  Retry at {formatEuro(current.pending.price_cents)}
-                </button>
-              )}
-            </div>
-          )}
-
-          {((sellable && grid?.csfloat) || onCsfloat) && (
-            <div className="venue-switch" role="group" aria-label="Sell on">
-              {(['steam', 'csfloat'] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`btn btn-sm ${shownVenue === v ? 'btn-primary' : 'btn-ghost'}`}
-                  aria-pressed={shownVenue === v}
-                  disabled={v === 'steam' ? onCsfloat : !grid?.csfloat}
-                  onClick={() => setVenue(v)}
-                >
-                  {v === 'steam' ? 'Steam' : 'CSFloat'}
-                </button>
-              ))}
-            </div>
-          )}
-          {shownVenue === 'csfloat' && (
-            <CsfloatBox key={current.assetid} item={current} info={grid?.csfloat ?? null} log={pushLog} refresh={() => refreshGrid()} />
-          )}
-
-          {steamBox && priceable && (
-            <StrategyNote
-              item={current}
-              listed={listed}
-              onFill={(cents) => setSellPrices((prev) => ({ ...prev, [current.assetid]: centsToEuros(cents) }))}
-            />
-          )}
-          {steamBox && priceable && chips.length > 0 && (
-            <div className="quick-prices">
-              <span className="quick-prices-label">Quick ask · you get / buyers see</span>
-              {chips.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  title={chip.title}
-                  onClick={() =>
-                    setSellPrices((prev) => ({
-                      ...prev,
-                      [current.assetid]: centsToEuros(chip.cents),
-                    }))
-                  }
-                >
-                  {chip.label}
-                  <span className="quick-price-value">{formatEuro(chip.cents)}</span>
-                  <span className="quick-price-buyer" aria-label={`buyers see ${formatEuro(chip.buyerCents)}`}>
-                    / {formatEuro(chip.buyerCents)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {steamBox && (
-          <div className="sell-row">
-            <input
-              placeholder={listed ? 'New ask in €' : sellable ? 'Your ask in €' : '—'}
-              value={sellPrices[current.assetid] ?? ''}
-              onChange={(e) => setSellPrices((prev) => ({ ...prev, [current.assetid]: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') submit()
-              }}
-              disabled={!priceable || sellingIds.includes(current.assetid)}
-              inputMode="decimal"
-              autoComplete="off"
-              aria-label="Your ask price in euros"
-            />
-            {priceable && (
-              <button
-                className="btn btn-primary"
-                onClick={submit}
-                disabled={sellingIds.includes(current.assetid)}
-                title={listed ? 'Cancel the current listing and list it again at this price' : undefined}
-              >
-                {sellingIds.includes(current.assetid) ? 'Sending…' : listed ? 'Relist' : state === 'rejected' ? 'Try again' : 'Sell'}
-              </button>
-            )}
-            {canCancel(current) && current.listing && (
-              <button className="btn btn-ghost" onClick={() => void doCancel(current.listing?.listingid ?? '')}>
-                Cancel listing
-              </button>
-            )}
-          </div>
-          )}
-          {(() => {
-            // The box stays open after the dump, when the copies are no longer sellable, to show the outcome.
-            if (dumpIds) {
-              const copies = (grid?.items ?? []).filter((i) => dumpIds.includes(i.assetid))
-              return <DumpDialog key={dumpIds.join(',')} ids={dumpIds} items={copies} onClose={() => setDumpIds(null)} onDone={(r, name) => void dumpDone(r, name)} />
-            }
-            if (!steamBox || !sellable || current.prices.steam?.highest_buy_cents == null) return null
-            const all = (grid?.items ?? []).filter((i) => i.market_hash_name === current.market_hash_name && canSell(i) && i.assetid !== current.assetid)
-            const copies = [current, ...all].slice(0, DUMP_MAX)
-            const total = all.length + 1
-            const title = `Sell into the highest Steam buy order (${formatEuro(current.prices.steam.highest_buy_cents)})`
-            // The Dump strategy makes these the main buttons.
-            const cls = current.strategy === 'dump' ? 'btn btn-primary' : 'btn btn-ghost'
-            return (
-              <div className="sell-row">
-                <button className={cls} title={title} onClick={() => setDumpIds([current.assetid])}>
-                  Dump
-                </button>
-                {copies.length > 1 && (
-                  <button className={cls} title={title} onClick={() => setDumpIds(copies.map((i) => i.assetid))}>
-                    {copies.length < total ? `Dump ${copies.length} of ${total} copies` : `Dump all ${total} copies`}
-                  </button>
-                )}
-              </div>
-            )
-          })()}
-          {steamBox && priceable && typedAsk == null && !/^\s*€?\s*(\d+[.,]|0?|[.,])\s*$/.test(sellPrices[current.assetid] ?? '') && (
-            <p className="hint hint-err">Type an amount like 12,50 or 1234,50 (1,234 could mean two things).</p>
-          )}
-          {steamBox && priceable && (
-            <p className="footnote">
-              You type the amount you receive; Steam adds its fee on top
-              {typedAsk != null ? `, so buyers will see ${formatEuro(steamBuyerPriceFromSeller(typedAsk))}.` : '.'} The quick
-              asks above already account for it.
-              {listed && ' Relist cancels the current listing first, then lists it at the new price for you to approve in Steam Mobile.'}
-            </p>
-          )}
-        </div>
-      </div>
-    )
-  }
+  const eurUsd = grid?.csfloat?.eur_usd ?? null
+  const card = (item: GridItem) => <ItemCard key={item.assetid} item={item} when={cardTime(item)} eurUsd={eurUsd} onOpen={setDetail} />
 
   const filtering = query.trim() !== '' || statusFilter !== 'all' || strategyFilter !== 'all'
   const view = useMemo<{ groups: RarityGroup<GridItem>[] | null; items: GridItem[] | null; shown: number }>(() => {
@@ -1444,11 +668,26 @@ export default function App() {
         </div>
       )}
 
-      {status?.loggedIn && detail && (
+      {status?.loggedIn && grid && detail && (
         <>
           <div className="scrim" onClick={closeDetail} />
           <div className="modal" onClick={closeDetail}>
-            {renderDetailModal(detail)}
+            <DetailModal
+              key={detail.assetid}
+              item={detail}
+              grid={grid}
+              ask={sellPrices[detail.assetid] ?? ''}
+              onAsk={(text) => setSellPrices((prev) => ({ ...prev, [detail.assetid]: text }))}
+              sending={sellingIds.includes(detail.assetid)}
+              onSell={(i, cents) => void doSell(i, cents)}
+              onRelist={(i) => void doRelist(i)}
+              onCancel={(id) => void doCancel(id)}
+              onDumped={(r, name) => void dumpDone(r, name)}
+              onSaved={() => void loadGrid()}
+              onClose={closeDetail}
+              refreshGrid={refreshGrid}
+              log={pushLog}
+            />
           </div>
         </>
       )}
@@ -1534,11 +773,11 @@ export default function App() {
                 <span className="group-name">{group.label}</span>
                 <span className="group-count">{group.items.length}</span>
               </div>
-              <div className="cards">{group.items.map(renderCard)}</div>
+              <div className="cards">{group.items.map(card)}</div>
             </div>
           ))
         ) : grid && grid.items.length > 0 ? (
-          <div className="cards">{(view?.items ?? grid.items).map(renderCard)}</div>
+          <div className="cards">{(view?.items ?? grid.items).map(card)}</div>
         ) : null}
       </section>
       )}

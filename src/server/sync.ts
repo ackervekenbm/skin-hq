@@ -24,6 +24,7 @@ import { portfolioSummary, type PortfolioSummary } from './portfolio'
 import { isSalesCandidate, soldViews } from './sold'
 import type { SoldReference } from '../shared/sold'
 import { csfloatEnabled, csfloatGrid, refreshCsfloat, type CsfloatGrid } from './csfloatSelling'
+import { sleep } from './sleep'
 import {
   isDumpCandidate,
   premiumGap,
@@ -208,8 +209,6 @@ function parseRarity(raw: InventoryRawFields): GridItem['rarity'] {
   if (!cls) return { internal_name: tag.internal_name, name: tag.name ?? null, rank: 99 }
   return { internal_name: cls.key, name: cls.label, rank: cls.rank }
 }
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Every currently-stale hash is priced in one pass; no per-pass cap. Pacing
 // and the 429 abort keep long drains Steam-friendly, and the stale gate makes

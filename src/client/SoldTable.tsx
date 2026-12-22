@@ -4,13 +4,13 @@
 import { useEffect, useState } from 'react'
 import type { SoldReference, SoldView } from '../shared/sold'
 import { api } from './api'
-import { formatAmount, formatFloat } from './format'
+import { formatEuro, formatFloat } from './format'
 
 function summary(label: string, ref: SoldReference | null) {
   if (!ref) return null
   return (
     <p className="footnote">
-      {label}: {formatAmount(ref.reference_cents)} · {ref.n} sale{ref.n === 1 ? '' : 's'} in {ref.window_days} days · {ref.confidence} confidence
+      {label}: {formatEuro(ref.reference_cents)} · {ref.n} sale{ref.n === 1 ? '' : 's'} in {ref.window_days} days · {ref.confidence} confidence
     </p>
   )
 }
@@ -49,7 +49,7 @@ export function SoldTable({ assetid, empty }: { assetid: string; empty: string }
             {view.recent.map((s, i) => (
               <tr key={i}>
                 <td>{new Date(s.sold_at).toLocaleDateString()}</td>
-                <td>{formatAmount(s.price_cents)}</td>
+                <td>{formatEuro(s.price_cents)}</td>
                 <td>{formatFloat(s.float_value)}</td>
                 <td>{s.paint_seed ?? '—'}</td>
               </tr>

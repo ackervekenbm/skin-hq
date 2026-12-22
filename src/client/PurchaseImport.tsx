@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { postJson } from './api'
-import { decodeText, formatAmount } from './format'
+import { decodeText, formatEuro } from './format'
 
 type Status = 'new' | 'update' | 'override' | 'unchanged' | 'ambiguous' | 'unmatched' | 'invalid'
 
@@ -124,8 +124,8 @@ export function PurchaseImport({ onImported }: { onImported: () => void }) {
                         {r.reason && <span className="muted">: {r.reason}</span>}
                       </td>
                       <td>
-                        {r.previous_paid_cents != null && `${formatAmount(r.previous_paid_cents)} → `}
-                        {r.paid_cents != null && formatAmount(r.paid_cents)}
+                        {r.previous_paid_cents != null && `${formatEuro(r.previous_paid_cents)} → `}
+                        {r.paid_cents != null && formatEuro(r.paid_cents)}
                       </td>
                       <td>{r.paid_at ?? ''}</td>
                     </tr>

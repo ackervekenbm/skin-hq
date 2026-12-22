@@ -8,12 +8,11 @@
 import { getCsfloatListing, getItem, listMyListings } from './db'
 import { forgetListing, markPendingSell, pendingByAssetId, refreshListings } from './listings'
 import * as steam from './steam'
+import { sleep } from './sleep'
 import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
 
 // Pause between the cancel and the new sell, to pace market writes.
 export const RELIST_GAP_MS = Number(process.env.SKINHQ_RELIST_GAP_MS || RELIST_GAP_DEFAULT_MS)
-
-export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Assets a sell, relist, CSFloat list or delist is working on right now. One
 // set for both venues, so the same asset can never be sold on Steam and listed

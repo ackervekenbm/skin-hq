@@ -7,9 +7,8 @@ import {
   centsToEuros,
   decodeText,
   eurosToCents,
-  formatAmount,
-  formatAutoSyncMin,
   formatEuro,
+  formatAutoSyncMin,
   formatFloat,
   formatGridPrice,
   formatPnl,
@@ -84,14 +83,10 @@ describe('eurosToCents', () => {
   })
 })
 
-describe('formatEuro / formatAmount', () => {
+describe('formatEuro', () => {
   it('formats euro cents', () => {
     expect(formatEuro(12345)).toBe('€123.45')
     expect(formatEuro(null)).toBe('—')
-  })
-
-  it('routes the currency symbol correctly', () => {
-    expect(formatAmount(1250)).toBe('€12.50')
   })
 })
 

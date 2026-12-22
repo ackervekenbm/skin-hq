@@ -9,6 +9,7 @@ import { attachedFromDescriptions, inspectFromProperties, type OwnItemFloat } fr
 import { unlockDate } from './locks'
 import * as steamWeb from './steamWeb'
 import type { SteamItem } from './steamWeb'
+import { sleep } from './sleep'
 
 export const APPID = 730
 export const CONTEXTID = '2'
@@ -552,8 +553,6 @@ async function collectContextProps(steamid64: string, contextid: string, into: M
   // Pause before the next context (context 2 then 16) as well.
   await sleep(700)
 }
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 function persistItems(items: InventoryItem[]): void {
   upsertItems(

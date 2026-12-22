@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import type { SoldReference } from '../shared/sold'
-import { formatAmount } from './format'
+import { formatEuro } from './format'
 
 /** The card's "Sold ≈" row: what similar items recently sold for, a "?" when there are few comparable sales. */
 export function SoldLine({ sold }: { sold: SoldReference | null | undefined }) {
@@ -16,7 +16,7 @@ export function SoldLine({ sold }: { sold: SoldReference | null | undefined }) {
     <div className="c-row sub" title={title}>
       <span className="k">Sold ≈</span>
       <span className={`v${low ? ' muted' : ''}`}>
-        {formatAmount(sold.reference_cents)} {low && (
+        {formatEuro(sold.reference_cents)} {low && (
           <span className="badge warn" title="Few comparable sales" aria-label="Few comparable sales">
             ?
           </span>

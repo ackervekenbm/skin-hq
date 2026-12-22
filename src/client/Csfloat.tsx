@@ -9,40 +9,14 @@ import { postJson } from './api'
 import { formatEuro, formatUsd, relTime } from './format'
 import { csfloatNetFromPrice, underpriced } from '../shared/fees'
 import { usdToCents } from '../shared/money'
-
-export interface CsfloatItemState {
-  state: 'creating' | 'listed' | 'sold'
-  price_usd_cents: number
-  listing_id: string | null
-  external: boolean
-}
-
-export interface CsfloatTodo {
-  assetid: string
-  name: string
-  price_usd_cents: number
-  sold_at: string | null
-  trade_url: string | null
-  conflict: string | null
-}
-
-export interface CsfloatInfo {
-  eur_usd: number
-  rate_date: string | null
-  rate_fallback: boolean
-  todo: CsfloatTodo[]
-}
+import type { CsfloatGrid, CsfloatTodo } from '../server/csfloatSelling'
+import type { GridItem } from '../server/sync'
 
 const TRADES_URL = 'https://csfloat.com/trades'
 
 interface Props {
-  item: {
-    assetid: string
-    name: string
-    csfloat?: CsfloatItemState | null
-    prices: Record<string, { lowest_cents: number | null } | undefined>
-  }
-  info: CsfloatInfo | null
+  item: Pick<GridItem, 'assetid' | 'name' | 'csfloat' | 'prices'>
+  info: CsfloatGrid | null
   log: (kind: 'ok' | 'warn' | 'err', text: string) => void
   refresh: () => Promise<unknown>
 }

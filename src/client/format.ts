@@ -1,6 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
+import type { PriceSnapshotRow } from '../server/db'
 import { steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
 
 // The server's CSV import parses amounts the same way, so this lives in shared/.
@@ -11,7 +12,7 @@ export { eurosToCents }
 export function formatPnl(cents: number, paidCents: number): string {
   const sign = cents < 0 ? '-' : '+'
   const pct = paidCents > 0 ? ` (${sign}${Math.round((Math.abs(cents) / paidCents) * 100)}%)` : ''
-  return `${sign}${formatAmount(Math.abs(cents))}${pct}`
+  return `${sign}${formatEuro(Math.abs(cents))}${pct}`
 }
 
 /** A typed purchase price in cents; unlike a sell ask, €0 is a price (drops, case openings). */
@@ -33,21 +34,8 @@ export interface StickerRef {
   slot: number
 }
 
-export interface GridPrice {
-  provider: string
-  lowest_cents: number | null
-  median_cents: number | null
-  volume: number | null
-  sell_count: number | null
-  buy_count: number | null
-  highest_buy_cents: number | null
-  float_value: number | null
-  paint_seed: number | null
-  stickers: string | null
-  had_error: number
-  note?: string | null
-  fetched_at: string
-}
+/** One source's latest prices for an item, as the grid sends them. */
+export type GridPrice = Omit<PriceSnapshotRow, 'id' | 'market_hash_name'>
 
 export function formatEuro(cents: number | null | undefined): string {
   if (cents == null) return '—'
@@ -59,10 +47,6 @@ export function formatUsd(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`
 }
 
-export function formatAmount(cents: number): string {
-  return `€${(cents / 100).toFixed(2)}`
-}
-
 export function formatGridPrice(p: GridPrice | null | undefined): string {
   if (!p || p.lowest_cents == null) {
     // Steam returns a "0,00 €" placeholder for lowest_price when nothing is
@@ -71,7 +55,7 @@ export function formatGridPrice(p: GridPrice | null | undefined): string {
     // data" — surface that state instead of a bare dash.
     return p && p.had_error === 0 ? 'no listings' : '—'
   }
-  return formatAmount(p.lowest_cents)
+  return formatEuro(p.lowest_cents)
 }
 
 export function formatFloat(f: number | null | undefined): string {
@@ -182,4 +166,10 @@ export function formatUnlock(iso: string, now = Date.now()): string {
   if (min < 60) return `in ${min} min`
   if (min < 48 * 60) return `in ${Math.ceil(min / 60)} h`
   return `in ${Math.ceil(min / 1440)} days`
+}
+
+export const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
+
+export function marketIcon(item: { icon_url: string }): string {
+  return item.icon_url && `https://community.cloudflare.steamstatic.com/economy/image/${item.icon_url}`
 }
