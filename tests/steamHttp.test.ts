@@ -134,9 +134,9 @@ describe('market POSTs', () => {
     await expect(steam.sellItem('123', 150)).resolves.toMatchObject({ success: false, message: 'HTTP error 403' })
   })
 
-  it('treats a 2xx sell answer it cannot read as lost, not as refused', async () => {
+  it('treats a 2xx or 5xx sell answer it cannot read as lost, not as refused', async () => {
     const steam = await load()
-    for (const answer of [() => new Response('<html>ok</html>'), () => json([])]) {
+    for (const answer of [() => new Response('<html>ok</html>'), () => json([]), () => json({}, 502)]) {
       routes['https://steamcommunity.com/market/sellitem/'] = answer
       await expect(steam.sellItem('123', 150)).rejects.toThrow('Steam sent an unreadable answer')
     }

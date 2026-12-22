@@ -693,8 +693,8 @@ export async function sellItem(assetid: string, priceCents: number, contextid = 
     return { success: false, needs_mobile_confirmation: false, is_pending: false, message: err.message }
   }
   const body = res.body as { success?: number | boolean; needs_mobile_confirmation?: boolean; message?: string }
-  // Steam took the request but didn't say what became of it: not a refusal.
-  if (res.status < 300 && body.success === undefined) throw new Error('Steam sent an unreadable answer')
+  // Steam (or a gateway) didn't say what became of the request: not a refusal.
+  if ((res.status < 300 || res.status >= 500) && body.success === undefined) throw new Error('Steam sent an unreadable answer')
   return {
     success: body.success === 1 || body.success === true,
     needs_mobile_confirmation: !!body.needs_mobile_confirmation,
