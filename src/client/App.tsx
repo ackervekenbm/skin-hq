@@ -498,6 +498,7 @@ export default function App() {
         if (cancelled) return
         setSyncStatus(s)
         if (!s.running) {
+          clearInterval(timer) // a slow grid load must not finish twice
           setSyncWatching(false)
           await loadGrid()
           setGridLoading(false)
