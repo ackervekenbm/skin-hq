@@ -670,11 +670,13 @@ export interface SellResult {
   needs_mobile_confirmation: boolean
   is_pending: boolean
   message?: string
+  /** Steam's answer was lost: the sell may exist (selling.ts watches it like an accepted one). */
+  unknown?: boolean
 }
 
 export async function sellItem(assetid: string, priceCents: number, contextid = CONTEXTID): Promise<SellResult> {
   requireSession()
-  const res = await steamWeb.httpJson('post', 'https://steamcommunity.com/market/sellitem/', {
+  const request: steamWeb.RequestOptions = {
     form: {
       sessionid: steamWeb.sessionId(),
       appid: String(APPID),
@@ -684,8 +686,18 @@ export async function sellItem(assetid: string, priceCents: number, contextid = 
       price: String(priceCents),
     },
     headers: { Referer: `https://steamcommunity.com/profiles/${steamWeb.steamId()}/inventory` },
-  })
+  }
+  let res: steamWeb.JsonResponse
+  try {
+    res = await steamWeb.httpJson('post', 'https://steamcommunity.com/market/sellitem/', request)
+  } catch (err) {
+    // A 4xx page is a refusal; a 5xx, a timeout or a dropped connection is not (the caller watches those).
+    if (!(err instanceof steamWeb.HttpError && err.status >= 400 && err.status < 500)) throw err
+    return { success: false, needs_mobile_confirmation: false, is_pending: false, message: err.message }
+  }
   const body = res.body as { success?: number | boolean; needs_mobile_confirmation?: boolean; message?: string }
+  // Steam (or a gateway) didn't say what became of the request: not a refusal.
+  if ((res.status < 300 || res.status >= 500) && body.success === undefined) throw new Error('Steam sent an unreadable answer')
   return {
     success: body.success === 1 || body.success === true,
     needs_mobile_confirmation: !!body.needs_mobile_confirmation,
@@ -776,7 +788,8 @@ export async function getMyListings(): Promise<{ total: number; listings: Listin
 }
 
 export function parsePriceToCents(text: string): number | null {
-  const digits = text.replace(/[^0-9.,]/g, '')
+  // Steam writes whole euros as "12,--€".
+  const digits = text.replace(/([.,])--/, '$100').replace(/[^0-9.,]/g, '')
   if (!digits) return null
 
   let decimalSep: string | null = null

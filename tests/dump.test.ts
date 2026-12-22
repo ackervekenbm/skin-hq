@@ -7,7 +7,6 @@ process.env.SKINHQ_RELIST_GAP_MS = '0'
 
 const dbMock = vi.hoisted(() => ({ getItem: vi.fn(), listMyListings: vi.fn(), getCsfloatListing: vi.fn() }))
 const listingsMock = vi.hoisted(() => ({
-  clearPendingSell: vi.fn(),
   forgetListing: vi.fn(),
   markPendingSell: vi.fn(),
   pendingByAssetId: vi.fn(),
@@ -231,7 +230,7 @@ describe('dump', () => {
     steamMock.sellItem.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(accepted)
     const r = await dump(body(['A1', 'A2'], 10))
     expect('results' in r && r.results).toEqual([
-      { assetid: 'A1', status: 'unknown', message: 'timeout: check Steam Mobile before dumping again' },
+      { assetid: 'A1', status: 'unknown', message: 'timeout: check Steam Mobile before selling it again' },
       expect.objectContaining({ assetid: 'A2', status: 'listed' }),
     ])
     expect(listingsMock.markPendingSell).toHaveBeenCalledWith({ assetid: 'A1', market_hash_name: CASE, price_cents: steamNetFromBuyerPrice(10) })

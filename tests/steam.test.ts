@@ -23,6 +23,8 @@ describe('parsePriceToCents', () => {
     ['$ 100', 10000],
     ['6.45 €', 645],
     ['€664,50', 66450],
+    ['12,--€', 1200],
+    ['1.234,--€', 123400],
   ])('parses "%s" → %i', (text, cents) => {
     expect(parsePriceToCents(text)).toBe(cents)
   })

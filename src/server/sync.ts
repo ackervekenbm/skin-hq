@@ -263,38 +263,65 @@ class SyncEngine {
     }
   }
 
+  /** Runs a whole sync and resolves when it is done; false when it could not start. */
   async syncAll(): Promise<boolean> {
-    if (this.running) return false
+    const run = await this.start()
+    await run?.done
+    return run != null
+  }
+
+  /** Starts a sync; null when it can't (blockMessage says why, or one runs already). `done` never rejects. */
+  async start(): Promise<{ done: Promise<void> } | null> {
+    if (this.running) return null
     if (!steam.authStatus().loggedIn) {
       this.blockMessage = 'Sign in to Steam first'
-      return false
+      return null
     }
-    // Probe first so a silently-rejected session never reaches the market:
-    // a force probe is one cheap GET and the only 'dead' outcome clears the
-    // stored session (see steam.ts).
-    const probe = await steam.probeSessionNow()
+    // Claimed before the first await, so two calls can't both get through.
+    this.running = true
+    this.phase = 'inventory'
+    this.startedAt = new Date().toISOString()
+    this.blockMessage = null
+    let probe: steam.SessionProbeState
+    try {
+      // Probe first so a silently-rejected session never reaches the market:
+      // a force probe is one cheap GET and the only 'dead' outcome clears the
+      // stored session (see steam.ts).
+      probe = await steam.probeSessionNow()
+    } catch (err) {
+      this.release()
+      throw err
+    }
     if (probe === 'dead') {
       console.warn('[sync] aborted: Steam session was rejected — sign in again')
       this.blockMessage = 'Steam session expired — sign in again'
-      return false
+      this.release()
+      return null
     }
-    this.blockMessage = null
-    this.running = true
-    this.startedAt = new Date().toISOString()
     this.errors = []
+    return { done: this.runPhases() }
+  }
+
+  private release(): void {
+    this.running = false
+    this.phase = 'idle'
+    this.startedAt = null
+  }
+
+  private async runPhases(): Promise<void> {
     try {
       await this.syncInventory()
       await this.syncListings()
       await this.syncCsfloat()
       const skipped = await this.syncPrices()
       await this.syncSales(skipped)
+    } catch (err) {
+      this.pushError(`sync: ${(err as Error).message}`)
+      console.error('[sync] failed', err)
     } finally {
-      this.running = false
-      this.phase = 'idle'
-      this.startedAt = null
+      this.release()
       this.completedRuns++
     }
-    return true
   }
 
   private async syncInventory(): Promise<void> {
@@ -606,10 +633,11 @@ type ListingRow = { listingid: string; assetid: string | null; market_hash_name:
 // created, so it is the only join that is safe on an inventory full of duplicate
 // market hash names ("Charm | Lil' SAS" x6, "USP-S | Ticket to Hell" x5).
 //
-// hash is the fallback for orphaned rows whose assetid went stale — but only
-// when we own exactly one copy of that item. With six identical charms there is
-// no way to tell which one the orphan refers to, and guessing wrong is how the
-// grid used to end up claiming all six were listed (or cancelling the wrong one).
+// hash is the fallback for rows that came without an assetid — but only when we
+// own exactly one copy of that item. With six identical charms there is no way
+// to tell which one the orphan refers to, and guessing wrong is how the grid
+// used to end up claiming all six were listed (or cancelling the wrong one). A
+// row that names another asset is another copy, also when we don't know that one.
 // `duplicateHashes` counts the copies of each hash we own so the fallback can
 // refuse to guess.
 export function makeListingLookup(
@@ -624,7 +652,7 @@ export function makeListingLookup(
   for (const l of [...rows].sort(priceAsc)) {
     const ref: ListingRef = { listingid: l.listingid, price_cents: l.price_cents }
     if (l.assetid && !byAsset.has(l.assetid)) byAsset.set(l.assetid, ref)
-    if (l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
+    if (!l.assetid && l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
   }
   return (assetid, hash) => {
     const exact = byAsset.get(assetid)
