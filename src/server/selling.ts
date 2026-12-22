@@ -6,7 +6,7 @@
 // confirmations the same way.
 
 import { getCsfloatListing, getItem, listMyListings } from './db'
-import { clearPendingSell, forgetListing, markPendingSell, refreshListings } from './listings'
+import { forgetListing, markPendingSell, pendingByAssetId, refreshListings } from './listings'
 import * as steam from './steam'
 import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
 
@@ -44,6 +44,9 @@ export function csfloatBlock(assetid: string): string | null {
   return 'listed on CSFloat: delist it there first'
 }
 
+/** A sell that threw for want of a session: Steam never took it. */
+export const noSession = (err: unknown): boolean => /not logged in/i.test((err as Error).message)
+
 const refused = (message: string): steam.SellResult => ({ success: false, needs_mobile_confirmation: false, is_pending: false, message })
 
 /**
@@ -63,16 +66,28 @@ export async function sellAndTrack(assetid: string, contextid: string | undefine
 }
 
 async function sellHeld(assetid: string, contextid: string | undefined, price: number): Promise<steam.SellResult> {
-  // A retried sell supersedes any earlier attempt for the same asset, so drop
-  // the stale pending row before asking Steam again.
-  clearPendingSell(assetid)
-  const result = await steam.sellItem(assetid, price, contextid && contextid !== '2' ? contextid : undefined)
-  if (!result.success) return result
+  const track = (cents: number | null = price): void =>
+    markPendingSell({ assetid, market_hash_name: getItem(assetid)?.market_hash_name ?? null, price_cents: cents })
+  let result: steam.SellResult
+  try {
+    result = await steam.sellItem(assetid, price, contextid && contextid !== '2' ? contextid : undefined)
+  } catch (err) {
+    if (noSession(err)) throw err
+    // A timeout or a garbled answer: Steam may have taken the sell. Watch it like
+    // an accepted one, so it can't be sold again here or on CSFloat until it resolves.
+    track()
+    return { success: false, unknown: true, needs_mobile_confirmation: false, is_pending: false, message: `${(err as Error).message}: check Steam Mobile before selling it again` }
+  }
+  if (!result.success) {
+    // Refused because an earlier sell of this item still awaits approval: that one is what to watch, at its own price.
+    if (/already have a listing for this item/i.test(result.message ?? '')) track(pendingByAssetId().get(assetid)?.price_cents ?? null)
+    return result
+  }
   // Steam accepted the sell but will not list it until you approve it in the
   // Steam Mobile app. Remember that so the grid can say "awaiting approval"
   // instead of offering to sell an item that is already committed, and start
   // watching for it to become a listing (or be rejected).
-  markPendingSell({ assetid, market_hash_name: getItem(assetid)?.market_hash_name ?? null, price_cents: price })
+  track()
   if (!result.needs_mobile_confirmation) {
     // Steam listed it outright, so the listing should already exist — confirm
     // immediately instead of waiting out the backoff.
@@ -126,6 +141,9 @@ async function relistHeld(listingid: string, assetid: string, price: number): Pr
     sold = { success: false, needs_mobile_confirmation: false, is_pending: false, message: (err as Error).message }
   }
   void refreshListings()
+  if (sold.unknown) {
+    return { step: 'sell', ...sold, message: `the old listing is cancelled, but Steam's answer to the new one was lost: ${sold.message}` }
+  }
   if (!sold.success) {
     return { step: 'sell', ...sold, message: `the old listing is cancelled, but the new one failed: ${sold.message ?? 'Steam refused it'}. The item is not listed now.` }
   }
