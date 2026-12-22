@@ -51,6 +51,8 @@ describe('eurosToCents', () => {
     expect(eurosToCents('12.50')).toBe(1250)
     expect(eurosToCents('12,50')).toBe(1250)
     expect(eurosToCents('0.99')).toBe(99)
+    expect(eurosToCents(',50')).toBe(50)
+    expect(eurosToCents('.5')).toBe(50)
   })
 
   it('strips euro signs and whitespace', () => {
@@ -58,15 +60,14 @@ describe('eurosToCents', () => {
     expect(eurosToCents(' 12,50 € ')).toBe(1250)
   })
 
-  it('treats the last of multiple separators as the decimal point', () => {
+  it('reads thousands groups when the cents make them clear', () => {
     expect(eurosToCents('1.234,56')).toBe(123456)
-    expect(eurosToCents('12.345,678')).toBe(1234568)
     expect(eurosToCents('1,234.56')).toBe(123456)
+    expect(eurosToCents('1.234.567,8')).toBe(123456780)
   })
 
-  it('reads a lone dot followed by 3 digits as a thousands group', () => {
-    expect(eurosToCents('1.234')).toBe(123400)
-    expect(eurosToCents('12.345')).toBe(1234500)
+  it.each(['1,234', '1.234', '12.345,678', '1,234,567', '1.2.3', '12.', '1e3', '0x10', '12,345.6,7'])('refuses %j rather than guess', (input) => {
+    expect(eurosToCents(input)).toBeNull()
   })
 
   it('treats a lone comma as a decimal point (European notation)', () => {
