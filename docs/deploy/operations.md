@@ -15,7 +15,7 @@ key; leaving one out, or empty, keeps the default.
 | `SYNC_INTERVAL_MIN` | `60` | Minutes between automatic syncs of inventory, listings and prices, and CSFloat sales. `0` turns them off: only **Sync now** syncs |
 | `SYNC_PRICE_FRESH_MS` | `21600000` (6 h) | A price younger than this isn't fetched again, which keeps frequent syncs cheap and under Steam's limits |
 | `SYNC_PRICE_DELAY_MS` | `1000` | Pause between two price requests to Steam |
-| `SYNC_PRICE_429_ABORT` | `3` | The price phase stops after this many "too many requests" answers from Steam, and picks up on the next sync |
+| `SYNC_PRICE_429_ABORT` | `3` | The price phase stops after this many "too many requests" answers from Steam (or failed connections to it) in a row, and picks up on the next sync |
 | `SKINHQ_PROBE_TTL_MS` | `600000` (10 min) | How often an idle app checks whether Steam still accepts the session |
 | `SKINHQ_DECLINE_GRACE_MS` | `90000` (90 s) | How long a sell waits for your phone confirmation before the app asks Steam whether it went through |
 | `SKINHQ_PENDING_TTL_MS` | `1800000` (30 min) | After this, a sell that was never confirmed or declined stops blocking the item |
