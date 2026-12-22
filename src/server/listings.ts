@@ -59,20 +59,28 @@ export type ListingsRefresh =
   | { ok: false; error: string }
 
 let inflight: Promise<ListingsRefresh> | null = null
+// Counts cancels. An answer Steam gave before the latest one still holds the
+// cancelled listing (and would confirm a relist's pending sell with it).
+let cancels = 0
 
 /**
  * Pull the live listing set from Steam and make it the cached truth.
  *
  * Single-flighted: a scheduled sync, a post-sell reconcile and a post-cancel
  * reconcile all share one in-flight request rather than racing each other onto
- * the same market endpoint. Also resolves any pending sells that just became
- * real listings.
+ * the same market endpoint. A read that a cancel overtook is thrown away and
+ * done again. Also resolves any pending sells that just became real listings.
  */
 export function refreshListings(): Promise<ListingsRefresh> {
   if (inflight) return inflight
   const run = (async (): Promise<ListingsRefresh> => {
     try {
-      const { listings } = await steam.getMyListings()
+      let listings: steam.ListingRow[]
+      let seen: number
+      do {
+        seen = cancels
+        listings = (await steam.getMyListings()).listings
+      } while (seen !== cancels)
       const rows: MyListingRow[] = listings.map((l) => ({
         listingid: l.listingid,
         assetid: l.assetid ?? '',
@@ -195,5 +203,6 @@ export function ensureReconciler(): void {
  * it as listed, then reconcile against Steam to confirm it really is gone.
  */
 export function forgetListing(listingid: string): void {
+  cancels++
   deleteMyListing(listingid)
 }
