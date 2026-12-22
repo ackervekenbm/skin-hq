@@ -104,6 +104,25 @@ describe('a session stored by the previous version', () => {
   })
 })
 
+describe('price requests', () => {
+  it.each(['priceOverview', 'marketOrderSpread'] as const)('gives up on a %s Steam never answers', async (call) => {
+    const steam = await load()
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('timed out')))
+    // Like the real fetch: hangs until its signal aborts.
+    const hang = (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        if (init?.signal?.aborted) reject(init.signal.reason as Error)
+      })
+    vi.stubGlobal('fetch', hang)
+    try {
+      await expect(Promise.race([steam[call]('X'), new Promise((resolve) => setTimeout(resolve, 200, 'still waiting'))])).rejects.toThrow('timed out')
+    } finally {
+      limit.mockRestore()
+      vi.stubGlobal('fetch', fetchMock)
+    }
+  })
+})
+
 describe('market POSTs', () => {
   it("shows Steam's reason for a refused sell, without retrying it", async () => {
     const steam = await load()

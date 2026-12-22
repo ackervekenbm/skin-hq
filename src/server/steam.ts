@@ -585,6 +585,9 @@ export interface SteamPriceOverview {
   volume: number | null
 }
 
+// Without it a Steam that never answers holds the sync (or a dump) for minutes per item.
+const PRICE_TIMEOUT_MS = 10_000
+
 async function fetchText(url: string, qs: Record<string, unknown> = {}, retries = 3, headers: Record<string, string> = {}): Promise<string> {
   const u = new URL(url)
   for (const [k, v] of Object.entries(qs)) {
@@ -592,7 +595,7 @@ async function fetchText(url: string, qs: Record<string, unknown> = {}, retries 
   }
   let lastErr: Error | null = null
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*', ...headers } })
+    const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*', ...headers }, signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) })
     if (res.status === 429) {
       lastErr = new Error('HTTP error 429')
       await sleep(1000 * 2 ** attempt)

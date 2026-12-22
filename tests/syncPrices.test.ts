@@ -70,6 +70,19 @@ describe('sync price phase', () => {
     expect(dbMock.prunePriceSnapshots).toHaveBeenCalled()
   })
 
+  it.each(['The operation was aborted due to timeout', 'fetch failed'])('aborts when Steam cannot be reached three times in a row (%s)', async (message) => {
+    steam.getItem.mockResolvedValue(err('steam', message))
+    const status = await run()
+    expect(steam.getItem).toHaveBeenCalledTimes(3)
+    expect(status.errors).toContain('prices: Steam could not be reached 3 times in a row — price refresh aborted')
+  })
+
+  it('goes on when Steam has no data for three items in a row', async () => {
+    steam.getItem.mockResolvedValue(err('steam', 'no listing data'))
+    await run()
+    expect(steam.getItem).toHaveBeenCalledTimes(5)
+  })
+
   it('resets the Steam 429 count on a Steam answer', async () => {
     steam.getItem
       .mockResolvedValueOnce(err('steam', 'HTTP error 429'))

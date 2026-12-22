@@ -401,7 +401,7 @@ class SyncEngine {
     this.current = 0
     this.total = toPrice.length
     let okCount = 0
-    let consecutive429 = 0
+    let noAnswer = 0
     let aborted = false
 
     const run = providers.length > 0
@@ -423,17 +423,20 @@ class SyncEngine {
           }
         }
         storePrice(hash, provider.name, res)
-        // Only Steam's own answers count toward (or reset) the Steam 429 abort.
+        // Only Steam's own answers count toward (or reset) the abort.
         if (provider.name !== 'steam') continue
-        if (res.error && /\b429\b/.test(res.error)) {
-          if (++consecutive429 >= PRICE_429_ABORT) {
-            this.pushError(`prices: Steam rate-limited after ${consecutive429} straight 429s — price refresh aborted`)
-            console.warn(`[sync] prices: ${consecutive429} straight 429s — aborting price phase`)
+        const limited = /\b429\b/.test(res.error ?? '')
+        // Unreachable or hanging: every further item would cost a full timeout.
+        if (limited || /timeout|fetch failed/i.test(res.error ?? '')) {
+          if (++noAnswer >= PRICE_429_ABORT) {
+            const why = limited ? `Steam rate-limited after ${noAnswer} straight 429s` : `Steam could not be reached ${noAnswer} times in a row`
+            this.pushError(`prices: ${why} — price refresh aborted`)
+            console.warn(`[sync] prices: ${why} — aborting price phase`)
             aborted = true
             break
           }
         } else {
-          consecutive429 = 0
+          noAnswer = 0
           if (!res.error) hashOk = true
         }
       }
@@ -445,7 +448,7 @@ class SyncEngine {
     this.last.prices = new Date().toISOString()
     const pruned = prunePriceSnapshots()
     console.info(
-      `[sync] prices: ${okCount}/${this.current} steam hashes snapshotted in this pass${aborted ? ' (aborted early on 429s)' : ''}, ${candidates.length - toPrice.length} fresh skipped, ${pruned} old snapshots pruned`,
+      `[sync] prices: ${okCount}/${this.current} steam hashes snapshotted in this pass${aborted ? ' (aborted early)' : ''}, ${candidates.length - toPrice.length} fresh skipped, ${pruned} old snapshots pruned`,
     )
     return skipped
   }
