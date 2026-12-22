@@ -628,10 +628,11 @@ type ListingRow = { listingid: string; assetid: string | null; market_hash_name:
 // created, so it is the only join that is safe on an inventory full of duplicate
 // market hash names ("Charm | Lil' SAS" x6, "USP-S | Ticket to Hell" x5).
 //
-// hash is the fallback for orphaned rows whose assetid went stale — but only
-// when we own exactly one copy of that item. With six identical charms there is
-// no way to tell which one the orphan refers to, and guessing wrong is how the
-// grid used to end up claiming all six were listed (or cancelling the wrong one).
+// hash is the fallback for rows that came without an assetid — but only when we
+// own exactly one copy of that item. With six identical charms there is no way
+// to tell which one the orphan refers to, and guessing wrong is how the grid
+// used to end up claiming all six were listed (or cancelling the wrong one). A
+// row that names another asset is another copy, also when we don't know that one.
 // `duplicateHashes` counts the copies of each hash we own so the fallback can
 // refuse to guess.
 export function makeListingLookup(
@@ -646,7 +647,7 @@ export function makeListingLookup(
   for (const l of [...rows].sort(priceAsc)) {
     const ref: ListingRef = { listingid: l.listingid, price_cents: l.price_cents }
     if (l.assetid && !byAsset.has(l.assetid)) byAsset.set(l.assetid, ref)
-    if (l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
+    if (!l.assetid && l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
   }
   return (assetid, hash) => {
     const exact = byAsset.get(assetid)
