@@ -1,19 +1,8 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
+import type { PortfolioSummary } from '../server/portfolio'
 import { formatAmount, formatPnl } from './format'
-
-/** Mirrors PortfolioSummary in src/server/portfolio.ts (EUR cents, net after fees). */
-export interface PortfolioSummary {
-  items: number
-  valued: number
-  steamNetCents: number
-  bestNetCents: number
-  withPurchase: number
-  costCents: number
-  pnlCents: number
-  pnlBasisCents: number
-}
 
 const BEST_TITLE =
   "Each item at the venue that nets the most after its seller fee, at that venue's lowest listing. Steam wallet money counts at par with cash. CSFloat's lowest listing is for the item name, whatever the float or stickers."

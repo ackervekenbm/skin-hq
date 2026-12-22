@@ -19,28 +19,27 @@ import {
   quickPrices,
   relTime,
   wearOf,
-  type GridPrice,
-  type StickerRef,
 } from './format'
 import { Clock } from './Clock'
 import { api } from './api'
-import { PortfolioBar, type PortfolioSummary } from './PortfolioBar'
+import { PortfolioBar } from './PortfolioBar'
 import { PriceTable } from './PriceTable'
 import { SoldLine } from './SoldLine'
 import { SoldTable } from './SoldTable'
-import type { SoldReference } from '../shared/sold'
-import { PurchaseEditor, type Purchase } from './PurchaseEditor'
+import { PurchaseEditor } from './PurchaseEditor'
 import { PurchaseImport } from './PurchaseImport'
 import { DumpDialog } from './DumpDialog'
 import { DUMP_MAX, type DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
 import { StrategyPicker } from './StrategyPicker'
 import { StrategyNote, StrategyTags } from './StrategyNote'
-import type { PremiumGap, Strategy, TraderSuggestion } from '../shared/strategy'
 import { bestFromPrices, steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut, type Venue } from '../shared/fees'
 import { groupByRarity, type RarityGroup } from './grouping'
-import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type PendingView } from './itemState'
-import { CsfloatBox, CsfloatTodoBanner, type CsfloatInfo, type CsfloatItemState } from './Csfloat'
+import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone } from './itemState'
+import { CsfloatBox, CsfloatTodoBanner } from './Csfloat'
+// Types only: nothing of the server ends up in the bundle.
+import type { CompareRow } from '../server/compare'
+import type { GridItem, GridResponse, SyncStatus } from '../server/sync'
 
 interface AuthStatus {
   loggedIn: boolean
@@ -56,55 +55,6 @@ type LoginResponse =
   | { needsApproval: true }
   | { needsCode: true; guard: 'email' | 'mobile'; emaildomain?: string }
 
-interface GridItem {
-  assetid: string
-  contextid: string
-  name: string
-  market_hash_name: string
-  icon_url: string
-  marketable: boolean
-  marketable_restriction?: string | null
-  unlocks_at?: string | null
-  rarity: { internal_name: string | null; name: string | null; rank: number } | null
-  own: { float_value: number; paint_seed: number; stickers: string | null } | null
-  prices: Record<string, GridPrice>
-  listing: { listingid: string; price_cents: number | null } | null
-  pending: PendingView | null
-  pricesSyncedAt: string | null
-  purchase?: Purchase | null
-  sold?: SoldReference | null
-  csfloat?: CsfloatItemState | null
-  strategy?: Strategy | null
-  strategy_scope?: 'asset' | 'name' | null
-  dump_candidate?: boolean
-  suggestion?: TraderSuggestion | null
-  premium_gap?: PremiumGap | null
-}
-
-interface SyncStatus {
-  running: boolean
-  startedAt: string | null
-  phase: 'idle' | 'inventory' | 'listings' | 'prices' | 'sales'
-  current: number
-  total: number
-  last: { inventory: string | null; listings: string | null; prices: string | null; sales?: string | null }
-  errors: string[]
-  blockMessage?: string | null
-  completedRuns?: number
-  autoSyncMin?: number | null
-}
-
-interface GridResponse {
-  refreshedAt: string | null
-  counts: { inventory: number; marketable: number; listed: number; pending: number; csfloat_listed?: number }
-  sync: SyncStatus
-  items: GridItem[]
-  providers: string[]
-  portfolio?: PortfolioSummary
-  /** Selling on CSFloat; null without CSFLOAT_API_KEY. */
-  csfloat?: CsfloatInfo | null
-}
-
 const money = (cents: number | null | undefined): string | null => (cents != null ? formatAmount(cents) : null)
 
 const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
@@ -116,34 +66,6 @@ function verdictText(best: BestCashOut | null): string | null {
   return best.deltaPercent === 0
     ? `${VENUE_LABEL[best.venue]} and ${VENUE_LABEL[best.runnerUp]} net the same${wallet}.`
     : `${VENUE_LABEL[best.venue]} nets ${best.deltaPercent.toFixed(1)}% more than ${VENUE_LABEL[best.runnerUp]}${wallet}.`
-}
-
-interface CompareSide {
-  provider: Venue
-  lowest_cents: number | null
-  net_cents: number | null
-  median_cents: number | null
-  volume: number | null
-  sell_count: number | null
-  buy_count: number | null
-  highest_buy_cents: number | null
-  float_value: number | null
-  paint_seed: number | null
-  stickers: StickerRef[] | null
-  error?: string
-  fetched_at: string | null
-}
-
-interface CompareRow {
-  hash: string
-  name: string
-  icon_url: string
-  listed: boolean
-  listing_price_cents: number | null
-  steam: CompareSide
-  csfloat: CompareSide | null
-  skinport: CompareSide | null
-  best: BestCashOut | null
 }
 
 interface LogLine {

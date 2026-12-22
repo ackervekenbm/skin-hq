@@ -263,8 +263,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   (`priceForNet(paid)`, Steam wallet money) is above that cap; bid floor =
   `priceForNet(netFromPrice(bid) + 1)` and `none` (Dump) when it is above the
   cap. `buildGrid` fills `strategy`, `strategy_scope`, `dump_candidate`,
-  `suggestion` (Trader only) and `premium_gap` (listed Premium only); the
-  client `GridItem` in `App.tsx` mirrors them. The sell box's buttons only fill
+  `suggestion` (Trader only) and `premium_gap` (listed Premium only). The
+  client takes the API's types from the server with `import type` (nothing of
+  it ends up in the bundle). The sell box's buttons only fill
   the ask. `fees.ts` adds `netFromPrice`, `priceForNet` (smallest buyer price
   netting at least n) and `snap` (highest reachable buyer price ≤ x).
 - `src/shared/money.ts` — `eurosToCents()`, typed euro amounts, for the sell

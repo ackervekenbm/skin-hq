@@ -1,6 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
+import type { PriceSnapshotRow } from '../server/db'
 import { steamBuyerPriceFromSeller, steamNetFromBuyerPrice } from '../shared/fees'
 
 // The server's CSV import parses amounts the same way, so this lives in shared/.
@@ -33,21 +34,8 @@ export interface StickerRef {
   slot: number
 }
 
-export interface GridPrice {
-  provider: string
-  lowest_cents: number | null
-  median_cents: number | null
-  volume: number | null
-  sell_count: number | null
-  buy_count: number | null
-  highest_buy_cents: number | null
-  float_value: number | null
-  paint_seed: number | null
-  stickers: string | null
-  had_error: number
-  note?: string | null
-  fetched_at: string
-}
+/** One source's latest prices for an item, as the grid sends them. */
+export type GridPrice = Omit<PriceSnapshotRow, 'id' | 'market_hash_name'>
 
 export function formatEuro(cents: number | null | undefined): string {
   if (cents == null) return '—'
