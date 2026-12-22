@@ -449,7 +449,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem('skin-hq-theme', theme)
+    try {
+      localStorage.setItem('skin-hq-theme', theme)
+    } catch {
+      /* storage blocked: the theme lasts until a reload */
+    }
   }, [theme])
 
   useEffect(() => {
