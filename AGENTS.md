@@ -122,7 +122,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 ## Architecture
 
 - `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer,
-  the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
+  the watcher for sells still awaiting approval, the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
   container (`HOST` env). It stays the tsup entry.
 - `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
   the built client from `dist/`. `tests/app.test.ts` serves it on a random
