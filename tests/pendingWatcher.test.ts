@@ -18,7 +18,7 @@ const steam = vi.hoisted(() => ({ getMyListings: vi.fn(), activeSellability: vi.
 vi.mock('../src/server/steam', () => steam)
 
 const db = await import('../src/server/db')
-const { markPendingSell } = await import('../src/server/listings')
+const { ensureReconciler, markPendingSell } = await import('../src/server/listings')
 
 // Once for the file: installing them again would drop the running loop's timer.
 vi.useFakeTimers()
@@ -71,5 +71,18 @@ describe('the approval watcher', () => {
     steam.activeSellability.mockRejectedValue(new Error('HTTP error 429'))
     await vi.advanceTimersByTimeAsync(5 * 60_000)
     expect(states()).toEqual([['A1', 'awaiting']])
+  })
+
+  it('asks Steam about a sell from before a long stop, before it gives up on it', async () => {
+    db.db.prepare("UPDATE pending_listings SET created_at = '2026-01-01T00:00:00.000Z'").run()
+    await vi.advanceTimersByTimeAsync(60_000) // ends the loop beforeEach started
+    steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L9', assetid: 'OLD', market_hash_name: 'AK', price_cents: 100 }] })
+    const add = db.db.prepare("INSERT INTO pending_listings VALUES (?, 'AK', 100, 'awaiting', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')")
+    add.run('OLD')
+    add.run('GONE')
+    ensureReconciler()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(db.listMyListings()).toMatchObject([{ listingid: 'L9', assetid: 'OLD' }])
+    expect(states()).toEqual([])
   })
 })
