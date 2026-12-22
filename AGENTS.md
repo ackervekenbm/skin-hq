@@ -197,7 +197,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   outage streak so the last sync's failures don't count against this one.
   `registeredSnapshots()` hides rows of
   providers that are no longer registered (grid + compare). In the sync's
-  price phase only Steam's own 429s count toward the abort.
+  price phase only Steam's own 429s, timeouts and failed connections count
+  toward the abort.
 - `src/server/csfloat.ts` — `csfloatRequest(key, url, init, quick, write)`,
   the one way to CSFloat (prices, sales, the poller, the selling routes): the
   retry policy above, CSFloat's own error text as `message` (300 chars), and
