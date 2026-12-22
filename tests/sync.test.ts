@@ -146,6 +146,12 @@ describe('makeListingLookup', () => {
     expect(find('ONLY', 'USP-S | Ticket to Hell')?.listingid).toBe('L1')
   })
 
+  it("never gives an unlisted copy the listing of another asset, even when we only know of one copy", () => {
+    const find = makeListingLookup([{ listingid: 'L-of-B', assetid: 'B', market_hash_name: 'X', price_cents: 100 }])
+    expect(find('A', 'X')).toBeNull()
+    expect(find('B', 'X')?.listingid).toBe('L-of-B')
+  })
+
   it('refuses to guess between duplicates: an orphan row is dropped, not misattributed', () => {
     const find = makeListingLookup(
       [{ listingid: 'orphan', assetid: '', market_hash_name: "Charm | Lil' SAS", price_cents: 100 }],
@@ -252,6 +258,26 @@ describe('buildGrid price sources', () => {
   })
 })
 
+describe('buildGrid price age', () => {
+  const ageOf = (...rows: PriceSnapshotRow[]) => {
+    dbMock.listItems.mockReturnValue([itemRow({ assetid: 'A1' })])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['AK-47 | Vulcan', new Map(rows.map((r) => [r.provider, r]))]]), latestAt: null })
+    const at = buildGrid().items[0].pricesSyncedAt
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(), latestAt: null })
+    return at
+  }
+  const skinport = steamSnapshot({ provider: 'skinport', fetched_at: '2026-09-21T00:00:00Z' })
+
+  it("is Steam's, also when another source was refreshed later", () => {
+    expect(ageOf(steamSnapshot(), skinport)).toBe('2026-09-20T00:00:00Z')
+  })
+
+  it('never comes from a failed fetch', () => {
+    expect(ageOf(steamSnapshot({ had_error: 1 }), skinport)).toBe('2026-09-21T00:00:00Z')
+    expect(ageOf(steamSnapshot({ had_error: 1 }))).toBeNull()
+  })
+})
+
 describe('buildGrid pending sells', () => {
   beforeEach(() => {
     dbMock.listItems.mockReturnValue([])
@@ -355,10 +381,10 @@ describe('buildGrid pending sells', () => {
     expect(byAsset.get('A3')?.listing).toBeNull()
   })
 
-  it('still matches an orphan listing row by hash when the item is unique', () => {
+  it('matches a listing without an asset id by hash when the item is unique', () => {
     dbMock.listItems.mockReturnValue([itemRow({ assetid: 'A1', marketable: 0, contextid: '16' })])
     dbMock.listMyListings.mockReturnValue([
-      { listingid: 'L1', assetid: 'GONE', market_hash_name: 'AK-47 | Vulcan', price_cents: 1250, updated_at: '2026-09-25T00:00:00Z' },
+      { listingid: 'L1', assetid: '', market_hash_name: 'AK-47 | Vulcan', price_cents: 1250, updated_at: '2026-09-25T00:00:00Z' },
     ])
 
     const grid = buildGrid()

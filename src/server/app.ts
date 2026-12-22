@@ -116,7 +116,8 @@ export function createApp(): Express {
   })
 
   app.post('/api/sync', async (_req, res) => {
-    const started = await sync.syncAll()
+    // Answers once it runs: a full sync takes minutes, longer than a reverse proxy waits. The client polls the status.
+    const started = (await sync.start()) != null
     res.json({ started, sync: sync.status() })
   })
 
