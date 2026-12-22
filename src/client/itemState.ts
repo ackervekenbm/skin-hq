@@ -9,6 +9,8 @@
 // states in between used to be invisible, which is why a freshly listed item
 // kept offering itself for sale.
 
+import { formatUnlock, relTime } from './format'
+
 export interface PendingView {
   state: 'awaiting' | 'declined'
   price_cents: number | null
@@ -90,4 +92,10 @@ export function resolvedSells<T extends ListingStateInput & { assetid: string }>
     else if (wasAwaiting.has(item.assetid) && state === 'rejected') rejected.push(item)
   }
   return { listed, rejected, awaiting }
+}
+
+/** The card's footer: when a locked item unlocks, else how old its prices are. */
+export function cardTime(item: ListingStateInput & { unlocks_at: string | null; pricesSyncedAt: string | null }): string {
+  if (itemState(item) === 'restricted') return `unlocks ${item.unlocks_at ? formatUnlock(item.unlocks_at) : 'later'}`
+  return `prices synced ${item.pricesSyncedAt ? relTime(item.pricesSyncedAt) : 'never'}`
 }

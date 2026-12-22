@@ -340,8 +340,10 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   The README banner `docs/banner.png` is rendered the same way by
   `scripts/banner.mjs` (`npm run banner`) from `public/favicon.svg` and the
   Onyx colours, and committed; it shows no item data.
-- `src/client/` — React UI. The Phase 0 spike harness (login, inventory,
-  prices, sell/cancel) doubles as the seed of the Phase 1 inventory grid.
+- `src/client/` — React UI. `App.tsx` holds sign-in, the sync and grid pollers,
+  the sell/relist/cancel calls and the settings; `ItemCard.tsx` is one grid card,
+  memoised, so text that ages is passed in (`cardTime`); `DetailModal.tsx` is the
+  detail view, keyed by asset id, so its state is always about that item.
   Settings ends with an **About** section built from constants Vite defines
   (`vite.config.ts`, declared in `src/vite-env.d.ts`): `__BUILD_SHA__`,
   `__BUILD_TIME__`, `__REPO__` from the image build's `COMMIT_SHA` /

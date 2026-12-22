@@ -171,3 +171,9 @@ export function formatUnlock(iso: string, now = Date.now()): string {
   if (min < 48 * 60) return `in ${Math.ceil(min / 60)} h`
   return `in ${Math.ceil(min / 1440)} days`
 }
+
+export const CSFLOAT_OFF = 'CSFloat is off: set CSFLOAT_API_KEY to add its prices (see docs/deploy/operations.md).'
+
+export function marketIcon(item: { icon_url: string }): string {
+  return item.icon_url && `https://community.cloudflare.steamstatic.com/economy/image/${item.icon_url}`
+}

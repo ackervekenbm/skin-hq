@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { canCancel, canSell, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type ListingStateInput } from '../src/client/itemState'
+import { canCancel, canSell, cardTime, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type ListingStateInput } from '../src/client/itemState'
 
 function item(over: Partial<ListingStateInput> = {}): ListingStateInput {
   return { listing: null, pending: null, marketable: true, ...over }
@@ -99,5 +99,16 @@ describe('resolvedSells', () => {
   it('ignores items that were not awaiting, and items that left the inventory', () => {
     const r = resolvedSells(new Set(['gone']), [withId('A', listed()), withId('B', rejected())])
     expect(r).toEqual({ listed: [], rejected: [], awaiting: new Set() })
+  })
+})
+
+describe('cardTime', () => {
+  const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+
+  it('says how old the prices are, or when a locked item unlocks', () => {
+    expect(cardTime({ ...item(), unlocks_at: null, pricesSyncedAt: at(125_000) })).toBe('prices synced 2m ago')
+    expect(cardTime({ ...item(), unlocks_at: null, pricesSyncedAt: null })).toBe('prices synced never')
+    expect(cardTime({ ...item({ marketable: false }), unlocks_at: at(-3 * 86_400_000 + 60_000), pricesSyncedAt: at(0) })).toBe('unlocks in 3 days')
+    expect(cardTime({ ...item({ marketable: false }), unlocks_at: null, pricesSyncedAt: null })).toBe('unlocks later')
   })
 })
