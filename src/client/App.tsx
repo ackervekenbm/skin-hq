@@ -1513,6 +1513,7 @@ export default function App() {
               onClick={() => {
                 setQuery('')
                 setStatusFilter('all')
+                setStrategyFilter('all')
               }}
             >
               Clear filters
