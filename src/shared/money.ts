@@ -7,39 +7,19 @@
 /** "0", "0,00", "€ 0": a price of nothing, which eurosToCents (a sell ask) refuses. */
 export const isZeroAmount = (input: string): boolean => /^\s*€?\s*0+([.,]0*)?\s*€?\s*$/.test(input)
 
-function eurosFromNumber(cleaned: string): number | null {
-  const amount = Number(cleaned)
-  if (!Number.isFinite(amount) || amount <= 0) return null
-  const cents = Math.round(amount * 100)
-  return cents > 0 ? cents : null
-}
+// "12", "12,5", "12.50", or thousands groups with the other separator before the cents: "1.234,56", "1,234.56".
+const EUROS = /^(?:(\d+)|(\d{1,3}(?:([.,])\d{3})(?:\3\d{3})*)(?!\3)(?=[.,]))(?:[.,](\d{1,2}))?$/
 
+/**
+ * A typed euro amount in cents; null when it isn't one above zero, or when it
+ * is ambiguous: "1,234" and "1.234" could be thousands or decimals, and a sell
+ * must never guess.
+ */
 export function eurosToCents(input: string): number | null {
-  const text = input.trim().replace(/[€\s]/g, '')
-  if (!text) return null
-  const commaCount = (text.match(/,/g) ?? []).length
-  const dotCount = (text.match(/\./g) ?? []).length
-  if (commaCount + dotCount > 1) {
-    // Multiple separators (e.g. "1.234,56" or "12.345,678"): the LAST one is
-    // the decimal separator, the rest are thousands groups.
-    const lastIdx = Math.max(text.lastIndexOf('.'), text.lastIndexOf(','))
-    const cleaned = text.slice(0, lastIdx).replace(/[.,]/g, '') + text.slice(lastIdx).replace(',', '.')
-    return eurosFromNumber(cleaned)
-  }
-  if (commaCount === 1) {
-    // "12,50" is decimal euro notation.
-    return eurosFromNumber(text.replace(',', '.'))
-  }
-  if (dotCount === 1) {
-    // A lone dot is ambiguous: "12.50" is a decimal point, but exactly
-    // three fraction digits normally means a thousands group ("1.234" = 1234).
-    const [intPart, fracPart] = text.split('.')
-    if (fracPart && fracPart.length === 3 && intPart && intPart !== '0') {
-      return eurosFromNumber(intPart + fracPart)
-    }
-    return eurosFromNumber(text)
-  }
-  return eurosFromNumber(text)
+  const m = EUROS.exec(input.replace(/[€\s]/g, ''))
+  if (!m) return null
+  const cents = Number((m[1] ?? m[2]).replace(/[.,]/g, '')) * 100 + Number((m[4] ?? '').padEnd(2, '0'))
+  return cents > 0 ? cents : null
 }
 
 /** A typed US dollar amount ("12.34", "$12"), dot-decimal only: commas, exponents and a third decimal are refused (null). */

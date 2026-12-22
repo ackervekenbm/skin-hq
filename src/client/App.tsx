@@ -591,7 +591,7 @@ export default function App() {
     if (!canSell(item) || sellingIds.includes(item.assetid)) return
     const priceCents = retryCents ?? eurosToCents(sellPrices[item.assetid] ?? '')
     if (priceCents == null) {
-      pushLog('err', `sell ${item.name}: enter a positive price in euros (e.g. 12,50)`)
+      pushLog('err', `sell ${item.name}: enter a positive price in euros (e.g. 12,50 or 1234,50)`)
       return
     }
     setSellingIds((prev) => [...prev, item.assetid])
@@ -638,7 +638,7 @@ export default function App() {
     if (!item.listing || sellingIds.includes(item.assetid)) return
     const priceCents = eurosToCents(sellPrices[item.assetid] ?? '')
     if (priceCents == null) {
-      pushLog('err', `relist ${item.name}: enter a positive price in euros (e.g. 12,50)`)
+      pushLog('err', `relist ${item.name}: enter a positive price in euros (e.g. 12,50 or 1234,50)`)
       return
     }
     setSellingIds((prev) => [...prev, item.assetid])
@@ -1263,6 +1263,9 @@ export default function App() {
               </div>
             )
           })()}
+          {steamBox && priceable && (sellPrices[current.assetid] ?? '').trim() !== '' && typedAsk == null && (
+            <p className="hint hint-err">Type an amount like 12,50 or 1234,50 (1,234 could mean two things).</p>
+          )}
           {steamBox && priceable && (
             <p className="footnote">
               You type the amount you receive; Steam adds its fee on top
