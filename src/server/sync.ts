@@ -440,7 +440,8 @@ class SyncEngine {
       }
       if (aborted) break
       if (hashOk) okCount++
-      await sleep(PRICE_DELAY_MS)
+      // Skinport answers from one cached list.
+      if (ask.some((p) => p.name !== 'skinport')) await sleep(PRICE_DELAY_MS)
     }
 
     this.last.prices = new Date().toISOString()

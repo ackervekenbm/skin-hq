@@ -7,7 +7,7 @@ import type { ItemPrice } from '../src/server/price'
 
 // The price phase of syncAll, with Steam, SQLite, listings and the providers stubbed.
 vi.hoisted(() => {
-  process.env.SYNC_PRICE_DELAY_MS = '0'
+  process.env.SYNC_PRICE_DELAY_MS = '7'
 })
 const steamMock = vi.hoisted(() => ({
   authStatus: vi.fn(() => ({ loggedIn: true })),
@@ -68,6 +68,27 @@ describe('sync price phase', () => {
     expect(steam.getItem).toHaveBeenCalledTimes(3)
     expect(status.errors).toContain('prices: Steam rate-limited after 3 straight 429s — price refresh aborted')
     expect(dbMock.prunePriceSnapshots).toHaveBeenCalled()
+  })
+
+  it('pauses only after a request to a rate-limited source', async () => {
+    const fresh = { had_error: 0, fetched_at: new Date().toISOString() }
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(hashes.map((h) => [h, new Map([['steam', fresh]])])), latestAt: null })
+    csfloat.getItem.mockResolvedValue(err('csfloat', 'bad key', true))
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    await run()
+    expect(timers.mock.calls.filter(([, ms]) => ms === 7)).toHaveLength(1)
+
+    timers.mockClear()
+    csfloat.name = 'skinport'
+    try {
+      csfloat.getItem.mockResolvedValue(ok('skinport'))
+      await run()
+    } finally {
+      csfloat.name = 'csfloat'
+    }
+    expect(csfloat.getItem).toHaveBeenCalledTimes(1 + hashes.length)
+    expect(timers.mock.calls.filter(([, ms]) => ms === 7)).toHaveLength(0)
+    timers.mockRestore()
   })
 
   it('resets the Steam 429 count on a Steam answer', async () => {
