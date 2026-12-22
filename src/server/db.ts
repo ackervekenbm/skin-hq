@@ -553,6 +553,7 @@ export function upsertPendingListing(row: {
        market_hash_name = excluded.market_hash_name,
        price_cents = excluded.price_cents,
        state = 'awaiting',
+       created_at = excluded.created_at,
        updated_at = excluded.updated_at`,
   ).run({ ...row, now })
 }

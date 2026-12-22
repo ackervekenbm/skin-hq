@@ -7,7 +7,7 @@ import type { ItemPrice } from '../src/server/price'
 
 // The price phase of syncAll, with Steam, SQLite, listings and the providers stubbed.
 vi.hoisted(() => {
-  process.env.SYNC_PRICE_DELAY_MS = '0'
+  process.env.SYNC_PRICE_DELAY_MS = '7'
 })
 const steamMock = vi.hoisted(() => ({
   authStatus: vi.fn(() => ({ loggedIn: true })),
@@ -70,6 +70,27 @@ describe('sync price phase', () => {
     expect(dbMock.prunePriceSnapshots).toHaveBeenCalled()
   })
 
+  it('pauses only after a request to a rate-limited source', async () => {
+    const fresh = { had_error: 0, fetched_at: new Date().toISOString() }
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map(hashes.map((h) => [h, new Map([['steam', fresh]])])), latestAt: null })
+    csfloat.getItem.mockResolvedValue(err('csfloat', 'bad key', true))
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    await run()
+    expect(timers.mock.calls.filter(([, ms]) => ms === 7)).toHaveLength(1)
+
+    timers.mockClear()
+    csfloat.name = 'skinport'
+    try {
+      csfloat.getItem.mockResolvedValue(ok('skinport'))
+      await run()
+    } finally {
+      csfloat.name = 'csfloat'
+    }
+    expect(csfloat.getItem).toHaveBeenCalledTimes(1 + hashes.length)
+    expect(timers.mock.calls.filter(([, ms]) => ms === 7)).toHaveLength(0)
+    timers.mockRestore()
+  })
+
   it('resets the Steam 429 count on a Steam answer', async () => {
     steam.getItem
       .mockResolvedValueOnce(err('steam', 'HTTP error 429'))
@@ -117,11 +138,31 @@ describe('sync price phase', () => {
   })
 
   it('skips fresh hashes and prices listed ones first, without the detail extras', async () => {
-    const fresh = new Map([['steam', { fetched_at: new Date().toISOString() }]])
+    const row = { fetched_at: new Date().toISOString(), had_error: 0 }
+    const fresh = new Map([['steam', row], ['csfloat', row]])
     dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['B', fresh]]), latestAt: null })
     dbMock.listMyListings.mockReturnValue([{ listingid: '1', market_hash_name: 'D' } as MyListingRow])
     await run()
     expect(steam.getItem.mock.calls.map(([h]) => h)).toEqual(['D', 'A', 'C', 'E'])
     expect(steam.getItem.mock.calls.every((args) => args[1] === undefined)).toBe(true)
+  })
+
+  it('tries again on the next sync when the only answer so far was an error', async () => {
+    const failed = new Map([['steam', { fetched_at: new Date().toISOString(), had_error: 1 }]])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['B', failed]]), latestAt: null })
+    await run()
+    expect(steam.getItem.mock.calls.map(([h]) => h)).toContain('B')
+  })
+
+  it('asks only the price sources whose price is old', async () => {
+    const now = new Date().toISOString()
+    const good = { fetched_at: now, had_error: 0 }
+    dbMock.latestPriceSnapshots.mockReturnValue({
+      byItem: new Map(hashes.map((h) => [h, new Map([['steam', good], ['csfloat', { fetched_at: now, had_error: h === 'C' ? 1 : 0 }]])])),
+      latestAt: null,
+    })
+    await run()
+    expect(steam.getItem).not.toHaveBeenCalled()
+    expect(csfloat.getItem.mock.calls.map(([h]) => h)).toEqual(['C'])
   })
 })

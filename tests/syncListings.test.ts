@@ -62,3 +62,41 @@ describe('sync: last listings timestamp', () => {
     expect(after.last.listings).not.toBeNull()
   })
 })
+
+describe('starting a sync', () => {
+  it('runs once when two calls arrive together', async () => {
+    listingsMock.refreshListings.mockResolvedValue({ ok: true, total: 0, confirmed: [] })
+    steamMock.getInventory.mockClear()
+    expect(await Promise.all([sync.syncAll(), sync.syncAll()])).toEqual([true, false])
+    expect(steamMock.getInventory).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers once it runs, not when it is done', async () => {
+    let finish: (v: { items: never[]; total: number }) => void = () => {}
+    steamMock.getInventory.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    const run = await sync.start()
+    expect(run).not.toBeNull()
+    expect(sync.status()).toMatchObject({ running: true, phase: 'inventory' })
+    finish({ items: [], total: 0 })
+    await run!.done
+    expect(sync.status().running).toBe(false)
+  })
+
+  it.each([
+    ['a dead session', async () => 'dead'],
+    ['a probe that throws', async () => Promise.reject(new Error('boom'))],
+  ])('is free again after %s, without counting a run', async (_what, probe) => {
+    const runs = sync.status().completedRuns
+    steamMock.probeSessionNow.mockImplementationOnce(probe)
+    await sync.start().catch(() => null)
+    expect(sync.status()).toMatchObject({ running: false, phase: 'idle', startedAt: null, completedRuns: runs })
+    expect(await sync.syncAll()).toBe(true)
+    expect(sync.status().blockMessage).toBeNull()
+  })
+
+  it('reports a crash in a phase as a sync error', async () => {
+    listingsMock.refreshListings.mockRejectedValueOnce(new Error('disk full'))
+    expect(await sync.syncAll()).toBe(true)
+    expect(sync.status()).toMatchObject({ running: false, errors: ['sync: disk full'] })
+  })
+})
