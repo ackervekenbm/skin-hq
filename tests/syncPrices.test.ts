@@ -117,11 +117,31 @@ describe('sync price phase', () => {
   })
 
   it('skips fresh hashes and prices listed ones first, without the detail extras', async () => {
-    const fresh = new Map([['steam', { fetched_at: new Date().toISOString() }]])
+    const row = { fetched_at: new Date().toISOString(), had_error: 0 }
+    const fresh = new Map([['steam', row], ['csfloat', row]])
     dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['B', fresh]]), latestAt: null })
     dbMock.listMyListings.mockReturnValue([{ listingid: '1', market_hash_name: 'D' } as MyListingRow])
     await run()
     expect(steam.getItem.mock.calls.map(([h]) => h)).toEqual(['D', 'A', 'C', 'E'])
     expect(steam.getItem.mock.calls.every((args) => args[1] === undefined)).toBe(true)
+  })
+
+  it('tries again on the next sync when the only answer so far was an error', async () => {
+    const failed = new Map([['steam', { fetched_at: new Date().toISOString(), had_error: 1 }]])
+    dbMock.latestPriceSnapshots.mockReturnValue({ byItem: new Map([['B', failed]]), latestAt: null })
+    await run()
+    expect(steam.getItem.mock.calls.map(([h]) => h)).toContain('B')
+  })
+
+  it('asks only the price sources whose price is old', async () => {
+    const now = new Date().toISOString()
+    const good = { fetched_at: now, had_error: 0 }
+    dbMock.latestPriceSnapshots.mockReturnValue({
+      byItem: new Map(hashes.map((h) => [h, new Map([['steam', good], ['csfloat', { fetched_at: now, had_error: h === 'C' ? 1 : 0 }]])])),
+      latestAt: null,
+    })
+    await run()
+    expect(steam.getItem).not.toHaveBeenCalled()
+    expect(csfloat.getItem.mock.calls.map(([h]) => h)).toEqual(['C'])
   })
 })
