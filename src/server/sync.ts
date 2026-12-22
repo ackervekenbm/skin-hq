@@ -601,35 +601,32 @@ type ListingRow = { listingid: string; assetid: string | null; market_hash_name:
 // created, so it is the only join that is safe on an inventory full of duplicate
 // market hash names ("Charm | Lil' SAS" x6, "USP-S | Ticket to Hell" x5).
 //
-// hash is the fallback for orphaned rows whose assetid is missing or went stale
-// — but only when we own exactly one copy of that item, and a row that names
-// another asset only for a copy that is itself on the market (context 16): a
-// copy still in the active inventory would show, and cancel, another copy's.
-// With six identical charms there is no way to tell which one the orphan
-// refers to, and guessing wrong is how the grid used to end up claiming all six
-// were listed (or cancelling the wrong one).
+// hash is the fallback for rows that came without an assetid — but only when we
+// own exactly one copy of that item. With six identical charms there is no way
+// to tell which one the orphan refers to, and guessing wrong is how the grid
+// used to end up claiming all six were listed (or cancelling the wrong one). A
+// row that names another asset is another copy, also when we don't know that one.
 // `duplicateHashes` counts the copies of each hash we own so the fallback can
 // refuse to guess.
 export function makeListingLookup(
   rows: Array<ListingRow>,
   duplicateHashes: ReadonlyMap<string, number> = new Map(),
-): (assetid: string, hash: string, onMarket?: boolean) => ListingRef | null {
+): (assetid: string, hash: string) => ListingRef | null {
   const byAsset = new Map<string, ListingRef>()
-  const byHash = new Map<string, ListingRow>()
+  const byHash = new Map<string, ListingRef>()
   // Cheapest wins when several listings share a hash: that is the one a buyer
   // would actually beat, so it is the honest stand-in for "listed".
   const priceAsc = (a: ListingRef, b: ListingRef): number => (a.price_cents ?? Infinity) - (b.price_cents ?? Infinity)
   for (const l of [...rows].sort(priceAsc)) {
     const ref: ListingRef = { listingid: l.listingid, price_cents: l.price_cents }
     if (l.assetid && !byAsset.has(l.assetid)) byAsset.set(l.assetid, ref)
-    if (l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, l)
+    if (!l.assetid && l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
   }
-  return (assetid, hash, onMarket = false) => {
+  return (assetid, hash) => {
     const exact = byAsset.get(assetid)
     if (exact) return exact
     if (!hash || (duplicateHashes.get(hash) ?? 0) > 1) return null
-    const row = byHash.get(hash)
-    return row && (!row.assetid || onMarket) ? { listingid: row.listingid, price_cents: row.price_cents } : null
+    return byHash.get(hash) ?? null
   }
 }
 
@@ -643,8 +640,7 @@ export function buildGrid(): GridResponse {
   const copies = new Map<string, number>()
   for (const i of all) copies.set(i.market_hash_name, (copies.get(i.market_hash_name) ?? 0) + 1)
   const duplicateHashes = new Map([...copies].filter(([, n]) => n > 1))
-  const lookup = makeListingLookup(listings, duplicateHashes)
-  const listingFor = (i: (typeof all)[number]): ListingRef | null => lookup(i.assetid, i.market_hash_name, i.contextid === '16')
+  const listingFor = makeListingLookup(listings, duplicateHashes)
   const pendingById = pendingByAssetId()
   const purchases = new Map(listPurchases().map((p) => [p.assetid, p]))
   const csfloatRows = listCsfloatListings()
@@ -659,7 +655,7 @@ export function buildGrid(): GridResponse {
   // a pending-only item would otherwise disappear from the grid exactly when the
   // user most needs to see that it is in flight.
   const keepVisible = (i: (typeof all)[number]): boolean =>
-    i.marketable === 1 || listingFor(i) != null || pendingById.has(i.assetid) || onCsfloat.has(i.assetid)
+    i.marketable === 1 || listingFor(i.assetid, i.market_hash_name) != null || pendingById.has(i.assetid) || onCsfloat.has(i.assetid)
   const marketable = all.filter(keepVisible)
   // A temporarily locked skin is yours and sellable later, so it is shown (under
   // the Locked filter) and counted. Items that can never be sold (medals,
@@ -678,7 +674,7 @@ export function buildGrid(): GridResponse {
   const items: GridItem[] = shown
     .map((i) => {
       const raw = rawFields(i)
-      const listing = listingFor(i)
+      const listing = listingFor(i.assetid, i.market_hash_name)
       // A pending sell only shows while the item is genuinely not listed. If a
       // listing does exist (matched by hash, say) that is the stronger fact and
       // the item is already shown as listed.
