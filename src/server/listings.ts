@@ -138,15 +138,11 @@ function pendingPast(cutoff: number): string[] {
     .map((p) => p.assetid)
 }
 
-function pruneExpiredPending(): PendingListingRow[] {
-  const rows = listPendingListings()
-  if (rows.length === 0) return rows
+function pruneExpiredPending(): void {
   const expired = pendingPast(Date.now() - PENDING_TTL_MS)
+  if (expired.length === 0) return
   deletePendingListings(expired)
-  if (expired.length > 0) {
-    console.warn(`[listings] gave up on ${expired.length} pending sell(s) older than ${PENDING_TTL_MS}ms with no listing`)
-  }
-  return rows.filter((r) => !expired.includes(r.assetid))
+  console.warn(`[listings] gave up on ${expired.length} pending sell(s) older than ${PENDING_TTL_MS}ms with no listing`)
 }
 
 // Detect rejections. A sell that Steam is still offering to take to market has
@@ -172,13 +168,15 @@ export function ensureReconciler(): void {
   if (loop) return
   const run = (async () => {
     for (let attempt = 0; ; attempt++) {
-      if (pruneExpiredPending().length === 0) return
+      if (listPendingListings().length === 0) return
       await sleep(Math.min(RECONCILE_MAX_DELAY_MS, RECONCILE_MIN_DELAY_MS * RECONCILE_BACKOFF ** attempt))
       try {
         await refreshListings()
       } catch (err) {
         console.warn('[listings] reconcile refresh failed:', (err as Error).message)
       }
+      // After the read: a sell approved while the app was stopped is a listing, not expired.
+      pruneExpiredPending()
       try {
         await markDeclined()
       } catch (err) {
