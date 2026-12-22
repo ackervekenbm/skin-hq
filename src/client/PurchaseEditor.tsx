@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { postJson } from './api'
-import { centsToEuros, formatAmount, formatPnl, paidToCents, type GridPrice } from './format'
+import { centsToEuros, formatEuro, formatPnl, paidToCents, type GridPrice } from './format'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
@@ -74,7 +74,7 @@ export function PurchaseEditor({
           <span className="muted">
             {purchase ? (
               <>
-                {`Paid ${formatAmount(purchase.paid_cents)}`}
+                {`Paid ${formatEuro(purchase.paid_cents)}`}
                 {purchase.paid_at && ` · ${formatDate(purchase.paid_at)}`}
                 {purchase.source && ` · ${purchase.source}`}
                 {best ? (

@@ -13,6 +13,7 @@ import {
   type PendingListingRow,
 } from './db'
 import * as steam from './steam'
+import { sleep } from './sleep'
 
 // ── Listing state ──────────────────────────────────────────────────────────
 //
@@ -49,8 +50,6 @@ const DECLINE_GRACE_MS = Number(process.env.SKINHQ_DECLINE_GRACE_MS || 90_000)
 // Absolute lifetime of a pending sell. Bounds the "awaiting approval" state so
 // a confirmation that is neither approved nor rejected stops blocking the item.
 const PENDING_TTL_MS = Number(process.env.SKINHQ_PENDING_TTL_MS || 30 * 60_000)
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export type ListingsRefresh =
   | { ok: true; total: number; confirmed: string[] }

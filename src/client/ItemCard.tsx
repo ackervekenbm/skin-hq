@@ -5,7 +5,7 @@ import { memo } from 'react'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 import type { GridItem } from '../server/sync'
 import { Clock } from './Clock'
-import { baseName, formatAmount, formatClock, formatEuro, formatFloat, formatGridPrice, formatUsd, isStatTrak, marketIcon, parseStickers, wearOf } from './format'
+import { baseName, formatEuro, formatClock, formatFloat, formatGridPrice, formatUsd, isStatTrak, marketIcon, parseStickers, wearOf } from './format'
 import { itemState, ITEM_STATE_LABEL, stateTone } from './itemState'
 import { SoldLine } from './SoldLine'
 import { StrategyTags } from './StrategyNote'
@@ -125,7 +125,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                 <span className="k" title="Median of Steam sales in the last 24 h, all floats">
                   Median
                 </span>
-                <span className="v price">{steam?.median_cents != null ? formatAmount(steam.median_cents) : '—'}</span>
+                <span className="v price">{steam?.median_cents != null ? formatEuro(steam.median_cents) : '—'}</span>
                 {steam?.volume != null && <span className="vol">×{steam.volume}</span>}
               </div>
             )}
@@ -134,7 +134,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                 <span className="k" title="Best current buy offer">
                   Buy depth
                 </span>
-                <span className="v">{formatAmount(steam.highest_buy_cents)}</span>
+                <span className="v">{formatEuro(steam.highest_buy_cents)}</span>
                 {steam?.buy_count != null && <span className="vol">×{steam.buy_count}</span>}
               </div>
             )}
@@ -155,7 +155,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                   Best net
                 </span>
                 <span className="v">
-                  {formatAmount(best.net_cents)} · {VENUE_LABEL[best.venue]}
+                  {formatEuro(best.net_cents)} · {VENUE_LABEL[best.venue]}
                 </span>
               </div>
             )}
@@ -188,7 +188,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                     <span className="k" title="Current lowest listed price">
                       Floor
                     </span>
-                    <span className="v price">{k.steam_cents != null ? formatAmount(k.steam_cents) : '—'}</span>
+                    <span className="v price">{k.steam_cents != null ? formatEuro(k.steam_cents) : '—'}</span>
                   </div>
                   {(k.steam_median_cents != null || k.steam_volume != null) && (
                     <div className="c-row sub">
@@ -196,7 +196,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                         Median
                       </span>
                       <span className="v price">
-                        {k.steam_median_cents != null ? formatAmount(k.steam_median_cents) : '—'}
+                        {k.steam_median_cents != null ? formatEuro(k.steam_median_cents) : '—'}
                       </span>
                       {k.steam_volume != null && <span className="vol">×{k.steam_volume}</span>}
                     </div>
@@ -206,7 +206,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                       <span className="k" title="Best current buy offer">
                         Buy depth
                       </span>
-                      <span className="v">{formatAmount(k.steam_buy_cents)}</span>
+                      <span className="v">{formatEuro(k.steam_buy_cents)}</span>
                       {k.steam_buy_count != null && <span className="vol">×{k.steam_buy_count}</span>}
                     </div>
                   )}
@@ -215,7 +215,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
                   <h4>CSFloat</h4>
                   <div className="c-row">
                     <span className="k">Floor</span>
-                    <span className="v price">{k.csfloat_cents != null ? formatAmount(k.csfloat_cents) : '—'}</span>
+                    <span className="v price">{k.csfloat_cents != null ? formatEuro(k.csfloat_cents) : '—'}</span>
                   </div>
                 </section>
               </div>

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import type { ReactNode } from 'react'
-import { formatAmount } from './format'
+import { formatEuro } from './format'
 
 /** One venue's column in the detail view's price comparison; `empty` replaces the table when the venue has no data. */
 export function PriceTable({
@@ -34,7 +34,7 @@ export function PriceTable({
             ))}
             <tr className="net">
               <td>{net[0]}</td>
-              <td>{net[1] != null ? formatAmount(net[1]) : '—'}</td>
+              <td>{net[1] != null ? formatEuro(net[1]) : '—'}</td>
             </tr>
             {error && (
               <tr>

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import type { PortfolioSummary } from '../server/portfolio'
-import { formatAmount, formatPnl } from './format'
+import { formatEuro, formatPnl } from './format'
 
 const BEST_TITLE =
   "Each item at the venue that nets the most after its seller fee, at that venue's lowest listing. Steam wallet money counts at par with cash. CSFloat's lowest listing is for the item name, whatever the float or stickers."
@@ -12,10 +12,10 @@ export function PortfolioBar({ p }: { p: PortfolioSummary }) {
   if (p.withPurchase === 0 && p.bestNetCents === 0) return null
   return (
     <p className="muted portfolio">
-      <span title="Net after Steam's fees, at the lowest listing, as Steam wallet money">Value {formatAmount(p.steamNetCents)} Steam</span>
+      <span title="Net after Steam's fees, at the lowest listing, as Steam wallet money">Value {formatEuro(p.steamNetCents)} Steam</span>
       {' · '}
-      <span title={BEST_TITLE}>{formatAmount(p.bestNetCents)} best venue per item</span>
-      {p.withPurchase > 0 && ` · Cost ${formatAmount(p.costCents)}`}
+      <span title={BEST_TITLE}>{formatEuro(p.bestNetCents)} best venue per item</span>
+      {p.withPurchase > 0 && ` · Cost ${formatEuro(p.costCents)}`}
       {p.pnlBasisCents > 0 && (
         <>
           {' · P&L '}

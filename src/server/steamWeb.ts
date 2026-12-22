@@ -7,6 +7,7 @@
 
 import { randomBytes } from 'node:crypto'
 import type { AssetPropertyEntry } from './floats'
+import { sleep } from './sleep'
 
 // One browser for login, prices and the session.
 export const BROWSER_UA =
@@ -163,8 +164,6 @@ export interface RequestOptions {
   form?: Record<string, string>
   headers?: Record<string, string>
 }
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function httpJson(method: 'get' | 'post', uri: string, opts: RequestOptions = {}, retries = 3): Promise<JsonResponse> {
   const url = new URL(uri)

@@ -14,9 +14,8 @@ import {
   centsToEuros,
   CSFLOAT_OFF,
   eurosToCents,
-  formatAmount,
-  formatClock,
   formatEuro,
+  formatClock,
   formatFloat,
   formatUnlock,
   isStatTrak,
@@ -33,7 +32,7 @@ import { SoldTable } from './SoldTable'
 import { StrategyNote } from './StrategyNote'
 import { StrategyPicker } from './StrategyPicker'
 
-const money = (cents: number | null | undefined): string | null => (cents != null ? formatAmount(cents) : null)
+const money = (cents: number | null | undefined): string | null => (cents != null ? formatEuro(cents) : null)
 
 /** "CSFloat nets 4.2% more than Steam." for the detail view; null with a single venue. */
 function verdictText(best: BestCashOut | null): string | null {

@@ -12,7 +12,7 @@ export { eurosToCents }
 export function formatPnl(cents: number, paidCents: number): string {
   const sign = cents < 0 ? '-' : '+'
   const pct = paidCents > 0 ? ` (${sign}${Math.round((Math.abs(cents) / paidCents) * 100)}%)` : ''
-  return `${sign}${formatAmount(Math.abs(cents))}${pct}`
+  return `${sign}${formatEuro(Math.abs(cents))}${pct}`
 }
 
 /** A typed purchase price in cents; unlike a sell ask, €0 is a price (drops, case openings). */
@@ -47,10 +47,6 @@ export function formatUsd(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`
 }
 
-export function formatAmount(cents: number): string {
-  return `€${(cents / 100).toFixed(2)}`
-}
-
 export function formatGridPrice(p: GridPrice | null | undefined): string {
   if (!p || p.lowest_cents == null) {
     // Steam returns a "0,00 €" placeholder for lowest_price when nothing is
@@ -59,7 +55,7 @@ export function formatGridPrice(p: GridPrice | null | undefined): string {
     // data" — surface that state instead of a bare dash.
     return p && p.had_error === 0 ? 'no listings' : '—'
   }
-  return formatAmount(p.lowest_cents)
+  return formatEuro(p.lowest_cents)
 }
 
 export function formatFloat(f: number | null | undefined): string {
