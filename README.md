@@ -19,8 +19,8 @@ CSFloat and Skinport), and manages your Steam Market listings from one
 screen.
 
 Confirmations stay **semi-auto**: the app prepares listing changes, but you
-confirm them on your phone in the Steam Mobile app. No automated 2FA, no
-maFile.
+confirm them on your phone in the Steam Mobile app. (A CSFloat listing goes live
+without that step.) No automated 2FA, no maFile.
 
 ## Highlights
 

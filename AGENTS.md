@@ -4,7 +4,7 @@ A local, single-user Counter-Strike 2 listing workspace. It pulls your CS2
 inventory, shows Steam + third-party market prices and liquidity, and lets
 you manage Steam Market listings via a **semi-auto** workflow — listing
 actions are prepared by the app but confirmed by you on your phone in the
-Steam Mobile app. No maFile, no 2FA/Steam Guard automation.
+Steam Mobile app (CSFloat listings go live without that step). No maFile, no 2FA/Steam Guard automation.
 
 One npm package: Express + better-sqlite3 backend (`src/server/`), React +
 Vite frontend (`src/client/`), code shared by both in `src/shared/`.
@@ -122,7 +122,7 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 ## Architecture
 
 - `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer,
-  the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
+  the watcher for sells still awaiting approval, the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
   container (`HOST` env). It stays the tsup entry.
 - `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
   the built client from `dist/`. `tests/app.test.ts` serves it on a random

@@ -20,7 +20,9 @@ judging impact:
 
 - **No login of its own.** Anyone who can reach the app acts with the stored
   Steam session: they can see the inventory and create or cancel market
-  listings (a new listing still needs a confirmation in the Steam Mobile app).
+  listings. A new Steam listing still needs a confirmation in the Steam Mobile
+  app; a CSFloat listing (with `CSFLOAT_API_KEY` set) is live at once, though a
+  sale only leaves your inventory when you send the trade.
   Keep it on your own machine or home network; for anything reachable from
   outside, put it behind a reverse proxy with authentication and HTTPS.
 - **Other websites can't use it through your browser.** The app refuses
