@@ -93,18 +93,6 @@ export function createApp(): Express {
     res.json(steam.logout())
   })
 
-  app.get('/api/inventory', async (_req, res) => {
-    try {
-      res.json(await steam.getInventory())
-    } catch (err) {
-      res.status(401).json({ error: (err as Error).message })
-    }
-  })
-
-  app.get('/api/items', (_req, res) => {
-    res.json({ items: listItems() })
-  })
-
   app.get('/api/grid', (_req, res) => {
     res.json(buildGrid())
   })
@@ -128,20 +116,13 @@ export function createApp(): Express {
   })
 
   app.post('/api/sync', async (_req, res) => {
-    const started = await sync.syncAll()
+    // Answers once it runs: a full sync takes minutes, longer than a reverse proxy waits. The client polls the status.
+    const started = (await sync.start()) != null
     res.json({ started, sync: sync.status() })
   })
 
   app.get('/api/sync/status', (_req, res) => {
     res.json(sync.status())
-  })
-
-  app.get('/api/mylistings', async (_req, res) => {
-    try {
-      res.json(await steam.getMyListings())
-    } catch (err) {
-      res.status(401).json({ error: (err as Error).message })
-    }
   })
 
   // Fresh prices for one item, on demand, stored like a sync would store them.

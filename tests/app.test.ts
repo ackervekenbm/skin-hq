@@ -15,6 +15,7 @@ process.env.DATA_DIR = dir
 process.env.SKINHQ_SESSION_KEY = 'test-key-for-app-tests'
 
 const { createApp } = await import('../src/server/app')
+const { sync } = await import('../src/server/sync')
 
 let server: Server
 let base: string
@@ -36,6 +37,10 @@ describe('createApp', () => {
     const res = await fetch(`${base}/api/health`)
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ ok: true })
+  })
+
+  it.each(['/api/inventory', '/api/items', '/api/mylistings'])('has no raw data route %s', async (path) => {
+    expect((await fetch(base + path)).status).toBe(404)
   })
 
   it('refuses an unknown host name', async () => {
@@ -65,6 +70,14 @@ describe('createApp', () => {
     expect((await post('/api/csfloat/list', { assetid: '1', price_usd_cents: 100 })).status).toBe(409)
     expect(await (await post('/api/csfloat/delist', { assetid: '1' })).json()).toEqual({ error: 'CSFloat is off: set CSFLOAT_API_KEY' })
     expect((await post('/api/csfloat/list', { assetid: '1', price_usd_cents: 2 })).status).toBe(400)
+  })
+
+  it('answers a sync once it runs, without waiting for it to finish', async () => {
+    const start = vi.spyOn(sync, 'start').mockResolvedValue({ done: new Promise(() => {}) })
+    expect(await (await post('/api/sync', {})).json()).toMatchObject({ started: true })
+    start.mockResolvedValue(null)
+    expect(await (await post('/api/sync', {})).json()).toMatchObject({ started: false })
+    start.mockRestore()
   })
 
   it('serves the grid from the cache', async () => {
