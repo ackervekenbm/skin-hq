@@ -91,10 +91,6 @@ export function parsePaid(raw: string): number | string {
   if (isZeroAmount(text)) return 0
   // A lone separator before 3 digits could be thousands or decimals: 1,234 or 1.234.
   if (/^\d+[.,]\d{3}$/.test(text)) return `"${raw.trim()}" is ambiguous, write 1234 or 1.234,00`
-  // "12,50" / "12.5", or thousands groups with the other separator before the cents: "1.234,56", "1,234.56".
-  if (!/^\d+([.,]\d{1,2})?$/.test(text) && !/^\d{1,3}([.,])\d{3}(\1\d{3})*(?!\1)[.,]\d{1,2}$/.test(text)) {
-    return `"${raw.trim()}" is not an amount`
-  }
   const cents = eurosToCents(text)
   if (cents == null) return `"${raw.trim()}" is not an amount`
   if (cents > MAX_PAID_CENTS) return 'over €100 000'

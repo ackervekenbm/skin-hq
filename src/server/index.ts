@@ -5,11 +5,14 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import './db'
 import { createApp } from './app'
+import { ensureReconciler } from './listings'
 import { startAutoSync, sync } from './sync'
 import { startCsfloatWatch } from './csfloatSelling'
 
 const app = createApp()
 startAutoSync()
+// Sells still waiting for approval when the app last stopped.
+ensureReconciler()
 startCsfloatWatch(() => sync.status().running)
 
 const distDir = path.resolve(process.cwd(), 'dist')
