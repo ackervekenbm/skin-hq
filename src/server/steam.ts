@@ -785,7 +785,8 @@ export async function getMyListings(): Promise<{ total: number; listings: Listin
 }
 
 export function parsePriceToCents(text: string): number | null {
-  const digits = text.replace(/[^0-9.,]/g, '')
+  // Steam writes whole euros as "12,--€".
+  const digits = text.replace(/([.,])--/, '$100').replace(/[^0-9.,]/g, '')
   if (!digits) return null
 
   let decimalSep: string | null = null
