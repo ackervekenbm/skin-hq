@@ -243,7 +243,8 @@ export default function App() {
 
   async function kickSyncAfterLogin() {
     try {
-      await api('/api/sync', { method: 'POST' })
+      const r = await api<{ started: boolean }>('/api/sync', { method: 'POST' })
+      if (r.started) setSyncWatching(true)
     } catch (err) {
       pushLog('err', `sync: ${(err as Error).message}`)
     }
@@ -487,8 +488,9 @@ export default function App() {
 
   // Auto-refresh the sync status while a sync is running and re-pull the grid
   // when it finishes, so prices show up without manual reloads.
+  const watching = syncWatching || (grid?.sync.running ?? false)
   useEffect(() => {
-    if (!syncWatching && !(grid?.sync.running ?? false)) return
+    if (!watching) return
     let cancelled = false
     const tick = async () => {
       try {
@@ -496,6 +498,7 @@ export default function App() {
         if (cancelled) return
         setSyncStatus(s)
         if (!s.running) {
+          clearInterval(timer) // a slow grid load must not finish twice
           setSyncWatching(false)
           await loadGrid()
           setGridLoading(false)
@@ -513,7 +516,7 @@ export default function App() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [syncWatching, grid?.sync.running, loadGrid, refreshGrid, pushLog])
+  }, [watching, loadGrid, refreshGrid, pushLog])
 
   const syncDisplay = syncStatus ?? grid?.sync ?? null
   const oldestPrice = (grid?.items ?? []).reduce<string | null>(

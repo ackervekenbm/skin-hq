@@ -263,38 +263,65 @@ class SyncEngine {
     }
   }
 
+  /** Runs a whole sync and resolves when it is done; false when it could not start. */
   async syncAll(): Promise<boolean> {
-    if (this.running) return false
+    const run = await this.start()
+    await run?.done
+    return run != null
+  }
+
+  /** Starts a sync; null when it can't (blockMessage says why, or one runs already). `done` never rejects. */
+  async start(): Promise<{ done: Promise<void> } | null> {
+    if (this.running) return null
     if (!steam.authStatus().loggedIn) {
       this.blockMessage = 'Sign in to Steam first'
-      return false
+      return null
     }
-    // Probe first so a silently-rejected session never reaches the market:
-    // a force probe is one cheap GET and the only 'dead' outcome clears the
-    // stored session (see steam.ts).
-    const probe = await steam.probeSessionNow()
+    // Claimed before the first await, so two calls can't both get through.
+    this.running = true
+    this.phase = 'inventory'
+    this.startedAt = new Date().toISOString()
+    this.blockMessage = null
+    let probe: steam.SessionProbeState
+    try {
+      // Probe first so a silently-rejected session never reaches the market:
+      // a force probe is one cheap GET and the only 'dead' outcome clears the
+      // stored session (see steam.ts).
+      probe = await steam.probeSessionNow()
+    } catch (err) {
+      this.release()
+      throw err
+    }
     if (probe === 'dead') {
       console.warn('[sync] aborted: Steam session was rejected — sign in again')
       this.blockMessage = 'Steam session expired — sign in again'
-      return false
+      this.release()
+      return null
     }
-    this.blockMessage = null
-    this.running = true
-    this.startedAt = new Date().toISOString()
     this.errors = []
+    return { done: this.runPhases() }
+  }
+
+  private release(): void {
+    this.running = false
+    this.phase = 'idle'
+    this.startedAt = null
+  }
+
+  private async runPhases(): Promise<void> {
     try {
       await this.syncInventory()
       await this.syncListings()
       await this.syncCsfloat()
       const skipped = await this.syncPrices()
       await this.syncSales(skipped)
+    } catch (err) {
+      this.pushError(`sync: ${(err as Error).message}`)
+      console.error('[sync] failed', err)
     } finally {
-      this.running = false
-      this.phase = 'idle'
-      this.startedAt = null
+      this.release()
       this.completedRuns++
     }
-    return true
   }
 
   private async syncInventory(): Promise<void> {
@@ -352,16 +379,18 @@ class SyncEngine {
     const listedHashes = [...new Set(listMyListings().map((l) => l.market_hash_name).filter((h): h is string => !!h))]
     const listedSet = new Set(listedHashes)
 
-    // Refresh prices only for hashes whose newest good snapshot is stale (a
-    // failed fetch is retried next sync, see latestPriceSnapshots). Listed
-    // items are sorted first so they refresh before non-listed ones at the cap,
-    // but respect the same freshness window — a back-to-back sync is a no-op.
+    // Ask each price source only for hashes whose newest good snapshot of that
+    // source is stale (a failed fetch is retried next sync, see
+    // latestPriceSnapshots). Listed items are sorted first so they refresh
+    // before non-listed ones at the cap, but respect the same freshness window —
+    // a back-to-back sync is a no-op.
     const { byItem } = latestPriceSnapshots()
-    const freshAt = (hash: string): number => {
-      const row = byItem.get(hash)?.get('steam')
-      return row?.fetched_at ? new Date(row.fetched_at).getTime() : 0
+    const freshAt = (hash: string, provider: string): number => {
+      const row = byItem.get(hash)?.get(provider)
+      return row && !row.had_error ? new Date(row.fetched_at).getTime() : 0
     }
-    const stale = (hash: string): boolean => now - freshAt(hash) > PRICE_FRESH_MS
+    const due = (hash: string): PriceProvider[] => providers.filter((p) => now - freshAt(hash, p.name) > PRICE_FRESH_MS)
+    const oldest = (hash: string): number => Math.min(...providers.map((p) => freshAt(hash, p.name)))
 
     const candidates = [
       ...new Set(
@@ -381,10 +410,10 @@ class SyncEngine {
     const attachedCharmSet = new Set(attachedCharmHashes)
     for (const hash of attachedCharmHashes) if (!candidates.includes(hash)) candidates.push(hash)
     const staleSorted = candidates
-      .filter(stale)
+      .filter((h) => due(h).length > 0)
       .sort((a, b) => {
         const priority = (h: string): number => (listedSet.has(h) ? 0 : attachedCharmSet.has(h) ? 1 : 2)
-        return priority(a) - priority(b) || freshAt(a) - freshAt(b)
+        return priority(a) - priority(b) || oldest(a) - oldest(b)
       })
     const toPrice = staleSorted
     // A provider that went fatal (bad key, rate-limited, unreadable answers)
@@ -404,14 +433,13 @@ class SyncEngine {
     let consecutive429 = 0
     let aborted = false
 
-    const run = providers.length > 0
-    if (!run) this.pushError('prices: no price providers configured')
-
     for (const hash of toPrice) {
       this.current++
       let hashOk = false
-      for (const provider of providers) {
-        if (skipped.has(provider.name)) continue
+      const ask = due(hash).filter((p) => !skipped.has(p.name))
+      // Nothing to ask means nothing to pace: a dead source must not cost a pause per item.
+      if (ask.length === 0) continue
+      for (const provider of ask) {
         const res = await fetchPrice(provider, hash)
         if (res.error) {
           console.warn(`[sync] ${provider.name} ${hash} failed`, res.error)
@@ -439,7 +467,8 @@ class SyncEngine {
       }
       if (aborted) break
       if (hashOk) okCount++
-      await sleep(PRICE_DELAY_MS)
+      // Skinport answers from one cached list.
+      if (ask.some((p) => p.name !== 'skinport')) await sleep(PRICE_DELAY_MS)
     }
 
     this.last.prices = new Date().toISOString()
@@ -601,10 +630,11 @@ type ListingRow = { listingid: string; assetid: string | null; market_hash_name:
 // created, so it is the only join that is safe on an inventory full of duplicate
 // market hash names ("Charm | Lil' SAS" x6, "USP-S | Ticket to Hell" x5).
 //
-// hash is the fallback for orphaned rows whose assetid went stale — but only
-// when we own exactly one copy of that item. With six identical charms there is
-// no way to tell which one the orphan refers to, and guessing wrong is how the
-// grid used to end up claiming all six were listed (or cancelling the wrong one).
+// hash is the fallback for rows that came without an assetid — but only when we
+// own exactly one copy of that item. With six identical charms there is no way
+// to tell which one the orphan refers to, and guessing wrong is how the grid
+// used to end up claiming all six were listed (or cancelling the wrong one). A
+// row that names another asset is another copy, also when we don't know that one.
 // `duplicateHashes` counts the copies of each hash we own so the fallback can
 // refuse to guess.
 export function makeListingLookup(
@@ -619,7 +649,7 @@ export function makeListingLookup(
   for (const l of [...rows].sort(priceAsc)) {
     const ref: ListingRef = { listingid: l.listingid, price_cents: l.price_cents }
     if (l.assetid && !byAsset.has(l.assetid)) byAsset.set(l.assetid, ref)
-    if (l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
+    if (!l.assetid && l.market_hash_name && !byHash.has(l.market_hash_name)) byHash.set(l.market_hash_name, ref)
   }
   return (assetid, hash) => {
     const exact = byAsset.get(assetid)
@@ -684,13 +714,10 @@ export function buildGrid(): GridResponse {
         listing || !pendingRow
           ? null
           : { state: pendingRow.state, price_cents: pendingRow.price_cents, created_at: pendingRow.created_at, ...pendingDeadlines(pendingRow.created_at) }
-      // All providers for a hash are snapshotted in the same pass, so the
-      // latest fetched_at across them is "the moment this item's prices were
-      // synced" (steam, CSFloat, ... together).
-      let pricesSyncedAt: string | null = null
-      for (const row of byItem.get(i.market_hash_name)?.values() ?? []) {
-        if (!pricesSyncedAt || row.fetched_at > pricesSyncedAt) pricesSyncedAt = row.fetched_at
-      }
+      // Each source is refreshed on its own, so the card's "prices synced" is
+      // Steam's (what the suggestions build on), else the newest good one.
+      const good = [...(byItem.get(i.market_hash_name)?.values() ?? [])].filter((r) => !r.had_error)
+      const pricesSyncedAt = good.find((r) => r.provider === 'steam')?.fetched_at ?? good.map((r) => r.fetched_at).sort().at(-1) ?? null
       const { strategy, scope } = resolveStrategy(strategies, i.market_hash_name, i.assetid)
       const steamPrice = byItem.get(i.market_hash_name)?.get('steam')
       const steamSold = sold.get(i.assetid)?.steam ?? null
