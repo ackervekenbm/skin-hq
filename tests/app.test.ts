@@ -38,6 +38,10 @@ describe('createApp', () => {
     expect(await res.json()).toMatchObject({ ok: true })
   })
 
+  it.each(['/api/inventory', '/api/items', '/api/mylistings'])('has no raw data route %s', async (path) => {
+    expect((await fetch(base + path)).status).toBe(404)
+  })
+
   it('refuses an unknown host name', async () => {
     // fetch won't let us set Host, so go through node:http.
     const status = await new Promise<number>((resolve, reject) => {
