@@ -83,6 +83,9 @@ const setStall = (...rows: unknown[]) => (routes.stall = [json({ data: rows })])
 const setTrades = (...rows: unknown[]) => (routes.trades = [json({ trades: rows, count: rows.length })])
 
 beforeEach(() => {
+  // A pass skips assets delisted in its own millisecond, so never share one with the previous test.
+  const last = Date.now()
+  while (Date.now() === last);
   db.db.exec('DELETE FROM csfloat_listings; DELETE FROM items; DELETE FROM my_listings; DELETE FROM pending_listings;')
   fetchMock.mockClear()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
