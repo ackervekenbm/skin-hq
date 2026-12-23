@@ -123,6 +123,26 @@ describe('price requests', () => {
   })
 })
 
+describe('a rate-limited price request', () => {
+  it('gives up right after the last try, without another wait', async () => {
+    const steam = await load()
+    vi.useFakeTimers()
+    const limited = vi.fn(async () => new Response('', { status: 429 }))
+    vi.stubGlobal('fetch', limited)
+    try {
+      const failed = expect(steam.priceOverview('X')).rejects.toThrow('429')
+      await vi.advanceTimersByTimeAsync(7_000)
+      expect(limited).toHaveBeenCalledTimes(4)
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.runAllTimersAsync()
+      await failed
+    } finally {
+      vi.useRealTimers()
+      vi.stubGlobal('fetch', fetchMock)
+    }
+  })
+})
+
 describe('market POSTs', () => {
   it("shows Steam's reason for a refused sell, without retrying it", async () => {
     const steam = await load()

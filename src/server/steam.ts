@@ -603,7 +603,7 @@ async function fetchText(url: string, qs: Record<string, unknown> = {}, retries 
     const res = await fetch(u, { headers: { 'User-Agent': steamWeb.BROWSER_UA, Accept: '*/*', ...headers }, signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) })
     if (res.status === 429) {
       lastErr = new Error('HTTP error 429')
-      await sleep(1000 * 2 ** attempt)
+      if (attempt < retries) await sleep(1000 * 2 ** attempt)
       continue
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`)

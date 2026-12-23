@@ -6,7 +6,7 @@
 // confirmations the same way.
 
 import { getCsfloatListing, getItem, listMyListings } from './db'
-import { forgetListing, markPendingSell, pendingByAssetId, refreshListings } from './listings'
+import { forgetListing, markPendingSell, pendingByAssetId, recheckListings, refreshListings } from './listings'
 import * as steam from './steam'
 import { sleep } from './sleep'
 import { RELIST_GAP_DEFAULT_MS } from '../shared/dump'
@@ -96,6 +96,37 @@ async function sellHeld(assetid: string, contextid: string | undefined, price: n
   return result
 }
 
+// Back in the active inventory, an asset's cached row still says context 16 /
+// marketable=0, which hides it from the grid until the next full sync.
+export const refreshContexts = (): Promise<void> =>
+  steam.refreshInventoryContexts().then(
+    () => undefined,
+    (err: Error) => console.warn('[inventory] post-cancel context refresh failed:', err.message),
+  )
+
+/**
+ * Cancels a listing. Without a clear yes from Steam the live listings are read
+ * again; one that is gone may also have sold, so it never counts as cancelled.
+ * Throws only when there is no usable session.
+ */
+export async function cancel(listingid: string): Promise<{ success: boolean; message?: string }> {
+  let why = 'Steam refused to cancel the listing'
+  try {
+    if ((await steam.cancelListing(listingid)).success) {
+      forgetListing(listingid)
+      return { success: true }
+    }
+  } catch (err) {
+    if (noSession(err)) throw err
+    why = (err as Error).message
+  }
+  const read = await recheckListings()
+  if (!read.ok) return { success: false, message: `${why}; it may still be listed, sync to check` }
+  if (listMyListings().some((l) => l.listingid === listingid)) return { success: false, message: `${why}; it still showed as listed just now` }
+  await refreshContexts()
+  return { success: false, message: `${why}, but the listing is gone: cancelled or sold` }
+}
+
 export type RelistResult =
   | ({ step: 'sell' } & steam.SellResult)
   | { step: 'cancel'; success: false; message: string }
@@ -122,16 +153,11 @@ async function relistHeld(listingid: string, assetid: string, price: number): Pr
   if (!listMyListings().some((l) => l.listingid === listingid && l.assetid === assetid)) {
     return { step: 'cancel', success: false, message: 'that listing is not this item (or is already gone): sync and try again' }
   }
-  const cancelled = await steam.cancelListing(listingid)
-  if (!cancelled.success) return { step: 'cancel', success: false, message: 'Steam refused to cancel the listing; nothing changed' }
-  forgetListing(listingid)
+  const cancelled = await cancel(listingid)
+  if (!cancelled.success) return { step: 'cancel', success: false, message: cancelled.message ?? 'the cancel failed' }
   // The asset comes back under the same id, but possibly in another context;
   // the sell has to name the right one.
-  try {
-    await steam.refreshInventoryContexts()
-  } catch (err) {
-    console.warn('[relist] context refresh failed, selling from the stored context:', (err as Error).message)
-  }
+  await refreshContexts()
   await sleep(RELIST_GAP_MS)
   let sold: steam.SellResult
   try {

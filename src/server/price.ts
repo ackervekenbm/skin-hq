@@ -62,6 +62,7 @@ class SteamProvider implements PriceProvider {
       const det = spread.status === 'fulfilled' ? spread.value : null
       // Keep Steam's own error text: the sync's 429 abort matches on it.
       const reasons = [overview, spread].flatMap((r) => (r.status === 'rejected' ? [String((r.reason as Error)?.message ?? r.reason)] : []))
+      const limited = reasons.find((m) => /\b429\b/.test(m))
       return {
         provider: this.name,
         currency: 'EUR',
@@ -71,7 +72,8 @@ class SteamProvider implements PriceProvider {
         sell_count: det?.sell_count ?? undefined,
         buy_count: det?.buy_count ?? undefined,
         highest_buy_cents: det?.highest_buy_cents ?? null,
-        error: ov?.success || det ? undefined : (reasons.find((m) => /\b429\b/.test(m)) ?? reasons[0] ?? 'no listing data'),
+        // A 429 on one request counts even when the other answered: half a price would pass for a fresh one.
+        error: limited ?? (ov?.success || det ? undefined : (reasons[0] ?? 'no listing data')),
       }
     } catch (err) {
       return { provider: this.name, currency: 'EUR', lowest_cents: null, error: (err as Error).message }

@@ -120,9 +120,18 @@ describe('Steam provider', () => {
     })
   })
 
-  it('falls back to priceoverview when the order book fails', async () => {
+  it('reports a 429 on either request even when the other one answered', async () => {
+    steamMock.priceOverview.mockRejectedValue(new Error('HTTP error 429'))
+    steamMock.marketOrderSpread.mockResolvedValue({ lowest_sell_cents: 1250, sell_count: 9, buy_count: 30, highest_buy_cents: 1100 })
+    expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: 1250, error: 'HTTP error 429' })
     steamMock.priceOverview.mockResolvedValue({ success: true, lowest_cents: 1300, median_cents: 1200, volume: 40 })
     steamMock.marketOrderSpread.mockRejectedValue(new Error('HTTP error 429'))
+    expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: 1300, error: 'HTTP error 429' })
+  })
+
+  it('falls back to priceoverview when the order book fails', async () => {
+    steamMock.priceOverview.mockResolvedValue({ success: true, lowest_cents: 1300, median_cents: 1200, volume: 40 })
+    steamMock.marketOrderSpread.mockRejectedValue(new Error('HTTP 500'))
     expect(await (await steam()).getItem(HASH)).toMatchObject({ lowest_cents: 1300, highest_buy_cents: null, error: undefined })
   })
 
