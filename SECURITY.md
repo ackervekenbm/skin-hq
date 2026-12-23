@@ -27,7 +27,7 @@ judging impact:
   outside, put it behind a reverse proxy with authentication and HTTPS.
 - **Other websites can't use it through your browser.** The app refuses
   changes (sell, cancel, log out, sync) that a page on another site tries to
-  send through your browser.
+  send through your browser, and it can't be shown inside another page.
 - **Steam credentials** are sent only to Steam; the password is never stored.
 - **Session cookies** are encrypted at rest with `SKINHQ_SESSION_KEY`, which
   lives only in the environment (`.env`), never in the repo or the image.

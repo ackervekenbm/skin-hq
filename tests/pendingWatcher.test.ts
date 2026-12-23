@@ -58,6 +58,53 @@ describe('the approval watcher', () => {
     expect(states()).toEqual([['A1', 'declined']])
   })
 
+  it('hardly asks Steam once the sell is declined, but still sees a late approval and a new sell', async () => {
+    steam.activeSellability.mockResolvedValue(new Map([['A1', true]]))
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(states()).toEqual([['A1', 'declined']])
+    steam.getMyListings.mockClear()
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    expect(steam.getMyListings.mock.calls.length).toBeGreaterThan(0)
+    expect(steam.getMyListings.mock.calls.length).toBeLessThanOrEqual(4)
+
+    markPendingSell({ assetid: 'A2', market_hash_name: 'AK', price_cents: 100 })
+    steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L2', assetid: 'A2', market_hash_name: 'AK', price_cents: 100 }] })
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect(states()).toEqual([['A1', 'declined']])
+    steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'AK', price_cents: 100 }] })
+    await vi.advanceTimersByTimeAsync(5.5 * 60_000)
+    expect(states()).toEqual([])
+  })
+
+  it('looks once more before it forgets a declined sell', async () => {
+    steam.activeSellability.mockResolvedValue(new Map([['A1', true]]))
+    await vi.advanceTimersByTimeAsync(29 * 60_000)
+    expect(states()).toEqual([['A1', 'declined']])
+    steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'AK', price_cents: 100 }] })
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(states()).toEqual([])
+    expect(db.listMyListings()).toMatchObject([{ listingid: 'L1', assetid: 'A1' }])
+  })
+
+  it('keeps a close watch on a declined sell that is now on CSFloat: a late approval would sell it twice', async () => {
+    steam.activeSellability.mockResolvedValue(new Map([['A1', true]]))
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    db.upsertCsfloatListing({ assetid: 'A1', listing_id: '1', market_hash_name: 'AK', price_usd_cents: 100, state: 'listed' })
+    try {
+      steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'AK', price_cents: 100 }] })
+      await vi.advanceTimersByTimeAsync(21_000)
+      expect(db.listMyListings()).toMatchObject([{ listingid: 'L1', assetid: 'A1' }])
+    } finally {
+      db.deleteCsfloatListings(['A1'])
+    }
+  })
+
+  it('forgets a declined sell after 30 minutes', async () => {
+    steam.activeSellability.mockResolvedValue(new Map([['A1', true]]))
+    await vi.advanceTimersByTimeAsync(31 * 60_000)
+    expect(states()).toEqual([])
+  })
+
   it('keeps waiting while Steam holds the asset, then gives up after 30 minutes', async () => {
     steam.activeSellability.mockResolvedValue(new Map([['A1', false]]))
     await vi.advanceTimersByTimeAsync(29 * 60_000)

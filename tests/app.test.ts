@@ -39,6 +39,12 @@ describe('createApp', () => {
     expect(await res.json()).toMatchObject({ ok: true })
   })
 
+  it('tells browsers never to show it inside another page, also when it refuses the request', async () => {
+    for (const res of [await fetch(`${base}/api/health`), await post('/api/sell', {}, { 'Sec-Fetch-Site': 'cross-site' })]) {
+      expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+    }
+  })
+
   it.each(['/api/inventory', '/api/items', '/api/mylistings'])('has no raw data route %s', async (path) => {
     expect((await fetch(base + path)).status).toBe(404)
   })
