@@ -165,7 +165,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `renewRefreshToken` + `getWebCookies`, the renewed token saved at once);
   only a refusal from Steam (an `eresult`, or an HTTP 4xx other than 429)
   or a missing token clears it; a network failure, a 429/5xx or no answer
-  within 20 s leaves it for the next probe. A listings refresh that
+  within 20 s leaves it for the next probe, and a sign-out or new sign-in
+  during the renewal wins over it. A listings refresh that
   fails on the session re-probes and tries once more.
 - `src/server/steamWeb.ts` — the Steam Community web session on native
   `fetch`: an in-memory cookie jar fed by `steam-session`'s web cookies (only
