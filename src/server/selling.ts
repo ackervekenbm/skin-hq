@@ -32,6 +32,12 @@ export function releaseAsset(assetid: string): void {
 
 export const assetHeld = (assetid: string): boolean => held.has(assetid)
 
+/** Runs `fn` once no sell, relist, CSFloat list or delist is under way: stopping in the middle of one would forget it. */
+export function whenIdle(fn: () => void): void {
+  if (held.size === 0) fn()
+  else setTimeout(() => whenIdle(fn), 100)
+}
+
 export const BUSY_MESSAGE = 'this item is being sold or listed right now; try again in a moment'
 
 /** Why a CSFloat row blocks selling this asset on Steam, or null. */

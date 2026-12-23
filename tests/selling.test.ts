@@ -27,7 +27,7 @@ vi.mock('../src/server/db', () => dbMock)
 vi.mock('../src/server/listings', () => listingsMock)
 vi.mock('../src/server/steam', () => steamMock)
 
-const { cancel, relist, sellAndTrack } = await import('../src/server/selling')
+const { cancel, relist, sellAndTrack, whenIdle } = await import('../src/server/selling')
 
 const accepted = { success: true, needs_mobile_confirmation: true, is_pending: true }
 
@@ -37,6 +37,27 @@ beforeEach(() => {
   dbMock.getItem.mockReturnValue({ assetid: 'A1', contextid: '2', market_hash_name: 'AK' })
   steamMock.cancelListing.mockResolvedValue({ success: true })
   steamMock.sellItem.mockResolvedValue(accepted)
+})
+
+describe('whenIdle', () => {
+  it('waits for a sell on its way to Steam to be recorded before it lets the app stop', async () => {
+    let answer: (v: unknown) => void = () => {}
+    steamMock.sellItem.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const stop = vi.fn(() => expect(listingsMock.markPendingSell).toHaveBeenCalledTimes(1))
+    const selling = sellAndTrack('A1', '2', 900)
+    whenIdle(stop)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(stop).not.toHaveBeenCalled()
+    answer(accepted)
+    await selling
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+  })
+
+  it('runs at once when nothing is being sold', () => {
+    const stop = vi.fn()
+    whenIdle(stop)
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('cancel', () => {
