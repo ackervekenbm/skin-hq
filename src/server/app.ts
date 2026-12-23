@@ -7,8 +7,8 @@ import path from 'node:path'
 import * as steam from './steam'
 import { deletePurchase, getItem, getPurchase, listItems, listPurchases, listStrategies, setStrategy, upsertPurchases } from './db'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
-import { forgetListing, refreshListings } from './listings'
-import { relist, sellAndTrack } from './selling'
+import { refreshListings } from './listings'
+import { cancel, refreshContexts, relist, sellAndTrack } from './selling'
 import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
@@ -217,29 +217,16 @@ export function createApp(): Express {
       res.status(400).json({ error: 'a numeric listingid is required' })
       return
     }
-    let result: { success: boolean }
     try {
-      result = await steam.cancelListing(listingid)
+      const result = await cancel(listingid)
+      if (result.success) {
+        void refreshListings()
+        void refreshContexts()
+      }
+      res.json(result)
     } catch (err) {
       res.status(401).json({ error: (err as Error).message })
-      return
     }
-    if (!result.success) {
-      res.json(result)
-      return
-    }
-    // Stop showing it as listed straight away rather than after the next sync,
-    // then reconcile against Steam to confirm it really is gone.
-    forgetListing(listingid)
-    void refreshListings()
-    // The asset is back in the active inventory, but our cached row still says
-    // context 16 / marketable=0, which would drop it out of the grid until the
-    // next full sync. Re-read both contexts so it comes back immediately.
-    void steam
-      .refreshInventoryContexts()
-      .then(() => undefined)
-      .catch((err: Error) => console.warn('[inventory] post-cancel context refresh failed:', err.message))
-    res.json(result)
   })
 
   // Selling on CSFloat. Only the asset id comes from the browser; the listing id comes from our own table.

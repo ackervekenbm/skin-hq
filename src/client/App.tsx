@@ -499,9 +499,9 @@ export default function App() {
 
   async function doCancel(listingid: string) {
     try {
-      const r = await api<{ success: boolean }>('/api/cancel', { method: 'POST', body: JSON.stringify({ listingid }) })
-      pushLog(r.success ? 'ok' : 'err', `cancel ${listingid}: ${r.success ? 'done' : 'failed'}`)
-      if (r.success) await loadGrid()
+      const r = await api<{ success: boolean; message?: string }>('/api/cancel', { method: 'POST', body: JSON.stringify({ listingid }) })
+      pushLog(r.success ? 'ok' : 'err', `cancel ${listingid}: ${r.success ? 'done' : (r.message ?? 'failed')}`)
+      await loadGrid()
     } catch (err) {
       pushLog('err', `cancel: ${(err as Error).message}`)
     }

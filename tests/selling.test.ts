@@ -14,6 +14,7 @@ const listingsMock = vi.hoisted(() => ({
   forgetListing: vi.fn(),
   markPendingSell: vi.fn(),
   pendingByAssetId: vi.fn(() => new Map()),
+  recheckListings: vi.fn(async () => ({ ok: true })),
   refreshListings: vi.fn(async () => ({ ok: true })),
 }))
 const steamMock = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ vi.mock('../src/server/db', () => dbMock)
 vi.mock('../src/server/listings', () => listingsMock)
 vi.mock('../src/server/steam', () => steamMock)
 
-const { relist, sellAndTrack } = await import('../src/server/selling')
+const { cancel, relist, sellAndTrack } = await import('../src/server/selling')
 
 const accepted = { success: true, needs_mobile_confirmation: true, is_pending: true }
 
@@ -36,6 +37,36 @@ beforeEach(() => {
   dbMock.getItem.mockReturnValue({ assetid: 'A1', contextid: '2', market_hash_name: 'AK' })
   steamMock.cancelListing.mockResolvedValue({ success: true })
   steamMock.sellItem.mockResolvedValue(accepted)
+})
+
+describe('cancel', () => {
+  it('forgets a cancelled listing', async () => {
+    expect(await cancel('L1')).toEqual({ success: true })
+    expect(listingsMock.forgetListing).toHaveBeenCalledWith('L1')
+    expect(listingsMock.recheckListings).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['its answer was lost', () => steamMock.cancelListing.mockRejectedValue(new Error('timed out')), 'timed out'],
+    ['Steam refused it', () => steamMock.cancelListing.mockResolvedValue({ success: false }), 'Steam refused to cancel the listing'],
+  ])('asks Steam again when %s, and says what it found', async (_case, answer, why) => {
+    answer()
+    expect(await cancel('L1')).toEqual({ success: false, message: `${why}; it is still listed` })
+    expect(steamMock.refreshInventoryContexts).not.toHaveBeenCalled()
+
+    listingsMock.recheckListings.mockResolvedValueOnce({ ok: false })
+    expect(await cancel('L1')).toEqual({ success: false, message: `${why}; it may still be listed, sync to check` })
+
+    dbMock.listMyListings.mockReturnValue([])
+    expect(await cancel('L1')).toEqual({ success: false, message: `${why}, but the listing is gone: cancelled or sold` })
+    expect(steamMock.refreshInventoryContexts).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws without a session: nothing was cancelled', async () => {
+    steamMock.cancelListing.mockRejectedValue(new Error('Not logged in to Steam'))
+    await expect(cancel('L1')).rejects.toThrow('Not logged in')
+    expect(listingsMock.recheckListings).not.toHaveBeenCalled()
+  })
 })
 
 describe('sellAndTrack', () => {
@@ -104,6 +135,15 @@ describe('relist', () => {
     expect(await relist('L1', 'A1', 1100)).toMatchObject({ step: 'cancel', success: false })
     expect(steamMock.sellItem).not.toHaveBeenCalled()
     expect(listingsMock.forgetListing).not.toHaveBeenCalled()
+  })
+
+  it('sells nothing when the answer to the cancel was lost, even if the listing is gone', async () => {
+    steamMock.cancelListing.mockImplementation(async () => {
+      dbMock.listMyListings.mockReturnValue([])
+      throw new Error('timed out')
+    })
+    expect(await relist('L1', 'A1', 1100)).toEqual({ step: 'cancel', success: false, message: 'timed out, but the listing is gone: cancelled or sold' })
+    expect(steamMock.sellItem).not.toHaveBeenCalled()
   })
 
   it('says the item is now unlisted when the new sell fails or throws', async () => {

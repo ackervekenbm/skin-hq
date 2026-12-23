@@ -284,8 +284,10 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   adds it as `portfolio`); a purchase without a price is cost, not P&L.
 - `src/server/selling.ts` — `sellAndTrack()` (sell + pending-sell bookkeeping,
   used by `/api/sell` and Dump; a timeout, 5xx or unreadable 2xx may have sold,
-  so the item is marked pending and the result is `unknown`; a 4xx is a refusal) and `relist()` (`/api/relist`: check the listing is
-  that asset, cancel, re-read inventory contexts, pause, sell from the
+  so the item is marked pending and the result is `unknown`; a 4xx is a refusal),
+  `cancel()` (`/api/cancel` and relist: without a clear yes the live listings are
+  read again, and a listing that is gone may have sold, so relist sells nothing)
+  and `relist()` (`/api/relist`: check the listing is that asset, cancel, re-read inventory contexts, pause, sell from the
   asset's current context; a failed re-sell reports that the item is now
   unlisted). Both refuse, before changing anything, an asset with a
   `csfloat_listings` row (`csfloatBlock`) or one held by the per-asset lock
