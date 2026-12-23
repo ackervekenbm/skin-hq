@@ -93,7 +93,8 @@ copies its data folder and starts it again: exactly what
 ## Reset
 
 **Down** stops the container and keeps the data. To start over (sign in again,
-empty cache), also delete the `skin-hq` folder in the Data shared folder.
+empty cache), also delete the `skin-hq` folder in the Data shared folder. That
+also deletes your purchase prices and strategies for good.
 
 ## Next
 

@@ -62,7 +62,8 @@ for you.
 Keep the session key separately, in a password manager. Without it the
 restored session can't be decrypted; you sign in again and nothing else is
 lost. Without a backup, a lost data folder costs you the purchase prices and
-strategies you entered; everything else comes back with a sign-in and a sync.
+strategies you entered. The rest comes back after a sign-in and a sync, except
+the price history, which builds up again over time.
 
 To restore: stop the app, put the files back in the data folder, start it.
 In Docker the container hands restored files to its user by itself.
