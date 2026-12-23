@@ -97,6 +97,8 @@ async function runProbe(): Promise<SessionProbeState> {
   let state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
   // The renewal's HTTP client has no time limit of its own; a hung call must not hold every later probe.
   if (state === 'dead' && steamWeb.steamId()) state = await withTimeout(renewOrClear(), RENEW_TIMEOUT_MS).catch(() => 'unknown' as const)
+  // Signed out meanwhile: nothing left to report on (a session Steam rejected is already marked dead).
+  if (!steamWeb.steamId()) return state
   sessionProbe = state
   sessionProbeAt = Date.now()
   return state
