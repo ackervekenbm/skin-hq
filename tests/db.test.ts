@@ -335,17 +335,24 @@ describe('prunePriceSnapshots', () => {
       steamRow('2026-11-18T18:00:00Z', null, null)
       steamRow('2026-11-19T06:00:00Z', 1000, 3)
       vi.setSystemTime(new Date('2026-11-19T07:00:00Z'))
-      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: null, median_cents: 5, had_error: 1 })
+      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: null, had_error: 1 })
+      // The order book was rate-limited (an error), but this median is real.
+      vi.setSystemTime(new Date('2026-11-20T06:00:00Z'))
+      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: 100, median_cents: 1100, volume: 4, had_error: 1 })
+      vi.setSystemTime(new Date('2026-11-20T07:00:00Z'))
+      db.insertPriceSnapshot({ market_hash_name: 'M1', provider: 'steam', lowest_cents: null, had_error: 1 })
       db.prunePriceSnapshots(new Date('2026-11-20T20:00:00Z'))
       expect(rows('M1').map((r) => r.fetched_at)).toEqual([
-        '2026-11-18T06:00:00.000Z', '2026-11-18T18:00:00.000Z', '2026-11-19T06:00:00.000Z', '2026-11-19T07:00:00.000Z',
+        '2026-11-18T06:00:00.000Z', '2026-11-18T18:00:00.000Z', '2026-11-19T06:00:00.000Z',
+        '2026-11-20T06:00:00.000Z', '2026-11-20T07:00:00.000Z',
       ])
-      // Failed rows and rows without a median are not days of sales.
+      // Rows without a median are not days of sales.
       expect(db.steamDailyMedians('2026-11-01T00:00:00Z').get('M1')).toEqual([
         { day: '2026-11-18', median_cents: 950, volume: 12 },
         { day: '2026-11-19', median_cents: 1000, volume: 3 },
+        { day: '2026-11-20', median_cents: 1100, volume: 4 },
       ])
-      expect(db.steamDailyMedians('2026-11-19T00:00:00Z').get('M1')).toHaveLength(1)
+      expect(db.steamDailyMedians('2026-11-19T00:00:00Z').get('M1')).toHaveLength(2)
     } finally {
       vi.useRealTimers()
     }
