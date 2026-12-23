@@ -489,21 +489,23 @@ export default function App() {
       } else {
         pushLog('err', `relist ${item.name}: ${r.message ?? 'failed'}`)
       }
-      await refreshGrid()
     } catch (err) {
       pushLog('err', `relist ${item.name}: ${(err as Error).message}`)
     } finally {
+      // Also after an error: a proxy can give up while the server still finishes.
+      await refreshGrid()
       setSellingIds((prev) => prev.filter((id) => id !== item.assetid))
     }
   }
 
   async function doCancel(listingid: string) {
     try {
-      const r = await api<{ success: boolean }>('/api/cancel', { method: 'POST', body: JSON.stringify({ listingid }) })
-      pushLog(r.success ? 'ok' : 'err', `cancel ${listingid}: ${r.success ? 'done' : 'failed'}`)
-      if (r.success) await loadGrid()
+      const r = await api<{ success: boolean; message?: string }>('/api/cancel', { method: 'POST', body: JSON.stringify({ listingid }) })
+      pushLog(r.success ? 'ok' : 'err', `cancel ${listingid}: ${r.success ? 'done' : (r.message ?? 'failed')}`)
     } catch (err) {
       pushLog('err', `cancel: ${(err as Error).message}`)
+    } finally {
+      await refreshGrid()
     }
   }
 

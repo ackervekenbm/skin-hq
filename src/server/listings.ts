@@ -192,6 +192,12 @@ export function ensureReconciler(): void {
   })
 }
 
+/** Reads the live listings after a cancel without a clear answer; a read that started before it doesn't count. */
+export function recheckListings(): Promise<ListingsRefresh> {
+  cancels++
+  return refreshListings()
+}
+
 /**
  * Drop a cancelled listing from the cache immediately so the grid stops showing
  * it as listed, then reconcile against Steam to confirm it really is gone.

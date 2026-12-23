@@ -14,7 +14,7 @@ const steam = vi.hoisted(() => ({ getMyListings: vi.fn() }))
 vi.mock('../src/server/db', () => db)
 vi.mock('../src/server/steam', () => steam)
 
-const { forgetListing, refreshListings } = await import('../src/server/listings')
+const { forgetListing, recheckListings, refreshListings } = await import('../src/server/listings')
 
 describe('refreshListings', () => {
   it('takes an empty answer as the truth: your last listing sold or was cancelled on Steam', async () => {
@@ -45,5 +45,19 @@ describe('refreshListings', () => {
     expect(db.replaceMyListings).toHaveBeenCalledTimes(1)
     expect(db.replaceMyListings).toHaveBeenCalledWith([expect.objectContaining({ listingid: 'L2' })])
     expect(db.deletePendingListings).toHaveBeenCalledTimes(1)
+  })
+
+  it('rechecks with a read that starts now, not one already on its way', async () => {
+    db.replaceMyListings.mockClear()
+    db.deleteMyListing.mockClear()
+    let answer: (v: unknown) => void = () => {}
+    steam.getMyListings.mockReturnValueOnce(new Promise((resolve) => (answer = resolve))).mockResolvedValueOnce({ total: 0, listings: [] })
+    const running = refreshListings()
+    const checked = recheckListings()
+    answer({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'Skin', price_cents: 100 }] })
+    await expect(checked).resolves.toMatchObject({ ok: true, total: 0 })
+    await running
+    expect(db.replaceMyListings.mock.calls).toEqual([[[]]])
+    expect(db.deleteMyListing).not.toHaveBeenCalled()
   })
 })
