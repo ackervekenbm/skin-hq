@@ -299,6 +299,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   other websites in the same browser from selling, cancelling or logging out.
   Every request must also carry a known `Host` (`isAllowedHost`: localhost,
   IP literals, `SKINHQ_ALLOWED_HOSTS`), which closes DNS rebinding.
+  `app.ts` sends `frame-ancestors 'none'` with every page and API answer
+  (clickjacking).
   Ids sent on to Steam are digits only (`isSteamId`).
 - `src/server/dump.ts` — Dump (`/api/dump/quote`, `/api/dump`): sells up to
   `DUMP_MAX` (20) copies of one item into the highest buy orders, all at one
