@@ -32,7 +32,7 @@ judging impact:
 - **Session cookies** are encrypted at rest with `SKINHQ_SESSION_KEY`, which
   lives only in the environment (`.env`), never in the repo or the image.
 - **The database** (SQLite in `/app/data`) holds the inventory, listing and
-  price cache and the encrypted session.
+  price cache, your purchase prices and strategies, and the encrypted session.
 
 Reports about exposing the app to the internet without authentication are
 expected behaviour, not vulnerabilities; reports about leaked session cookies
