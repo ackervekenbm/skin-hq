@@ -8,6 +8,7 @@ import { createApp } from './app'
 import { ensureReconciler } from './listings'
 import { startAutoSync, sync } from './sync'
 import { startCsfloatWatch } from './csfloatSelling'
+import { whenIdle } from './selling'
 
 const app = createApp()
 startAutoSync()
@@ -19,7 +20,12 @@ const distDir = path.resolve(process.cwd(), 'dist')
 const port = Number(process.env.PORT || 3000)
 const host = process.env.HOST || '127.0.0.1'
 
-app.listen(port, host, () => {
+// As PID 1 in the container, a signal without a handler is ignored.
+process.on('SIGTERM', () => whenIdle(() => process.exit(0)))
+
+app.listen(port, host, (err) => {
+  // Express calls this for a failed listen (port taken) too.
+  if (err) throw err
   if (existsSync(path.join(distDir, 'index.html'))) {
     console.info(`[skin-hq] http://${host}:${port} (client + API)`)
   } else {

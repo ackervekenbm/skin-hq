@@ -23,6 +23,11 @@ import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from '.
 export function createApp(): Express {
   const app = express()
   const allowedHosts = parseAllowedHosts(process.env.SKINHQ_ALLOWED_HOSTS)
+  // The app has no login: a page that frames it could steer your clicks into it (clickjacking).
+  app.use((_req, res, next) => {
+    res.set('Content-Security-Policy', "frame-ancestors 'none'")
+    next()
+  })
   app.use((req, res, next) => {
     if (!isAllowedHost(req.get('host'), allowedHosts)) {
       res.status(421).type('text').send('Unknown host name. Add it to SKINHQ_ALLOWED_HOSTS to open SkinHQ through it.')

@@ -123,7 +123,9 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
 
 - `src/server/index.ts` — startup only: `createApp()`, the auto-sync timer,
   the watcher for sells still awaiting approval, the CSFloat watch loop and the listener. Binds `127.0.0.1:3000` in dev, `0.0.0.0:3000` in the
-  container (`HOST` env). It stays the tsup entry.
+  container (`HOST` env). Exits on SIGTERM (PID 1 in the container),
+  after a sell or relist under way (`whenIdle` in `selling.ts`), and fails
+  on a taken port (`tests/startup.test.ts` runs it as a process). It stays the tsup entry.
 - `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
   the built client from `dist/`. `tests/app.test.ts` serves it on a random
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
@@ -299,6 +301,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   other websites in the same browser from selling, cancelling or logging out.
   Every request must also carry a known `Host` (`isAllowedHost`: localhost,
   IP literals, `SKINHQ_ALLOWED_HOSTS`), which closes DNS rebinding.
+  `app.ts` sends `frame-ancestors 'none'` with every page and API answer
+  (clickjacking).
   Ids sent on to Steam are digits only (`isSteamId`).
 - `src/server/dump.ts` — Dump (`/api/dump/quote`, `/api/dump`): sells up to
   `DUMP_MAX` (20) copies of one item into the highest buy orders, all at one
