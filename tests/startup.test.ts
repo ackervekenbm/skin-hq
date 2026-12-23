@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,12 +10,17 @@ import { afterAll, expect, it } from 'vitest'
 
 // The real entry point as its own process: it has to start, stop and fail the way Docker and systemd expect.
 const dir = mkdtempSync(path.join(tmpdir(), 'skinhq-startup-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+const children: ChildProcess[] = []
+afterAll(() => {
+  for (const child of children) child.kill('SIGKILL') // only alive after a timeout
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function start(port: number, onStarted?: (kill: () => void) => void) {
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], {
     env: { ...process.env, DATA_DIR: dir, SKINHQ_SESSION_KEY: 'test-key-for-startup', PORT: String(port), HOST: '127.0.0.1', SYNC_INTERVAL_MIN: '0', CSFLOAT_API_KEY: '' },
   })
+  children.push(child)
   let output = ''
   const read = (chunk: Buffer): void => {
     const before = output.includes('[skin-hq]')

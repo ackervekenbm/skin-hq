@@ -8,6 +8,7 @@ import { createApp } from './app'
 import { ensureReconciler } from './listings'
 import { startAutoSync, sync } from './sync'
 import { startCsfloatWatch } from './csfloatSelling'
+import { whenIdle } from './selling'
 
 const app = createApp()
 startAutoSync()
@@ -20,7 +21,7 @@ const port = Number(process.env.PORT || 3000)
 const host = process.env.HOST || '127.0.0.1'
 
 // As PID 1 in the container, a signal without a handler is ignored.
-process.on('SIGTERM', () => process.exit(0))
+process.on('SIGTERM', () => whenIdle(() => process.exit(0)))
 
 app.listen(port, host, (err) => {
   // Express calls this for a failed listen (port taken) too.
