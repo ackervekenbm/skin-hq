@@ -180,7 +180,8 @@ gh issue create --title "<what>" --body "..."   # → gives an issue number
   `{ name, getItem(hash, { detail? }) }`; an `ItemPrice` with `fatal` means
   the provider can't answer anything else this pass, and the sync skips it
   with one phase error. Steam combines `priceoverview` with the orderbook
-  (`marketOrderSpread`, see `orderbook.ts`). CSFloat is registered only with `CSFLOAT_API_KEY`;
+  (`marketOrderSpread`, see `orderbook.ts`); a 429 on either one is an error
+  even when the other answered. CSFloat is registered only with `CSFLOAT_API_KEY`;
   its requests go through `csfloatRequest` (`csfloat.ts`); retryable errors (429 with `Retry-After`, 5xx/timeouts) vs terminal ones
   (401/403, unreadable answers); the 3rd item in a row it can't answer is
   fatal; `detail` (the manual refresh) never waits or retries and adds the

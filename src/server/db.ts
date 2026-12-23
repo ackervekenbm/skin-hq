@@ -382,7 +382,7 @@ export function prunePriceSnapshots(now = new Date()): number {
          UNION
          -- A Steam row whose priceoverview failed but orderbook answered has no
          -- median: keep the day's last row that has one (steamDailyMedians).
-         SELECT MAX(id) FROM price_snapshots WHERE had_error = 0 AND median_cents IS NOT NULL AND fetched_at >= ?
+         SELECT MAX(id) FROM price_snapshots WHERE median_cents IS NOT NULL AND fetched_at >= ?
            GROUP BY market_hash_name, provider, substr(fetched_at, 1, 10)
        )`,
     )
@@ -459,13 +459,13 @@ export interface SteamDay {
   volume: number | null
 }
 
-/** Per item, Steam's 24 h sold median from the last successful snapshot of each UTC day since `since` (ISO) that has one. */
+/** Per item, Steam's 24 h sold median from the last snapshot of each UTC day since `since` (ISO) that has one, also when its order book was rate-limited. */
 export function steamDailyMedians(since: string): Map<string, SteamDay[]> {
   const rows = db
     .prepare(
       `SELECT market_hash_name, substr(fetched_at, 1, 10) AS day, median_cents, volume FROM price_snapshots WHERE id IN (
          SELECT MAX(id) FROM price_snapshots
-         WHERE provider = 'steam' AND had_error = 0 AND median_cents IS NOT NULL AND fetched_at >= ?
+         WHERE provider = 'steam' AND median_cents IS NOT NULL AND fetched_at >= ?
          GROUP BY market_hash_name, substr(fetched_at, 1, 10))`,
     )
     .all(since) as Array<SteamDay & { market_hash_name: string }>
