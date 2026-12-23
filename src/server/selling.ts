@@ -122,7 +122,7 @@ export async function cancel(listingid: string): Promise<{ success: boolean; mes
   }
   const read = await recheckListings()
   if (!read.ok) return { success: false, message: `${why}; it may still be listed, sync to check` }
-  if (listMyListings().some((l) => l.listingid === listingid)) return { success: false, message: `${why}; it is still listed` }
+  if (listMyListings().some((l) => l.listingid === listingid)) return { success: false, message: `${why}; it still showed as listed just now` }
   await refreshContexts()
   return { success: false, message: `${why}, but the listing is gone: cancelled or sold` }
 }

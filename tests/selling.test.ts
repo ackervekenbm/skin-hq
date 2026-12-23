@@ -51,7 +51,7 @@ describe('cancel', () => {
     ['Steam refused it', () => steamMock.cancelListing.mockResolvedValue({ success: false }), 'Steam refused to cancel the listing'],
   ])('asks Steam again when %s, and says what it found', async (_case, answer, why) => {
     answer()
-    expect(await cancel('L1')).toEqual({ success: false, message: `${why}; it is still listed` })
+    expect(await cancel('L1')).toEqual({ success: false, message: `${why}; it still showed as listed just now` })
     expect(steamMock.refreshInventoryContexts).not.toHaveBeenCalled()
 
     listingsMock.recheckListings.mockResolvedValueOnce({ ok: false })
