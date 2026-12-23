@@ -52,8 +52,8 @@ doesn't check Steam: whether the session still works shows in the app.
 
 ## Backups
 
-`skin-hq.db` is the only state, and the only copy of the purchase prices you
-typed in the app. The database runs in WAL mode. Stop the
+`skin-hq.db` is the only state, and the only copy of your purchase prices and
+strategies. The database runs in WAL mode. Stop the
 app, copy the data folder (all `skin-hq.db*` files together), start it again.
 Never copy it while the app runs: you can catch a half-written WAL file. On
 OMV, a **Services → Compose → Schedule** job with *Backup* enabled does this
@@ -61,8 +61,8 @@ for you.
 
 Keep the session key separately, in a password manager. Without it the
 restored session can't be decrypted; you sign in again and nothing else is
-lost. The cache rebuilds on the next sync anyway, so even a lost data folder
-only costs a sign-in and one slow sync.
+lost. Without a backup, a lost data folder costs you the purchase prices and
+strategies you entered; everything else comes back with a sign-in and a sync.
 
 To restore: stop the app, put the files back in the data folder, start it.
 In Docker the container hands restored files to its user by itself.

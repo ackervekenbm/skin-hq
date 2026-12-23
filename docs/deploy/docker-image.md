@@ -85,8 +85,8 @@ shell history this way; `--env-file .env` avoids that.
 docker compose pull && docker compose up -d
 ```
 
-Only the container is replaced; the `skin-hq-data` volume (your Steam session
-and the cache) stays. With `docker run`: `docker pull`, `docker rm -f skin-hq`,
+Only the container is replaced; the `skin-hq-data` volume (all your
+data) stays. With `docker run`: `docker pull`, `docker rm -f skin-hq`,
 and the run command again.
 
 ## Pin a version, roll back

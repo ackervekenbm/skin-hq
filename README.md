@@ -200,8 +200,8 @@ every route:
   ([why](docs/deploy/README.md#keep-it-on-your-lan-or-tailnet)).
 - **Keep `SKINHQ_SESSION_KEY`** (make one with `openssl rand -hex 32`). It
   encrypts the stored Steam session; lose it and you sign in again.
-- **Keep the data folder** (`/app/data` in the image). It holds the session
-  and the cache; updates keep it as long as the new container uses the same
+- **Keep the data folder** (`/app/data` in the image). It holds the session,
+  the cache and the only copy of your purchase prices and strategies; updates keep it as long as the new container uses the same
   folder or volume.
 
 ## Development
