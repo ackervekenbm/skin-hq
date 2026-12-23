@@ -4,6 +4,7 @@
 import {
   deleteMyListing,
   deletePendingListings,
+  getCsfloatListing,
   listMyListings,
   listPendingListings,
   replaceMyListings,
@@ -176,7 +177,9 @@ export function ensureReconciler(): void {
     for (let attempt = 0; ; attempt++) {
       if (listPendingListings().length === 0) return
       await sleep(Math.min(RECONCILE_MAX_DELAY_MS, RECONCILE_MIN_DELAY_MS * RECONCILE_BACKOFF ** attempt))
-      if (listPendingListings().some((p) => p.state === 'awaiting') || Date.now() - readAt >= DECLINED_RECHECK_MS) {
+      // A declined sell also counts when it is on CSFloat now (a late approval would sell it twice) or about to be forgotten.
+      const watch = listPendingListings().some((p) => p.state === 'awaiting' || getCsfloatListing(p.assetid))
+      if (watch || pendingPast(Date.now() - PENDING_TTL_MS).length > 0 || Date.now() - readAt >= DECLINED_RECHECK_MS) {
         readAt = Date.now()
         // Never rejects: failures come back as { ok: false }.
         await refreshListings()
