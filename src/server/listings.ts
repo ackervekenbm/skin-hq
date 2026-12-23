@@ -41,6 +41,9 @@ const RECONCILE_MIN_DELAY_MS = 2_000
 const RECONCILE_MAX_DELAY_MS = 20_000
 const RECONCILE_BACKOFF = 1.4
 
+// A declined sell is only read again this often, in case it was approved late after all.
+const DECLINED_RECHECK_MS = 5 * 60_000
+
 // How long a sell may sit unconfirmed before we ask Steam whether the asset is
 // still being offered for sale. Steam mobile confirmations land in seconds to
 // a couple of minutes; an asset Steam still wants to sell after this window was
@@ -169,13 +172,14 @@ let loop: Promise<void> | null = null
 export function ensureReconciler(): void {
   if (loop) return
   const run = (async () => {
+    let readAt = 0
     for (let attempt = 0; ; attempt++) {
       if (listPendingListings().length === 0) return
       await sleep(Math.min(RECONCILE_MAX_DELAY_MS, RECONCILE_MIN_DELAY_MS * RECONCILE_BACKOFF ** attempt))
-      try {
+      if (listPendingListings().some((p) => p.state === 'awaiting') || Date.now() - readAt >= DECLINED_RECHECK_MS) {
+        readAt = Date.now()
+        // Never rejects: failures come back as { ok: false }.
         await refreshListings()
-      } catch (err) {
-        console.warn('[listings] reconcile refresh failed:', (err as Error).message)
       }
       // After the read: a sell approved while the app was stopped is a listing, not expired.
       pruneExpiredPending()
