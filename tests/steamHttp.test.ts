@@ -383,6 +383,40 @@ describe('session renewal from the refresh token', () => {
     expect(steam.authStatus().session.state).toBe('unknown')
   })
 
+  it.each(['succeeds', 'is refused'])('leaves a sign-out or a new sign-in alone when the renewal it overtook %s', async (outcome) => {
+    for (const next of [null, { ...OLD_ROW, refreshToken: 'rt-new' }]) {
+      vi.clearAllMocks()
+      let finish: (() => void) | undefined
+      renew.result = () =>
+        new Promise((resolve, reject) => {
+          finish = () => (outcome === 'succeeds' ? resolve('rt-2') : reject(Object.assign(new Error('AccessDenied'), { eresult: 15 })))
+        })
+      const steam = await load({ ...OLD_ROW, refreshToken: 'rt-1' })
+      routes['https://steamcommunity.com/my'] = dead
+      const probe = steam.probeSessionNow()
+      await vi.waitFor(() => expect(finish).toBeDefined())
+      if (!next) steam.logout()
+      db.clearSession.mockClear()
+      db.loadSession.mockReturnValue(next)
+      finish!()
+      await probe
+      expect(db.saveSession).not.toHaveBeenCalled()
+      expect(db.clearSession).not.toHaveBeenCalled()
+      expect(steam.authStatus().loggedIn).toBe(next != null)
+    }
+  })
+
+  it("doesn't call the session expired when you signed out during the check", async () => {
+    const steam = await load()
+    let answer: (r: Response) => void = () => {}
+    routes['https://steamcommunity.com/my'] = () => new Promise((resolve) => (answer = resolve))
+    const probe = steam.probeSessionNow()
+    steam.logout()
+    answer(dead())
+    await probe
+    expect(steam.authStatus().session.state).toBe('unknown')
+  })
+
   it('signs out when Steam refuses the token (an eresult or an HTTP 4xx), or there is none', async () => {
     const accessDenied = Object.assign(new Error('AccessDenied'), { eresult: 15 })
     const unauthorized = Object.assign(new Error('WebAPI error 401'), { code: 401 })

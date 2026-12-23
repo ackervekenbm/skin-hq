@@ -97,6 +97,8 @@ async function runProbe(): Promise<SessionProbeState> {
   let state = await probeSessionOnce().catch(() => 'unknown' as SessionProbeState)
   // The renewal's HTTP client has no time limit of its own; a hung call must not hold every later probe.
   if (state === 'dead' && steamWeb.steamId()) state = await withTimeout(renewOrClear(), RENEW_TIMEOUT_MS).catch(() => 'unknown' as const)
+  // Signed out meanwhile: nothing left to report on (a session Steam rejected is already marked dead).
+  if (!steamWeb.steamId()) return state
   sessionProbe = state
   sessionProbeAt = Date.now()
   return state
@@ -107,6 +109,8 @@ async function runProbe(): Promise<SessionProbeState> {
 // The session is cleared only when there is no token or Steam refuses it.
 async function renewOrClear(): Promise<SessionProbeState> {
   const stored = loadSession()
+  // A sign-out or a new sign-in while Steam was answering wins over this renewal.
+  const overtaken = (): boolean => loadSession()?.refreshToken !== stored?.refreshToken
   if (stored?.refreshToken) {
     try {
       const session = new LoginSession(EAuthTokenPlatformType.MobileApp, { userAgent: steamWeb.BROWSER_UA })
@@ -126,6 +130,7 @@ async function renewOrClear(): Promise<SessionProbeState> {
         throw err
       }
       const cookies = await session.getWebCookies()
+      if (overtaken()) return sessionProbe
       steamWeb.setCookies(cookies)
       saveSession({ ...stored, cookies, refreshToken: session.refreshToken })
       console.info('[steam] Renewed the web session from the refresh token')
@@ -134,6 +139,7 @@ async function renewOrClear(): Promise<SessionProbeState> {
       console.warn('[steam] Steam refused the refresh token', (err as Error).message)
     }
   }
+  if (overtaken()) return sessionProbe
   invalidateSession('Steam rejected the stored session')
   return 'dead'
 }
