@@ -712,3 +712,37 @@ describe('buys and sales rows', () => {
     expect(readPurchaseRows('name,price,qty\n' + 'A,1,1000\n'.repeat(6), NOW)).toEqual({ error: expect.not.stringMatching(/split/i) })
   })
 })
+
+describe('a sheet that is wrong about StatTrak', () => {
+  const PLAIN = 'Testgun | Invented Finish'
+  const ST = `StatTrak™ ${PLAIN} (Field-Tested)`
+  const ctx = { synced: true }
+
+  it('offers the StatTrak copy, never by itself and not as used', () => {
+    const p = plan(`name,price\n${PLAIN},5`, [item('1', ST, 0.2)], [], [], ctx)
+    expect(p.writes).toEqual([])
+    expect(p.rows[0]).toMatchObject({ status: 'unmatched', reason: 'you only have it as StatTrak™' })
+    expect(p.choices[0].options).toMatchObject([{ assetid: '1', name: ST }])
+    expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.apply({ 2: { assetid: '1' } })).toMatchObject([{ assetid: '1', market_hash_name: ST, paid_cents: 500 }])
+  })
+
+  it('offers the plain copy for a StatTrak line', () => {
+    const p = plan(`name,price\nStatTrak ${PLAIN},5`, [item('1', `${PLAIN} (Field-Tested)`, 0.2)], [], [], ctx)
+    expect(p.rows[0].reason).toBe('you only have it without StatTrak™')
+    expect(p.choices[0].options).toHaveLength(1)
+    expect(p.choices[0].suggest).toBeUndefined()
+  })
+
+  it('leaves a copy another line names exactly to that line', () => {
+    const p = plan(`name,price\n${PLAIN},5\nStatTrak ${PLAIN},7`, [item('1', ST, 0.2)], [], [], ctx)
+    expect(p.writes).toMatchObject([{ assetid: '1', paid_cents: 700 }])
+    expect(p.choices).toMatchObject([{ line: 2, options: [], suggest: 'used' }])
+  })
+
+  it('offers both versions when the exact ones run short', () => {
+    const p = plan(`name,price\n${PLAIN},5\n${PLAIN},6`, [item('1', `${PLAIN} (Field-Tested)`, 0.1), item('2', ST, 0.2)], [], [], ctx)
+    expect(p.choices.map((c) => c.options.map((o) => o.assetid))).toEqual([['1', '2'], ['1', '2']])
+    expect(p.choices.every((c) => c.suggest === undefined)).toBe(true)
+  })
+})

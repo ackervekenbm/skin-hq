@@ -31,11 +31,13 @@ const stillValid = (picks: Picks, preview: ImportPreviewData): Picks =>
   )
 
 // What matters most comes first: a select cuts a long option off.
-function copyLabel(o: ImportCopy): string {
+function copyLabel(o: ImportCopy, line: string): string {
   const wear = /\(([^)]*)\)$/.exec(o.name)?.[1]
   const which = o.float_value ? `float ${formatFloat(o.float_value)}` : `asset …${o.assetid.slice(-4)}`
   const has = o.paid_cents == null ? '' : `Has ${formatEuro(o.paid_cents)} · `
-  return `${has}${wear ?? o.name}, ${which}`
+  const st = /stattrak/i.test(o.name)
+  const version = st ? 'StatTrak™ ' : /stattrak|^st\s/i.test(line) ? 'not StatTrak™, ' : ''
+  return `${has}${wear ? version + wear : o.name}, ${which}`
 }
 
 function rowLabel(r: ImportListRow): string {
@@ -147,7 +149,7 @@ export function ImportPreview({
                       <option value="">Choose…</option>
                       {(c.same
                         ? c.same.map((r) => ({ value: `r:${r.id}`, text: rowLabel(r) }))
-                        : c.options.map((o) => ({ value: `a:${o.assetid}`, text: copyLabel(o) }))
+                        : c.options.map((o) => ({ value: `a:${o.assetid}`, text: copyLabel(o, c.name) }))
                       ).map(({ value, text }) => {
                         const elsewhere = picks[c.line] !== value && taken.has(value)
                         return (
@@ -167,7 +169,7 @@ export function ImportPreview({
                       <span>
                         {c.same
                           ? c.same.filter((r) => `r:${r.id}` === picks[c.line]).map(rowLabel)
-                          : c.options.filter((o) => `a:${o.assetid}` === picks[c.line]).map(copyLabel)}
+                          : c.options.filter((o) => `a:${o.assetid}` === picks[c.line]).map((o) => copyLabel(o, c.name))}
                       </span>
                     )}
                   </label>
