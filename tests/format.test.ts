@@ -163,6 +163,15 @@ describe('relTime', () => {
     expect(relTime(new Date(now.getTime() - 4000_000).toISOString())).toBe('1h ago')
     expect(relTime(new Date(now.getTime() - 7200_000).toISOString())).toBe('2h ago')
   })
+
+  it('switches to days after 48 hours and to weeks after 14 days', () => {
+    const hoursAgo = (h: number) => relTime(new Date(now.getTime() - h * 3600_000).toISOString())
+    expect(hoursAgo(47)).toBe('47h ago')
+    expect(hoursAgo(48)).toBe('2d ago')
+    expect(hoursAgo(14 * 24 - 1)).toBe('13d ago')
+    expect(hoursAgo(14 * 24)).toBe('2w ago')
+    expect(hoursAgo(382)).toBe('2w ago')
+  })
 })
 
 describe('formatAutoSyncMin', () => {
