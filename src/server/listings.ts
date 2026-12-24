@@ -4,6 +4,7 @@
 import {
   deleteMyListing,
   deletePendingListings,
+  expirePendingListings,
   getCsfloatListing,
   listMyListings,
   listPendingListings,
@@ -66,6 +67,15 @@ let inflight: Promise<ListingsRefresh> | null = null
 // cancelled listing (and would confirm a relist's pending sell with it).
 let cancels = 0
 
+function signedIn(): string | null {
+  try {
+    return steam.currentSteamId()
+  } catch {
+    // Not knowing only means no sale is suggested; the refresh goes on.
+    return null
+  }
+}
+
 /**
  * Pull the live listing set from Steam and make it the cached truth.
  *
@@ -79,10 +89,13 @@ export function refreshListings(): Promise<ListingsRefresh> {
   const run = (async (): Promise<ListingsRefresh> => {
     try {
       let listings: steam.ListingRow[]
+      let total: number
       let seen: number
+      let owner: string | null
       do {
         seen = cancels
-        listings = (await steam.getMyListings()).listings
+        owner = signedIn()
+        ;({ listings, total } = await steam.getMyListings())
       } while (seen !== cancels)
       const rows: MyListingRow[] = listings.map((l) => ({
         listingid: l.listingid,
@@ -91,7 +104,9 @@ export function refreshListings(): Promise<ListingsRefresh> {
         price_cents: l.price_cents ?? null,
         updated_at: new Date().toISOString(),
       }))
-      replaceMyListings(rows)
+      // Cut off, or a count that doesn't fit the rows: what is missing may still be listed.
+      const complete = new Set(rows.map((r) => r.listingid)).size >= total && (total > 0 || rows.length === 0)
+      replaceMyListings(rows, signedIn() === owner ? owner : null, complete)
       const confirmed = resolveConfirmed()
       console.info(`[listings] ${rows.length} active${confirmed.length ? `, ${confirmed.length} pending sell(s) confirmed` : ''}`)
       return { ok: true, total: rows.length, confirmed }
@@ -123,7 +138,7 @@ function resolveConfirmed(): string[] {
  * same asset (a re-list supersedes the previous attempt).
  */
 export function markPendingSell(input: { assetid: string; market_hash_name: string | null; price_cents: number | null }): void {
-  upsertPendingListing(input)
+  upsertPendingListing({ ...input, steamid: signedIn() })
   console.info(`[listings] sell pending mobile approval: ${input.assetid}`)
   ensureReconciler()
 }
@@ -147,7 +162,7 @@ function pendingPast(cutoff: number): string[] {
 function pruneExpiredPending(): void {
   const expired = pendingPast(Date.now() - PENDING_TTL_MS)
   if (expired.length === 0) return
-  deletePendingListings(expired)
+  expirePendingListings(expired, signedIn())
   console.warn(`[listings] gave up on ${expired.length} pending sell(s) older than ${PENDING_TTL_MS}ms with no listing`)
 }
 

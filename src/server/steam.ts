@@ -3,7 +3,7 @@
 
 import { EAuthSessionGuardType, EAuthTokenPlatformType, LoginSession } from 'steam-session'
 import type { StartSessionResponse } from 'steam-session/dist/interfaces-external'
-import { clearSession, getItem, listItems, loadSession, pruneItemsExcept, saveSession, upsertItems } from './db'
+import { checkGoneListings, clearSession, getItem, listItems, loadSession, pruneItemsExcept, saveSession, upsertItems } from './db'
 import { decodeOrderbook } from './orderbook'
 import { attachedFromDescriptions, inspectFromProperties, type OwnItemFloat } from './floats'
 import { unlockDate } from './locks'
@@ -331,6 +331,8 @@ export function logout(): AuthStatus {
   return { loggedIn: false, steamid: null, session: sessionProbeInfo() }
 }
 
+export const currentSteamId = (): string | null => steamWeb.steamId()
+
 function requireSession(): void {
   if (!steamWeb.steamId()) throw new Error('Not logged in to Steam')
 }
@@ -412,6 +414,8 @@ export function lastFullInventoryRead(): string | null {
 
 export async function getInventory(): Promise<{ items: InventoryItem[]; total: number }> {
   requireSession()
+  const startedAt = new Date().toISOString()
+  const owner = steamWeb.steamId()
   const byId = new Map<string, InventoryItem>()
 
   const inv2 = await readContext(CONTEXTID)
@@ -435,6 +439,12 @@ export async function getInventory(): Promise<{ items: InventoryItem[]; total: n
   // Only a read that saw both contexts knows what left (empty answers were
   // confirmed by readContext).
   if (sawEverything) {
+    try {
+      // Not after a sign-out or another account: that inventory says nothing about these listings.
+      if (owner && steamWeb.steamId() === owner) checkGoneListings(startedAt, owner, items.map((i) => i.assetid))
+    } catch (err) {
+      console.warn('[inventory] could not check the listings that are gone:', (err as Error).message)
+    }
     const pruned = pruneItemsExcept(items.map((i) => i.assetid))
     if (pruned > 0) console.info(`[inventory] removed ${pruned} item(s) no longer in the inventory`)
     fullReadAt = new Date().toISOString()

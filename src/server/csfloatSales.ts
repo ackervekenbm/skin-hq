@@ -29,7 +29,9 @@ type NameKey = ReturnType<typeof nameKeys>
  * A sale no market reported, typed or imported, that may be this one. The same
  * float is enough; else the amount (per copy on a row of several) has to be near.
  */
-function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: number | null }, keyOf: NameKey): boolean {
+function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: number | null; asset?: string | null }, keyOf: NameKey): boolean {
+  // A Steam sale you confirmed of another item is not the one CSFloat sold.
+  if (sale.asset && r.assetid && r.assetid !== sale.asset && r.origin === 'auto' && r.sold_on === 'Steam') return false
   if (r.kind !== 'item' || r.sold_ref || r.sold_cents == null || keyOf(r.name) !== keyOf(sale.name)) return false
   if (hasFloat(r.float_value) && hasFloat(sale.float)) {
     const off = Math.abs(r.float_value - sale.float)
@@ -48,8 +50,11 @@ const mergeable = (from: LedgerRow, to: LedgerRow) =>
   CARRIED.every((c) => from[c] == null || to[c] == null || from[c] === to[c]) &&
   (from.bought_cents == null || to.bought_cents == null || from.bought_usd_cents === to.bought_usd_cents)
 
+/** A sale a market's own data put on the list: CSFloat's trades, or a confirmed Steam listing. */
+export const fromMarket = (r: LedgerRow): boolean => !!r.sold_ref || (r.origin === 'auto' && r.sold_on === 'Steam')
+
 /**
- * For a CSFloat sale: `targets`, the rows it may be moved onto (for an
+ * For a CSFloat or Steam sale: `targets`, the rows it may be moved onto (for an
  * unconfirmed one the sales it may be, else the unsold buys it may belong to),
  * and `hints`, sales it may be that can't take it (a quantity row, or details
  * that differ).
@@ -59,8 +64,8 @@ export function linker(rows: LedgerRow[], inInventory: ReadonlySet<string>) {
   return (from: LedgerRow): { targets: LedgerRow[]; hints: LedgerRow[] } => {
     const targets: LedgerRow[] = []
     const hints: LedgerRow[] = []
-    if (!from.sold_ref || from.sold_cents == null) return { targets, hints }
-    const sale = { name: from.name, cents: from.sold_cents, float: from.float_value }
+    if (!fromMarket(from) || from.sold_cents == null) return { targets, hints }
+    const sale = { name: from.name, cents: from.sold_cents, float: from.float_value, asset: from.sold_on === 'CSFloat' ? from.assetid : null }
     for (const r of rows) {
       if (r.id === from.id) continue
       if (r.sold_cents != null) {
@@ -173,6 +178,27 @@ function unsell(row: LedgerRow): void {
   updateLedger(row.id, { ...row, sold_cents: null, sold_usd_cents: null, sold_at: null, sold_on: null, sold_ref: null, sold_state: null })
 }
 
+/** The same copy under a new asset id (back from a trade or a storage unit): the float tells. */
+export function movedRow(rows: LedgerRow[], s: { float: number | null; name: string | null; date: string }): LedgerRow | undefined {
+  const moved = rows.filter(
+    (r) =>
+      s.float != null &&
+      s.name != null &&
+      r.kind === 'item' &&
+      r.qty === 1 &&
+      !r.used &&
+      !r.sold_ref &&
+      r.sold_cents == null &&
+      hasFloat(r.float_value) &&
+      Math.abs(r.float_value - s.float) <= 1e-6 &&
+      itemKey(r.name) === itemKey(s.name) &&
+      !(r.assetid && getItem(r.assetid)) &&
+      // Not a buy made after this sale.
+      !(r.bought_at && r.bought_at > s.date),
+  )
+  return moved.length === 1 ? moved[0] : undefined
+}
+
 /** Puts a sale not yet on the list on it. Run in a transaction: it reads the list as it is now. */
 function record(s: Sale, eurUsd: number, keyOf: NameKey): void {
   const rows = listLedger()
@@ -191,29 +217,13 @@ function record(s: Sale, eurUsd: number, keyOf: NameKey): void {
     updateLedger(held.id, { ...held, ...sale, ...kept, float_value: held.float_value ?? s.float })
     return
   }
-  // The same copy under a new asset id (back from a trade or a storage unit): the float tells.
-  const moved = rows.filter(
-    (r) =>
-      s.float != null &&
-      s.name != null &&
-      r.kind === 'item' &&
-      r.qty === 1 &&
-      !r.used &&
-      !r.sold_ref &&
-      r.sold_cents == null &&
-      hasFloat(r.float_value) &&
-      Math.abs(r.float_value - s.float) <= 1e-6 &&
-      itemKey(r.name) === itemKey(s.name) &&
-      !(r.assetid && getItem(r.assetid)) &&
-      // Not a buy made after this sale.
-      !(r.bought_at && r.bought_at > s.date),
-  )
-  if (moved.length === 1) return updateLedger(moved[0].id, { ...moved[0], ...sale, assetid: s.asset })
+  const moved = movedRow(rows, s)
+  if (moved) return updateLedger(moved.id, { ...moved, ...sale, assetid: s.asset })
 
   insertLedger({
     ...sale,
     // Perhaps already on your list: not counted until you say.
-    sold_state: rows.some((r) => sameSale(r, { name: s.name!, cents, float: s.float }, keyOf)) ? 'probable' : s.state,
+    sold_state: rows.some((r) => sameSale(r, { name: s.name!, cents, float: s.float, asset: s.asset }, keyOf)) ? 'probable' : s.state,
     assetid: s.asset,
     kind: 'item',
     name: s.name!,

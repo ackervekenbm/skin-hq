@@ -1778,6 +1778,25 @@ input::placeholder {
   text-align: left;
 }
 
+.ledger-steam {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.ledger-steam li {
+  margin-bottom: 8px;
+  padding: 4px 10px 10px;
+  border-left: 3px solid var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.ledger-ask-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .ledger-pending {
   margin-top: 6px;
   border-color: var(--warn);

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Deposit, LedgerTotals } from '../shared/ledger'
+import type { Deposit, LedgerTotals, SteamSale } from '../shared/ledger'
 import { api, postJson } from './api'
 import { Deposits } from './Deposits'
 import { Dialog } from './Dialog'
@@ -34,6 +34,7 @@ interface LedgerData {
   totals: LedgerTotals
   deposits: Deposit[]
   eur_usd: number
+  steam_sales: SteamSale[]
 }
 
 const COLUMNS: Array<{ key: SortKey; label: string }> = [
@@ -71,6 +72,68 @@ export function Totals({ t }: { t: LedgerTotals }) {
 }
 
 type OnLink = (from: number, to: number | null) => void
+type OnSteamSale = (assetid: string, action: 'confirm' | 'dismiss', to?: number | null) => void
+
+/** Sales on the list that look like this one but can't take it. */
+function LookAlikes({ rows }: { rows: ViewRow[] }) {
+  return rows.map((r) => (
+    <span key={r.id}>
+      {r.qty > 1
+        ? `There is a ${r.qty}× row of this item (sold ${euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first and then confirm these as separate sales.`
+        : `This looks like the sale of ${euroOrDash(r.sold_cents)} on your list${r.sold_at ? ` (${formatDay(r.sold_at)})` : ''}, but the two rows have different details. If it is the same sale, delete that row first.`}
+    </span>
+  ))
+}
+
+export function SteamSales({ sales, all, busy, onAnswer }: { sales: SteamSale[]; all: ViewRow[]; busy: boolean; onAnswer: OnSteamSale }) {
+  return (
+    <ul className="ledger-steam" aria-label="Possible Steam sales">
+      {sales.map((s) => {
+        const same = all.filter((r) => s.link_ids.includes(r.id))
+        const hints = all.filter((r) => s.hint_ids.includes(r.id))
+        const labels = linkLabels(same)
+        // With a look-alike on the list, adding it says it is not that one.
+        const separate = same.length > 0 || hints.length > 0
+        const float = s.float_value ? `float ${formatFloat(s.float_value)}` : null
+        return (
+          <li key={s.assetid}>
+            <div
+              className="ledger-ask"
+              role="group"
+              aria-label={[s.name, float, `sold on Steam for ${formatEuro(s.net_cents)}?`].filter(Boolean).join(', ')}
+              data-ask={`steam-${s.assetid}`}
+            >
+              <strong>
+                Sold on Steam for {formatEuro(s.net_cents)}?
+              </strong>
+              <span>{[s.name, float, formatDay(s.sold_at)].filter(Boolean).join(' · ')}</span>
+              <span>That is what you asked for it. If you got a different amount, change it on its row afterwards.</span>
+              <LookAlikes rows={hints} />
+              {same.map((r, n) => (
+                <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onAnswer(s.assetid, 'confirm', r.id)}>
+                  Same as {labels[n]}
+                </button>
+              ))}
+              <div className="ledger-ask-buttons">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => onAnswer(s.assetid, 'confirm', separate ? null : undefined)}
+                >
+                  {separate ? 'No, a separate sale' : 'Yes, add it'}
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onAnswer(s.assetid, 'dismiss')}>
+                  {separate ? 'Dismiss' : 'No, dismiss'}
+                </button>
+              </div>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[]; busy: boolean; onEdit: () => void; onLink: OnLink }) {
   const probable = isUnconfirmed(row)
@@ -108,13 +171,7 @@ function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[];
             <span>
               {sales.length ? 'Is this the same sale as …?' : 'Count this sale?'} It is not counted until you say.
             </span>
-            {hints.map((r) => (
-              <span key={r.id}>
-                {r.qty > 1
-                  ? `There is a ${r.qty}× row of this item (sold ${euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first and then confirm these as separate sales.`
-                  : `This looks like the sale of ${euroOrDash(r.sold_cents)} on your list${r.sold_at ? ` (${formatDay(r.sold_at)})` : ''}, but the two rows have different details. If it is the same sale, delete that row first.`}
-              </span>
-            ))}
+            <LookAlikes rows={hints} />
             {sales.map((r, n) => (
               <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, r.id)}>
                 Yes: {labels[n]}
@@ -253,8 +310,8 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   const unconfirmed = data ? data.rows.filter(isUnconfirmed).length : 0
 
   const [linking, setLinking] = useState(false)
-  // Where focus goes after an answer: that row's question, else (null) the count line or the heading.
-  const focusAsk = useRef<{ id: number | null } | null>(null)
+  // Where focus goes after an answer: that question, else (null) the count line or the heading.
+  const focusAsk = useRef<{ id: number | string | null } | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const pendingRef = useRef<HTMLButtonElement>(null)
   // After the render with the fresh list: buttons are disabled until then.
@@ -266,12 +323,10 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
     ;(next ?? pendingRef.current ?? headingRef.current)?.focus()
   }, [linking, data])
 
-  const link: OnLink = (from, to) => {
-    const asked = rows.filter(isUnconfirmed).map((r) => r.id)
-    const at = asked.indexOf(from)
-    const next = asked[at + 1] ?? asked[at - 1] ?? null
+  // One answer to a question: reload, then on to the next one.
+  const answer = (ask: number | string, next: number | string | null, url: string, body: object) => {
     setLinking(true)
-    void postJson('/api/ledger/link', { from, to })
+    void postJson(url, body)
       .then(
         async () => {
           await load()
@@ -280,7 +335,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
         async (err: Error) => {
           await load()
           setError(err.message)
-          focusAsk.current = { id: from }
+          focusAsk.current = { id: ask }
         },
       )
       .finally(() => {
@@ -288,6 +343,21 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
         onChanged()
       })
   }
+
+  const link: OnLink = (from, to) => {
+    const asked = rows.filter(isUnconfirmed).map((r) => r.id)
+    const at = asked.indexOf(from)
+    answer(from, asked[at + 1] ?? asked[at - 1] ?? null, '/api/ledger/link', { from, to })
+  }
+
+  const sales = data?.steam_sales ?? []
+  const answerSale: OnSteamSale = (assetid, action, to) => {
+    const asked = sales.map((s) => `steam-${s.assetid}`)
+    const at = asked.indexOf(`steam-${assetid}`)
+    answer(`steam-${assetid}`, asked[at + 1] ?? asked[at - 1] ?? null, '/api/ledger/steam-sale', { assetid, action, to })
+  }
+  const toConfirm = unconfirmed + sales.length
+  const market = !sales.length ? 'CSFloat ' : !unconfirmed ? 'Steam ' : ''
 
   return (
     <section className="workspace">
@@ -297,17 +367,20 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
             Buys &amp; sales
           </h2>
           {data && <Totals t={data.totals} />}
-          {unconfirmed > 0 && (
+          {toConfirm > 0 && (
             <button
               ref={pendingRef}
               type="button"
               className="btn btn-ghost btn-sm ledger-pending"
               onClick={() => {
-                setFilter('check')
-                setQuery('')
+                if (unconfirmed > 0) {
+                  setFilter('check')
+                  setQuery('')
+                }
+                document.querySelector<HTMLElement>('[data-ask^="steam-"] button')?.focus()
               }}
             >
-              {unconfirmed} CSFloat sale{unconfirmed === 1 ? '' : 's'} to confirm, not counted yet
+              {toConfirm} {market}sale{toConfirm === 1 ? '' : 's'} to confirm, not counted yet
             </button>
           )}
         </div>
@@ -333,6 +406,8 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
         </p>
       )}
       {!data && !error && <p className="muted">Loading…</p>}
+
+      {data && sales.length > 0 && <SteamSales sales={sales} all={data.rows} busy={linking} onAnswer={answerSale} />}
 
       {data && data.rows.length === 0 && (
         <p className="muted">Nothing here yet. Add a buy, or import your spreadsheet.</p>

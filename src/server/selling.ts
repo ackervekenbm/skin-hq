@@ -5,7 +5,7 @@
 // here, so a plain sell and the sell half of a relist track pending
 // confirmations the same way.
 
-import { getCsfloatListing, getItem, listMyListings } from './db'
+import { getCsfloatListing, getItem, listMyListings, setListingCancelled } from './db'
 import { forgetListing, markPendingSell, pendingByAssetId, recheckListings, refreshListings } from './listings'
 import * as steam from './steam'
 import { sleep } from './sleep'
@@ -110,12 +110,23 @@ export const refreshContexts = (): Promise<void> =>
     (err: Error) => console.warn('[inventory] post-cancel context refresh failed:', err.message),
   )
 
+// Only so that a cancel is never suggested as a sale: it must not get in the way of one.
+function noteCancel(listingid: string, cancelled: boolean): void {
+  try {
+    setListingCancelled(listingid, cancelled)
+  } catch (err) {
+    console.warn('[listings] could not note a cancel:', (err as Error).message)
+  }
+}
+
 /**
  * Cancels a listing. Without a clear yes from Steam the live listings are read
  * again; one that is gone may also have sold, so it never counts as cancelled.
  * Throws only when there is no usable session.
  */
 export async function cancel(listingid: string): Promise<{ success: boolean; message?: string }> {
+  // Noted before Steam is asked: a listings read meanwhile may already miss it.
+  noteCancel(listingid, true)
   let why = 'Steam refused to cancel the listing'
   try {
     if ((await steam.cancelListing(listingid)).success) {
@@ -123,9 +134,14 @@ export async function cancel(listingid: string): Promise<{ success: boolean; mes
       return { success: true }
     }
   } catch (err) {
-    if (noSession(err)) throw err
+    if (noSession(err)) {
+      noteCancel(listingid, false)
+      throw err
+    }
     why = (err as Error).message
   }
+  // No clear yes: it may have sold instead. A cancel that did go through brings the item back, which drops the question.
+  noteCancel(listingid, false)
   const read = await recheckListings()
   if (!read.ok) return { success: false, message: `${why}; it may still be listed, sync to check` }
   if (listMyListings().some((l) => l.listingid === listingid)) return { success: false, message: `${why}; it still showed as listed just now` }

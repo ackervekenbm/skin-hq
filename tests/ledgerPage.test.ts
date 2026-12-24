@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Deposits } from '../src/client/Deposits'
 import { LedgerForm } from '../src/client/LedgerForm'
-import { LedgerPage, LedgerTable, Totals } from '../src/client/LedgerPage'
+import { LedgerPage, LedgerTable, SteamSales, Totals } from '../src/client/LedgerPage'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/PurchaseImport'
@@ -226,5 +226,29 @@ describe('linking a row to your inventory', () => {
     expect(html).toContain('float 0.5000 · Invented Knife')
     expect(form({})).not.toContain('Item in your inventory')
     expect(form({ qty: 3 })).toContain('lower the quantity to 1 and the total to the price of one')
+  })
+})
+
+describe('possible Steam sales', () => {
+  const sale = { assetid: '100', name: 'Invented Knife', float_value: 0.25, net_cents: 1234, sold_at: '2026-03-05', link_ids: [] as number[], hint_ids: [] as number[] }
+  const ask = (over: Partial<typeof sale>, all: ViewRow[] = []) =>
+    renderToStaticMarkup(createElement(SteamSales, { sales: [{ ...sale, ...over }], all, busy: false, onAnswer: noop }))
+
+  it('asks with the name, float, amount and date', () => {
+    const html = ask({})
+    expect(html).toContain('Sold on Steam for €12.34?')
+    expect(html).toContain('Invented Knife · float 0.25')
+    expect(html).toContain('2026')
+    expect(html).toContain('data-ask="steam-100"')
+    expect(html).toContain('Yes, add it')
+    expect(html).toContain('No, dismiss')
+  })
+
+  it('offers the sales already on the list it may be', () => {
+    const html = ask({ link_ids: [1] }, [row({ sold_cents: 1200 })])
+    expect(html).toContain('Same as sold €12.00')
+    expect(html).toContain('No, a separate sale')
+    expect(html).not.toContain('Yes, add it')
+    expect(ask({ hint_ids: [1] }, [row({ sold_cents: 2400, qty: 2 })])).toContain('There is a 2× row')
   })
 })

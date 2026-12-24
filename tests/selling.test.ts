@@ -9,6 +9,7 @@ const dbMock = vi.hoisted(() => ({
   getItem: vi.fn(),
   listMyListings: vi.fn(),
   getCsfloatListing: vi.fn(),
+  setListingCancelled: vi.fn(),
 }))
 const listingsMock = vi.hoisted(() => ({
   forgetListing: vi.fn(),

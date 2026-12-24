@@ -68,6 +68,21 @@ db.exec(`
       appid INTEGER NOT NULL DEFAULT 730,
       updated_at TEXT NOT NULL
     );
+    -- Steam listings that disappeared although SkinHQ did not cancel them: a
+    -- possible sale the page asks about (steamSales.ts). checked_at is the start
+    -- of the last full inventory read that no longer had the item.
+    CREATE TABLE IF NOT EXISTS gone_listings (
+      assetid TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      float_value REAL,
+      net_cents INTEGER NOT NULL,
+      steamid TEXT NOT NULL,
+      gone_at TEXT NOT NULL,
+      checked_at TEXT,
+      dismissed INTEGER NOT NULL DEFAULT 0
+    );
+    -- Listings SkinHQ asked Steam to cancel: their disappearing is no sale.
+    CREATE TABLE IF NOT EXISTS cancelled_listings (listingid TEXT PRIMARY KEY);
     -- Sell requests Steam has accepted but that have not become listings yet:
     -- Steam holds them until the sell is confirmed in the Steam Mobile app. The
     -- row is the app's memory of that in-between state, so the grid can say
@@ -176,6 +191,12 @@ db.exec(`
   addItemCol('own_float', 'own_float REAL')
   addItemCol('own_seed', 'own_seed INTEGER')
   addItemCol('own_stickers', 'own_stickers TEXT')
+
+  const listingCols = (db.prepare('PRAGMA table_info(my_listings)').all() as Array<{ name: string }>).map((c) => c.name)
+  if (!listingCols.includes('steamid')) db.exec('ALTER TABLE my_listings ADD COLUMN steamid TEXT')
+
+  const pendingCols = (db.prepare('PRAGMA table_info(pending_listings)').all() as Array<{ name: string }>).map((c) => c.name)
+  if (!pendingCols.includes('steamid')) db.exec('ALTER TABLE pending_listings ADD COLUMN steamid TEXT')
 
   const sessionCols = (db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>).map((c) => c.name)
   if (!sessionCols.includes('refresh_enc')) db.exec('ALTER TABLE sessions ADD COLUMN refresh_enc TEXT')
@@ -563,16 +584,135 @@ export function latestPriceSnapshots(): { byItem: Map<string, Map<string, PriceS
   return { byItem, latestAt }
 }
 
-export function replaceMyListings(rows: MyListingRow[]): void {
-  const tx = db.transaction((list: MyListingRow[]) => {
+/**
+ * `steamid` is whose listings these are; null when that is not certain.
+ * `complete` says Steam's whole list was read: only then, and only for the same
+ * account as last time, is a listing that is missing remembered as gone.
+ */
+export function replaceMyListings(rows: MyListingRow[], steamid: string | null = null, complete = false): void {
+  db.transaction(() => {
+    // A savepoint of its own: failing here must not lose the new listings.
+    try {
+      if (steamid && complete) db.transaction(() => recordGoneListings(rows, steamid))()
+    } catch (err) {
+      console.warn('[listings] could not note the listings that are gone:', (err as Error).message)
+    }
     db.prepare('DELETE FROM my_listings').run()
     const stmt = db.prepare(
-      `INSERT OR REPLACE INTO my_listings (listingid, assetid, market_hash_name, price_cents, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO my_listings (listingid, assetid, market_hash_name, price_cents, updated_at, steamid)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    for (const l of list) stmt.run(l.listingid, l.assetid, l.market_hash_name, l.price_cents, l.updated_at)
-  })
-  tx(rows)
+    for (const l of rows) stmt.run(l.listingid, l.assetid, l.market_hash_name, l.price_cents, l.updated_at, steamid)
+    try {
+      // Listed again: not sold after all.
+      db.prepare('DELETE FROM gone_listings WHERE assetid IN (SELECT assetid FROM my_listings WHERE assetid IS NOT NULL)').run()
+    } catch (err) {
+      console.warn('[listings] could not drop the listings that are back:', (err as Error).message)
+    }
+  })()
+}
+
+function recordGoneListings(rows: MyListingRow[], steamid: string): void {
+  const listings = new Set(rows.map((r) => r.listingid))
+  const assets = new Set(rows.map((r) => r.assetid))
+  const before = db
+    .prepare('SELECT * FROM my_listings WHERE steamid = ? AND listingid NOT IN (SELECT listingid FROM cancelled_listings)')
+    .all(steamid) as MyListingRow[]
+  for (const l of before) {
+    if (!l.assetid || !l.price_cents || listings.has(l.listingid) || assets.has(l.assetid)) continue
+    addGoneListing(l.assetid, l.market_hash_name, l.price_cents, steamid)
+  }
+}
+
+function addGoneListing(assetid: string, hash: string | null, netCents: number, steamid: string): void {
+  // The float is taken now: the item is pruned by the next inventory read.
+  const item = getItem(assetid)
+  const name = hash || item?.market_hash_name
+  if (!name) return
+  db.prepare(
+    `INSERT OR REPLACE INTO gone_listings (assetid, name, float_value, net_cents, steamid, gone_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(assetid, name, item?.own_float ?? null, netCents, steamid, new Date().toISOString())
+}
+
+/**
+ * Drops sells that were never answered. An approved one may have sold before any
+ * listings read saw it, so one of `steamid`'s still awaiting is remembered like a
+ * gone listing; the inventory check drops it when the item is still there.
+ */
+export function expirePendingListings(assetids: string[], steamid: string | null): void {
+  db.transaction(() => {
+    try {
+      if (steamid) {
+        db.transaction(() => {
+          const rows = db
+            .prepare(
+              `SELECT assetid, market_hash_name, price_cents FROM pending_listings
+               WHERE state = 'awaiting' AND steamid = ? AND price_cents > 0 AND assetid IN (SELECT value FROM json_each(?))`,
+            )
+            .all(steamid, JSON.stringify(assetids)) as Array<{ assetid: string; market_hash_name: string | null; price_cents: number }>
+          for (const p of rows) addGoneListing(p.assetid, p.market_hash_name, p.price_cents, steamid)
+        })()
+      }
+    } catch (err) {
+      console.warn('[listings] could not note the sells that may have sold:', (err as Error).message)
+    }
+    deletePendingListings(assetids)
+  })()
+}
+
+export interface GoneListingRow {
+  assetid: string
+  name: string
+  float_value: number | null
+  net_cents: number
+  gone_at: string
+}
+
+/** A full inventory read that started at `startedAt` has these assets: what it has is not sold, the rest is checked. */
+export function checkGoneListings(startedAt: string, steamid: string, assetids: string[]): void {
+  const ids = JSON.stringify(assetids)
+  db.transaction(() => {
+    db.prepare('DELETE FROM gone_listings WHERE gone_at < ? AND assetid IN (SELECT value FROM json_each(?))').run(startedAt, ids)
+    // Those it had are gone from the table: the rest it did not have.
+    db.prepare('UPDATE gone_listings SET checked_at = ? WHERE gone_at < ? AND steamid = ?').run(startedAt, startedAt, steamid)
+  })()
+}
+
+/** The gone listings to ask about. One sold elsewhere or already on the list is forgotten here. */
+export function listGoneListings(): GoneListingRow[] {
+  db.prepare(
+    `DELETE FROM gone_listings
+     WHERE assetid IN (SELECT assetid FROM csfloat_listings)
+        OR assetid IN (SELECT assetid FROM ledger WHERE assetid IS NOT NULL AND (sold_cents IS NOT NULL OR sold_ref IS NOT NULL))`,
+  ).run()
+  return db
+    .prepare(
+      `SELECT assetid, name, float_value, net_cents, gone_at FROM gone_listings
+       WHERE checked_at IS NOT NULL AND dismissed = 0 AND assetid NOT IN (SELECT assetid FROM items)
+       ORDER BY gone_at DESC, assetid`,
+    )
+    .all() as GoneListingRow[]
+}
+
+export function dismissGoneListing(assetid: string): void {
+  db.prepare('UPDATE gone_listings SET dismissed = 1 WHERE assetid = ?').run(assetid)
+}
+
+export function deleteGoneListing(assetid: string): void {
+  db.prepare('DELETE FROM gone_listings WHERE assetid = ?').run(assetid)
+}
+
+export function setListingCancelled(listingid: string, cancelled: boolean): void {
+  db.prepare(
+    cancelled ? 'INSERT OR IGNORE INTO cancelled_listings (listingid) VALUES (?)' : 'DELETE FROM cancelled_listings WHERE listingid = ?',
+  ).run(listingid)
+}
+
+/** On sign-out: what the next read misses is not compared with these. */
+export function forgetListingsOwner(): void {
+  db.prepare('UPDATE my_listings SET steamid = NULL').run()
+  db.prepare('UPDATE pending_listings SET steamid = NULL').run()
 }
 
 export function listMyListings(): MyListingRow[] {
@@ -598,18 +738,21 @@ export function upsertPendingListing(row: {
   assetid: string
   market_hash_name: string | null
   price_cents: number | null
+  /** The account that sent the sell; left out or null when unknown. */
+  steamid?: string | null
 }): void {
   const now = new Date().toISOString()
   db.prepare(
-    `INSERT INTO pending_listings (assetid, market_hash_name, price_cents, state, created_at, updated_at)
-     VALUES (@assetid, @market_hash_name, @price_cents, 'awaiting', @now, @now)
+    `INSERT INTO pending_listings (assetid, market_hash_name, price_cents, steamid, state, created_at, updated_at)
+     VALUES (@assetid, @market_hash_name, @price_cents, @steamid, 'awaiting', @now, @now)
      ON CONFLICT(assetid) DO UPDATE SET
        market_hash_name = excluded.market_hash_name,
        price_cents = excluded.price_cents,
+       steamid = excluded.steamid,
        state = 'awaiting',
        created_at = excluded.created_at,
        updated_at = excluded.updated_at`,
-  ).run({ ...row, now })
+  ).run({ steamid: null, ...row, now })
 }
 
 export function listPendingListings(): PendingListingRow[] {

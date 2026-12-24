@@ -124,7 +124,7 @@ describe('the approval watcher', () => {
     db.db.prepare("UPDATE pending_listings SET created_at = '2026-01-01T00:00:00.000Z'").run()
     await vi.advanceTimersByTimeAsync(60_000) // ends the loop beforeEach started
     steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L9', assetid: 'OLD', market_hash_name: 'AK', price_cents: 100 }] })
-    const add = db.db.prepare("INSERT INTO pending_listings VALUES (?, 'AK', 100, 'awaiting', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')")
+    const add = db.db.prepare("INSERT INTO pending_listings (assetid, market_hash_name, price_cents, state, created_at, updated_at) VALUES (?, 'AK', 100, 'awaiting', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')")
     add.run('OLD')
     add.run('GONE')
     ensureReconciler()

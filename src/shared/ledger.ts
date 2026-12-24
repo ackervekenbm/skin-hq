@@ -36,6 +36,20 @@ export interface LedgerRow {
   updated_at: string
 }
 
+/** A Steam listing that is gone, and its item with it: the page asks whether it sold. */
+export interface SteamSale {
+  assetid: string
+  name: string
+  float_value: number | null
+  /** What you get, after Steam's fees. */
+  net_cents: number
+  /** The day the listing was found missing. */
+  sold_at: string
+  /** Sales on your list it may be ("same as"), and ones it looks like but can't go onto. */
+  link_ids: number[]
+  hint_ids: number[]
+}
+
 export interface Deposit {
   id: number
   deposited_at: string
