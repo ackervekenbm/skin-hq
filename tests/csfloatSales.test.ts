@@ -225,8 +225,8 @@ describe('recording a sale', () => {
   it('names a quantity row the sale may be part of, and does not link onto it', async () => {
     const many = await add({ sold_cents: 3430, qty: 7 })
     await run(trade('T1', '1'))
-    const list = (await (await realFetch(`${base}/api/ledger`)).json()) as { rows: Array<{ link_ids?: number[]; quantity_ids?: number[] }> }
-    expect(list.rows[1]).toMatchObject({ link_ids: [], quantity_ids: [many] })
+    const list = (await (await realFetch(`${base}/api/ledger`)).json()) as { rows: Array<{ link_ids?: number[]; hint_ids?: number[] }> }
+    expect(list.rows[1]).toMatchObject({ link_ids: [], hint_ids: [many] })
     expect((await post('/api/ledger/link', { from: rows()[1].id, to: many })).status).toBe(409)
   })
 
@@ -378,6 +378,23 @@ describe('POST /api/ledger/link', () => {
     db.db.prepare("UPDATE ledger SET bought_cents = 300, bought_usd_cents = 600, bought_rate_source = 'ecb', bought_at = '2026-10-01', import_key = 'k', notes = 'n' WHERE id = ?").run(auto)
     expect(await link(auto, id)).toBe(200)
     expect(only()).toMatchObject({ id, sold_cents: 500, sold_ref: 'T1', bought_cents: 300, bought_usd_cents: 600, bought_rate_source: 'ecb', bought_at: '2026-10-01', import_key: 'k', notes: 'n' })
+  })
+
+  it('merges two rows that both came from the file, keeping the key of the moved one', async () => {
+    const id = await add({ sold_cents: 500 })
+    await run(trade('T1', '1'))
+    db.setImportKey(id, 'old')
+    db.setImportKey(rows()[1].id, 'new')
+    expect(await link(rows()[1].id, id)).toBe(200)
+    expect(only()).toMatchObject({ id, sold_ref: 'T1', import_key: 'new' })
+  })
+
+  it('hints at a look-alike with other details instead of offering it', async () => {
+    const id = await add({ sold_cents: 500, notes: 'yours' })
+    await run(trade('T1', '1'))
+    db.db.prepare("UPDATE ledger SET notes = 'other' WHERE sold_ref = 'T1'").run()
+    const list = (await (await realFetch(`${base}/api/ledger`)).json()) as { rows: Array<{ link_ids?: number[]; hint_ids?: number[] }> }
+    expect(list.rows[1]).toMatchObject({ link_ids: [], hint_ids: [id] })
   })
 
   it('does not merge two different buys, or give a row with a buy a second one', async () => {

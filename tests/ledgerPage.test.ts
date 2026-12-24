@@ -77,11 +77,13 @@ describe('Buys & sales page', () => {
       expect(html).toContain(text)
     }
     const alone = table([
-      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [], quantity_ids: [5] }),
+      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [], hint_ids: [5, 6] }),
       row({ id: 5, qty: 7, sold_cents: 3430, status: 'sold' }),
+      row({ id: 6, sold_cents: 480, status: 'sold' }),
     ])
     expect(alone).toContain('Yes, count it')
     expect(alone).toContain('There is a 7× row of this item')
+    expect(alone).toContain('This looks like the sale of €4.80 on your list, but the two rows have different details')
     const twin = (id: number) => row({ id, sold_cents: 500, status: 'sold' })
     const twins = table([row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [2, 3] }), twin(2), twin(3)])
     expect(twins).toContain('(1 of 2)')

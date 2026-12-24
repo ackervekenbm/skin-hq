@@ -206,7 +206,8 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   that name may be it (`sameSale`: the same float, or per copy within 10% or 2
   cents; floats that differ rule it out). `probable` rows count nowhere until
   `POST /api/ledger/link` (`linker` says what is allowed; nothing on the deleted
-  row may be lost). No rate means no row; the next poll retries.
+  row may be lost but its `import_key`, which wins over the target's; a
+  look-alike that can't take it is returned as a hint). No rate means no row; the next poll retries.
   `POST /api/ledger` updates carry the row's `updated_at` and get 409 when it
   moved on; the `ledger_touched` trigger makes every write change it.
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue

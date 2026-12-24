@@ -15,8 +15,8 @@ export type ViewRow = LedgerRow & {
   link_options?: Array<{ assetid: string; name: string; float_value: number | null }>
   /** The rows this CSFloat sale may be moved onto: sales it may be, and unsold buys. */
   link_ids?: number[]
-  /** Quantity rows an unconfirmed sale may be part of. */
-  quantity_ids?: number[]
+  /** Sales an unconfirmed one looks like but can't be moved onto: quantity rows, or other details. */
+  hint_ids?: number[]
 }
 
 export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'

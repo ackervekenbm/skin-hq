@@ -369,9 +369,9 @@ export function createApp(): Express {
           ...r,
           status: statusOf(r, owned),
           link_options: linkOptions(r),
-          // The rows this CSFloat sale may be moved onto (/api/ledger/link), and the quantity rows it may be part of.
+          // The rows this CSFloat sale may be moved onto (/api/ledger/link), and those it looks like but can't take it.
           link_ids: links?.targets.map((t) => t.id),
-          quantity_ids: links?.several.map((t) => t.id),
+          hint_ids: links?.hints.map((t) => t.id),
         }
       }),
       totals: totalsOf(rows),

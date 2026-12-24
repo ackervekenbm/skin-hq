@@ -76,7 +76,7 @@ function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[];
   const probable = isUnconfirmed(row)
   const sales = probable ? linkRows(row, all, true) : []
   const labels = linkLabels(sales)
-  const several = probable ? all.filter((r) => row.quantity_ids?.includes(r.id)) : []
+  const hints = probable ? all.filter((r) => row.hint_ids?.includes(r.id)) : []
   const profit = profitOf(row)
   const date = dateOf(row)
   const where = whereOf(row)
@@ -108,10 +108,11 @@ function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[];
             <span>
               {sales.length ? 'Is this the same sale as …?' : 'Count this sale?'} It is not counted until you say.
             </span>
-            {several.map((r) => (
+            {hints.map((r) => (
               <span key={r.id}>
-                There is a {r.qty}× row of this item (sold {euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first
-                and then confirm these as separate sales.
+                {r.qty > 1
+                  ? `There is a ${r.qty}× row of this item (sold ${euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first and then confirm these as separate sales.`
+                  : `This looks like the sale of ${euroOrDash(r.sold_cents)} on your list${r.sold_at ? ` (${formatDay(r.sold_at)})` : ''}, but the two rows have different details. If it is the same sale, delete that row first.`}
               </span>
             ))}
             {sales.map((r, n) => (

@@ -40,8 +40,8 @@ function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: numb
   return Math.abs(r.sold_cents / r.qty - sale.cents) <= Math.max(sale.cents * 0.1, 2)
 }
 
-/** What a sale's own row may hold besides the sale. */
-const CARRIED = ['bought_cents', 'bought_at', 'source', 'import_key', 'notes'] as const
+/** What a sale's own row may hold besides the sale. Not the import key: the moved row's own wins. */
+const CARRIED = ['bought_cents', 'bought_at', 'source', 'notes'] as const
 
 /** Moving `from` onto `to` loses nothing: what both have is the same. */
 const mergeable = (from: LedgerRow, to: LedgerRow) =>
@@ -51,21 +51,22 @@ const mergeable = (from: LedgerRow, to: LedgerRow) =>
 /**
  * For a CSFloat sale: `targets`, the rows it may be moved onto (for an
  * unconfirmed one the sales it may be, else the unsold buys it may belong to),
- * and `several`, the quantity rows it may be part of, which can't take it.
+ * and `hints`, sales it may be that can't take it (a quantity row, or details
+ * that differ).
  */
 export function linker(rows: LedgerRow[], inInventory: ReadonlySet<string>) {
   const keyOf = nameKeys()
-  return (from: LedgerRow): { targets: LedgerRow[]; several: LedgerRow[] } => {
+  return (from: LedgerRow): { targets: LedgerRow[]; hints: LedgerRow[] } => {
     const targets: LedgerRow[] = []
-    const several: LedgerRow[] = []
-    if (!from.sold_ref || from.sold_cents == null) return { targets, several }
+    const hints: LedgerRow[] = []
+    if (!from.sold_ref || from.sold_cents == null) return { targets, hints }
     const sale = { name: from.name, cents: from.sold_cents, float: from.float_value }
     for (const r of rows) {
       if (r.id === from.id) continue
       if (r.sold_cents != null) {
         if (from.sold_state !== 'probable' || !sameSale(r, sale, keyOf)) continue
-        if (r.qty > 1) several.push(r)
-        else if (mergeable(from, r)) targets.push(r)
+        if (r.qty === 1 && mergeable(from, r)) targets.push(r)
+        else hints.push(r)
         continue
       }
       // A buy of a copy you still have is not the one that sold.
@@ -74,7 +75,7 @@ export function linker(rows: LedgerRow[], inInventory: ReadonlySet<string>) {
       const buy = from.bought_cents == null && r.kind === 'item' && r.qty === 1 && !r.sold_ref && !r.used && r.bought_cents != null && !kept
       if (buy && keyOf(r.name) === keyOf(from.name) && mergeable(from, r)) targets.push(r)
     }
-    return { targets, several }
+    return { targets, hints }
   }
 }
 
@@ -101,7 +102,7 @@ export function linkSale(from: LedgerRow, to: LedgerRow | null): void {
       bought_at: to.bought_at ?? from.bought_at,
       source: to.source ?? from.source,
       notes: to.notes ?? from.notes,
-      import_key: to.import_key ?? from.import_key,
+      import_key: from.import_key ?? to.import_key,
       sold_cents: sold ? to.sold_cents : from.sold_cents,
       sold_usd_cents: sold ? (to.sold_usd_cents ?? from.sold_usd_cents) : from.sold_usd_cents,
       sold_on: to.sold_on ?? from.sold_on,
