@@ -95,42 +95,54 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   }
 
   const rows = data ? viewRows(data.rows, filter, query, sort) : []
+  const empty = data?.rows.length === 0
   const questions = data ? questionsOf(data.rows, data.steam_sales) : []
   const [allAsks, setAllAsks] = useState(false)
 
   const [linking, setLinking] = useState(false)
-  // Where focus goes after an answer: that question, else (null) the heading.
-  const focusAsk = useRef<{ id: string | null } | null>(null)
+  // A refused answer, shown inside its question.
+  const [refused, setRefused] = useState<{ id: string; text: string } | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  // Where focus goes once the fresh list is on screen: that question itself, never one of its answers, else the heading.
+  const [focusOn, setFocusOn] = useState<{ id: string | null } | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const filtersRef = useRef<HTMLDivElement>(null)
-  // After the render with the fresh list: buttons are disabled until then.
   useEffect(() => {
-    const ask = focusAsk.current
-    if (!ask || linking) return
-    focusAsk.current = null
-    const next = ask.id == null ? null : document.querySelector<HTMLElement>(`[data-ask="${ask.id}"] button`)
-    ;(next ?? headingRef.current)?.focus()
-  }, [linking, data])
+    if (!focusOn) return
+    const ask = focusOn.id == null ? null : document.querySelector<HTMLElement>(`[data-ask="${focusOn.id}"]`)
+    ;(ask ?? headingRef.current)?.focus()
+  }, [focusOn])
 
   // One answer to a question: reload, then on to the next one.
   const send = (ask: string, next: string | null, url: string, body: object) => {
     setLinking(true)
+    setRefused(null)
     void postJson(url, body)
       .then(
         async () => {
           await load()
-          focusAsk.current = { id: next }
+          setFocusOn({ id: next })
         },
         async (err: Error) => {
           await load()
-          setError(err.message)
-          focusAsk.current = { id: ask }
+          setRefused({ id: ask, text: err.message })
+          setFocusOn({ id: ask })
         },
       )
       .finally(() => {
-        setLinking(false)
+        // The next question slides under the pointer: a double click must not answer it too.
+        setTimeout(() => setLinking(false), 500)
         onChanged()
       })
+  }
+
+  const retry = () => {
+    setError(null)
+    setRetrying(true)
+    void load().then(() => {
+      setRetrying(false)
+      setFocusOn({ id: null })
+    })
   }
 
   const answer = (id: string, { url, body }: Answer) => {
@@ -144,7 +156,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
     flushSync(() => setAllAsks(true))
     const ask = document.querySelector<HTMLElement>(`[data-ask="${row}"]`)
     ask?.scrollIntoView({ block: 'center' })
-    ask?.querySelector('button')?.focus({ preventScroll: true })
+    ask?.focus({ preventScroll: true })
   }
 
   const showEverything = () => {
@@ -168,7 +180,8 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setDepositsOpen(true)}>
             Deposits
           </button>
-          <button type="button" className="btn btn-primary" disabled={!data} onClick={() => setEditing('new')}>
+          {/* An empty list has its own filled button. */}
+          <button type="button" className={`btn ${empty ? 'btn-ghost' : 'btn-primary'}`} disabled={!data} onClick={() => setEditing('new')}>
             Add
           </button>
         </div>
@@ -179,12 +192,18 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           <span>
             {data ? 'Something went wrong' : 'Your list could not be loaded'}: {error}
           </span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retry}>
             Try again
           </button>
         </div>
       )}
-      {!data && !error && (
+      {/* Its question is gone from the fresh list: say it here. */}
+      {refused && !questions.some((q) => q.id === refused.id) && (
+        <div className="ledger-failed" role="alert">
+          <span>Something went wrong: {refused.text}</span>
+        </div>
+      )}
+      {(retrying || (!data && !error)) && (
         <p className="ledger-none" role="status">
           Loading your list…
         </p>
@@ -193,7 +212,14 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
       {data && (
         <>
           {data.rows.length > 0 && <Totals t={data.totals} />}
-          <SalesToConfirm questions={questions} showAll={allAsks} busy={linking} onShowAll={setAllAsks} onAnswer={answer} />
+          <SalesToConfirm
+            questions={questions}
+            showAll={allAsks}
+            busy={linking}
+            refused={refused}
+            onShowAll={setAllAsks}
+            onAnswer={answer}
+          />
         </>
       )}
 

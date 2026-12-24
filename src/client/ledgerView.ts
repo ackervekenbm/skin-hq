@@ -106,7 +106,9 @@ export function linkRows(row: ViewRow, rows: ViewRow[], sold: boolean): ViewRow[
 export function linkLabel(r: ViewRow): string {
   return [
     r.sold_cents != null && `sold ${formatEuro(r.sold_cents)}${r.sold_at ? ` on ${formatDay(r.sold_at)}` : ''}`,
-    r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
+    isNotBought(r)
+      ? 'not bought'
+      : r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
     r.float_value ? `float ${formatFloat(r.float_value)}` : null,
     r.name,
     r.source && `from ${r.source}`,

@@ -1781,6 +1781,25 @@ input::placeholder {
   border-top: 1px solid var(--border);
 }
 
+.ask {
+  scroll-margin: calc(var(--appbar-h) + 12px) 0 64px; /* clear of the app bar and the bar below */
+}
+
+/* Focus lands here after an answer, also after a mouse click. */
+.ask:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ask .ask-error {
+  color: var(--err);
+}
+
+.asks-head .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .ask strong {
   display: block;
   font-size: 13.5px;
@@ -1837,9 +1856,14 @@ input::placeholder {
 .ledger-tools {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end; /* the search box stays at the right, also on a line of its own */
   align-items: center;
   gap: 8px 16px;
   margin-bottom: 8px;
+}
+
+.ledger-tools .seg {
+  margin-right: auto;
 }
 
 .ledger-tools .btn-sm,
@@ -1849,7 +1873,10 @@ input::placeholder {
 }
 
 .ledger-shown {
-  margin: 0 0 0 auto;
+  order: 1; /* on its own line under the search box, so the count never moves it */
+  flex-basis: 100%;
+  text-align: right;
+  margin: 0;
   color: var(--muted);
   font-size: 12.5px;
   white-space: nowrap;
@@ -1885,8 +1912,7 @@ input::placeholder {
 
 /* Names and places are free text: they wrap. Figures never do. */
 .ledger-table td:first-child,
-.ledger-table td[data-label='Where'],
-.ledger-table .source {
+.ledger-table td[data-label='Where'] {
   white-space: normal;
 }
 
@@ -1895,9 +1921,14 @@ input::placeholder {
   min-width: 16em;
 }
 
-.ledger-table td[data-label='Where'],
-.ledger-table td[data-label='Bought'] {
+.ledger-table td[data-label='Where'] {
   min-width: 9em;
+}
+
+/* A cell takes no max-width: the box inside it caps the column, so a long place wraps. */
+.ledger-table .place {
+  max-width: 16em;
+  overflow-wrap: anywhere;
 }
 
 .ledger-table .num {

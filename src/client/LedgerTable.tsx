@@ -61,10 +61,7 @@ function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; on
             {linkRows(row, all, false).length ? 'Add or link buy' : 'Add buy price'}
           </button>
         ) : notBought ? (
-          <>
-            Not bought
-            {row.source && <span className="ledger-sub source">{row.source}</span>}
-          </>
+          'Not bought'
         ) : row.bought_cents == null ? (
           '–'
         ) : (
@@ -96,8 +93,10 @@ function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; on
         {row.sold_at && row.bought_at && <span className="ledger-sub date-sub">bought {formatDay(row.bought_at)}</span>}
       </td>
       <td role="cell" data-label="Where" className={cell(!where)}>
-        {where ?? '–'}
-        {row.sold_on && row.source && row.source !== row.sold_on && !notBought && <span className="ledger-sub">from {row.source}</span>}
+        <div className="place">
+          {where ?? '–'}
+          {row.sold_on && row.source && row.source !== row.sold_on && <span className="ledger-sub">from {row.source}</span>}
+        </div>
       </td>
       <td role="cell" className="acts">
         <button type="button" className="btn btn-icon icon-btn" title="Edit" aria-label={`Edit ${row.name}`} onClick={onEdit}>

@@ -27,7 +27,9 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   `GET /api/ledger` says which rows a sale may go onto). `LedgerTable.tsx` keeps
   explicit ARIA roles so it stays a table for screen readers when its rows stack
   below 720px; its head sticks under the app bar from 960px, below that the table
-  scrolls sideways. An item bought for 0 reads "Not bought" with its `source`.
+  scrolls sideways. An item bought for 0 reads "Not bought"; its `source` shows only in Where.
+  After an answer, focus goes to the next question's group (never a button) and
+  the buttons stay disabled for 500 ms; a refusal shows inside its question.
 
 ## UI rules
 

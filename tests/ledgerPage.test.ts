@@ -12,7 +12,7 @@ import { SalesToConfirm } from '../src/client/SalesToConfirm'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/ImportPreview'
-import { acceptAll, choiceOf, questionsOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
+import { acceptAll, choiceOf, linkLabel, questionsOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
 import { MATCHED_BY_PRICE, type ImportPreviewData, type PendingRow, type SteamSale } from '../src/shared/ledger'
 
 const noop = () => {}
@@ -78,10 +78,14 @@ describe('Buys & sales page', () => {
 
   it('shows an item that cost nothing as not bought, with where it came from', () => {
     const free = table([row({ bought_cents: 0, source: 'Armory Pass', sold_cents: 500, status: 'sold' })])
-    expect(free).toContain('Not bought<span class="ledger-sub source">Armory Pass</span>')
+    expect(free).toContain('>Not bought</td>')
+    expect(free.match(/>Armory Pass</g)).toHaveLength(1)
     expect(free).toContain('+€5.00')
     expect(free).not.toContain('€0.00')
-    expect(free).not.toContain('from Armory Pass')
+    const resold = table([row({ bought_cents: 0, source: 'Armory Pass', sold_cents: 500, sold_on: 'Steam', status: 'sold' })])
+    expect(resold).toContain('from Armory Pass')
+    expect(resold.match(/Armory Pass/g)).toHaveLength(1)
+    expect(linkLabel(row({ bought_cents: 0, source: 'Case', sold_cents: 500 }))).toBe('sold €5.00 · not bought · Invented Knife · from Case')
     expect(table([row({ kind: 'consumable', bought_cents: 0 })])).toContain('€0.00')
     const item = { assetid: '1', prices: {}, purchase: { paid_cents: 0, paid_at: null, source: 'Case', notes: null } }
     expect(renderToStaticMarkup(createElement(PurchaseEditor, { item, onSaved: noop }))).toContain('Not bought, from Case')
@@ -387,6 +391,16 @@ describe('sales to confirm', () => {
     expect(asks(rows, sales, true)).toContain('Show fewer')
     expect(asks([], [sale()])).not.toContain('Show all')
     expect(asks([])).toBe('')
+  })
+
+  it('keeps the question itself focusable, and shows a refusal inside it, also below the first three', () => {
+    const sales = ['1', '2', '3', '4'].map((assetid) => sale({ assetid }))
+    const html = renderToStaticMarkup(
+      createElement(SalesToConfirm, { questions: questionsOf([], sales), showAll: false, busy: true, refused: { id: 'steam-4', text: 'Too late.' }, onShowAll: noop, onAnswer: noop }),
+    )
+    expect(html).toContain('data-ask="steam-4" tabindex="-1"')
+    expect(html).toContain('role="alert">Too late.</p>')
+    expect(html.match(/disabled=""/g)).toHaveLength(8)
   })
 
   it('shows the amount, hints and numbered twins', () => {

@@ -27,12 +27,15 @@ export function SalesToConfirm({
   questions,
   showAll,
   busy,
+  refused,
   onShowAll,
   onAnswer,
 }: {
   questions: Question[]
   showAll: boolean
   busy: boolean
+  /** The question whose answer was refused, and why. */
+  refused?: { id: string; text: string } | null
   onShowAll: (all: boolean) => void
   onAnswer: (id: string, answer: Answer) => void
 }) {
@@ -57,9 +60,9 @@ export function SalesToConfirm({
         )}
       </div>
       <ul>
-        {questions.slice(0, showAll ? questions.length : SHOWN).map((q) => (
+        {questions.filter((q, i) => showAll || i < SHOWN || q.id === refused?.id).map((q) => (
           <li key={q.id}>
-            <div className="ask" role="group" aria-label={q.title} data-ask={q.id}>
+            <div className="ask" role="group" aria-label={q.title} data-ask={q.id} tabIndex={-1}>
               <div>
                 <strong>{q.name}</strong>
                 <span className="ledger-sub">
@@ -108,6 +111,11 @@ export function SalesToConfirm({
                     })}
                   </div>
                 </>
+              )}
+              {refused?.id === q.id && (
+                <p className="ask-more ask-error" role="alert">
+                  {refused.text}
+                </p>
               )}
             </div>
           </li>
