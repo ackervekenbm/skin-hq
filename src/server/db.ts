@@ -739,7 +739,7 @@ export function updateLedger(id: number, row: LedgerInput & LedgerIdentity): voi
   })
 }
 
-export function setImportKey(id: number, importKey: string): void {
+export function setImportKey(id: number, importKey: string | null): void {
   db.prepare('UPDATE ledger SET import_key = ? WHERE id = ?').run(importKey, id)
 }
 

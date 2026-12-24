@@ -544,8 +544,9 @@ describe('buys and sales rows', () => {
     const p = plan(`${HEAD}Old,,,1,,,3`, [], [], mine)
     expect(p.writes).toEqual([])
     expect(p.choices[0].suggest).toEqual({ row: 1 })
-    // "Same as" never overwrites: there is nothing left to fill.
-    expect(p.apply({ 2: { row: 1 } })).toEqual([])
+    // "Same as" never overwrites: there is nothing left to fill, the row only takes the line's key.
+    expect(p.apply({ 2: { row: 1 } })).toMatchObject([{ id: 1, paid_cents: 100, import_key: expect.stringContaining('300') }])
+    expect(p.apply({ 2: { row: 1 } })).not.toHaveProperty('0.sold_cents')
     expect(p.apply({ 2: 'skip' })).toEqual([])
   })
 
@@ -553,8 +554,31 @@ describe('buys and sales rows', () => {
     const list = imported(`${HEAD}${BOX},,2,1,,,`, boxes.slice(0, 2))
     const p = plan(`${HEAD}${BOX},,2,1,,,3`, [], [], list)
     expect(p.writes).toEqual([])
-    expect(p.choices[0].same).toHaveLength(2)
+    expect(p.choices[0]).toMatchObject({ same: [] })
     expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.rows[0].reason).toContain('on your list as 2 separate rows: enter the sales there and choose Skip')
+    expect(p.apply({ 2: { row: 1 } })).toMatch(/pick one of its rows/)
+    expect(p.apply({ 2: 'skip' })).toEqual([])
+    expect(p.apply({ 2: 'new' })).toMatchObject([{ qty: 2, sold_cents: 600 }])
+  })
+
+  it('does not ask again once you said a changed line is the same row', () => {
+    const first = plan(`${HEAD}Old,,,1,,,`, [])
+    const list = saved(first, [], first.apply({ 2: 'check' }))
+    const csv = `${HEAD}Old,,,1,,,3`
+    const p = plan(csv, [], [], list)
+    const after = saved(p, list, p.apply({ 2: { row: 1 } }))
+    const again = plan(csv, [], [], after)
+    expect([again.writes, again.choices, again.summary.unchanged, again.missing]).toEqual([[], [], 1, []])
+    expect(after).toHaveLength(1)
+  })
+
+  it('suggests no sale onto an item you still have, though you may still pick it', () => {
+    const list = imported(`${HEAD}${SKIN},,,1,,,`, copies(1))
+    const p = plan(`${HEAD}${SKIN},,,1,,,3`, copies(1), [], list)
+    expect(p.choices[0]).toMatchObject({ same: [{ id: 1, status: 'owned' }] })
+    expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.apply({ 2: { row: 1 } })).toMatchObject([{ id: 1, sold_cents: 300 }])
   })
 
   it('asks instead of "used" for a buy your list already has', () => {

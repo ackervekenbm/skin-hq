@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { ImportCopy, ImportListRow, ImportPreviewData, ImportResult, ImportStatus, PreviewRow } from '../shared/ledger'
 import { postJson } from './api'
 import { decodeText, formatEuro, formatFloat, formatUsd } from './format'
-import { acceptAll, choiceOf, formatDay, isExclusive, STATUS_LABEL, type Picks } from './ledgerView'
+import { acceptAll, choiceOf, formatDay, isExclusive, refreshedMessage, STATUS_LABEL, type Picks } from './ledgerView'
 
 const LABEL: Record<ImportStatus, string> = {
   new: 'new',
@@ -40,7 +40,7 @@ function copyLabel(o: ImportCopy): string {
 
 function rowLabel(r: ImportListRow): string {
   return [
-    `Same as: ${STATUS_LABEL[r.status]}`,
+    `Same as: ${r.status === 'owned' ? 'still in your inventory' : STATUS_LABEL[r.status]}`,
     r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
     r.sold_cents != null && `sold ${formatEuro(r.sold_cents)}${r.sold_at ? ` on ${formatDay(r.sold_at)}` : ''}`,
     r.float_value ? `float ${formatFloat(r.float_value)}` : null,
@@ -266,7 +266,7 @@ export function PurchaseImport({ onImported, onBusy }: { onImported: () => void;
       // A refused commit (usually 409: something changed) shows the fresh preview.
       try {
         await load(text)
-        setError(`${msg} The preview was refreshed: check it and import again.`)
+        setError(refreshedMessage(msg))
       } catch (again) {
         setPreview(null)
         setError((again as Error).message)
@@ -298,7 +298,8 @@ export function PurchaseImport({ onImported, onBusy }: { onImported: () => void;
       <h3 className="ledger-dialog-title">Import from a spreadsheet</h3>
       <p className="settings-sub">
         A CSV export with the columns name and price or sold, and optionally float, wear, date, sold date, total, currency, type,
-        source, notes, qty or assetid (see the README). You see what changes before anything is saved, and an import never deletes.
+        source, notes, qty or assetid (see the README). You see what changes before anything is saved, and an import never deletes. After an
+        import, change things here in the app: a changed sheet line will ask you what to do.
       </p>
       <label className="field">
         CSV file

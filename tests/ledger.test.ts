@@ -419,3 +419,24 @@ describe('import rates', () => {
     expect(((await res.json()) as { totals: unknown }).totals).toMatchObject({ spent_cents: 900 })
   })
 })
+
+describe('import keys', () => {
+  it('moves a key to the row you said is the same, and swaps two without tripping over UNIQUE', async () => {
+    const csv = (sold: string) => `name,price,sold\nGone Skin,1.00,${sold}`
+    const send = async (body: Record<string, unknown>) =>
+      (await (await post('/api/purchases/import', body)).json()) as { check: string; choices: Array<{ line: number }>; committed: number }
+    const commit = async (file: string, choices: Record<number, unknown>) =>
+      send({ csv: file, commit: true, choices, expect: (await send({ csv: file })).check })
+    await commit(csv(''), { 2: 'check' })
+    const id = db.listLedger()[0].id
+    await commit(csv('3.00'), { 2: { row: id } })
+    expect(db.listLedger()).toMatchObject([{ id, sold_cents: 300, import_key: expect.stringContaining('300') }])
+    expect((await send({ csv: csv('3.00') })).choices).toEqual([])
+
+    const other = db.insertLedger({ ...db.listLedger()[0], assetid: null, import_key: 'b' })
+    db.setImportKey(id, 'a')
+    const { saveImport } = await import('../src/server/ledger')
+    saveImport([], [{ id, import_key: 'b' }, { id: other, import_key: 'a' }])
+    expect([db.getLedger(id)!.import_key, db.getLedger(other)!.import_key]).toEqual(['b', 'a'])
+  })
+})

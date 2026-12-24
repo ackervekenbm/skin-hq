@@ -158,13 +158,15 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   without an asset stores the total for its `qty`. After an import the list is
   the source of truth. Each list row gets an `import_key` (name, type, qty,
   currency, amounts as typed, a number per such line, `#n` for the nth copy; no
-  dates or float), which never moves to another row. Lines and rows of one key
+  dates or float). Lines and rows of one key
   without the number are interchangeable and paired by asset id, float, then
-  order (unsold and owned rows first). (A) a paired row only has NULL fields
+  order (unsold and owned rows first). Only an explicit "same as" moves a key
+  (`saveImport` clears the keys it writes first). (A) a paired row only has NULL fields
   filled, never amounts, sale or `used`; if you edited it, its line is done.
   (B) a line without a pair, while unpaired rows carry its name (any wear) and
-  type, needs a choice: same as one of them (fills NULLs, gives a keyless row
-  the key), new, or skip. Exception: an asset the line names without doubt (id,
+  type, needs a choice: same as one of them (fills NULLs, gives the row the
+  line's key), new, or skip; a qty line that is several rows offers only new or
+  skip. A sale is never suggested onto an item still in the inventory. Exception: an asset the line names without doubt (id,
   float, only copy, or float-less copies) whose row has a price and no key is
   updated as price imports always did. The rest match by asset id, float (at the
   typed precision), then name (with a wear, else any wear), by themselves only

@@ -10,7 +10,7 @@ import { LedgerPage, LedgerTable, Totals } from '../src/client/LedgerPage'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/PurchaseImport'
-import { acceptAll, choiceOf, type Picks } from '../src/client/ledgerView'
+import { acceptAll, choiceOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
 import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const noop = () => {}
@@ -151,6 +151,7 @@ describe('import choices', () => {
       choice(5, {
         same: [
           { id: 7, name: 'Invented Knife', float_value: null, bought_cents: 500, bought_at: '2026-03-01', sold_cents: null, sold_at: null, status: 'check' },
+          { id: 8, name: 'Invented Knife', float_value: null, bought_cents: 500, bought_at: null, sold_cents: null, sold_at: null, status: 'owned' },
         ],
         suggest: { row: 7 },
       }),
@@ -174,7 +175,9 @@ describe('import choices', () => {
     )
     expect(html).toContain('Same as: To check · bought €5.00 on')
     expect(html).toContain('Add as a new row')
+    expect(refreshedMessage('Changed.')).toBe('Changed. The preview was refreshed: check it and import again.')
     expect(html).toContain('5 rows read, 1 invalid')
+    expect(html).toContain('Same as: still in your inventory')
     // The pick is repeated under the select, where nothing is cut off.
     expect(html.match(/Same as: To check/g)).toHaveLength(2)
   })

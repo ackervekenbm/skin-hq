@@ -541,7 +541,7 @@ export function planImport(
     return next
   }
 
-  /** Fills what a row of your list leaves empty and changes nothing it has; null when there is nothing to fill. */
+  /** Fills what a row of your list leaves empty and changes nothing it has, but takes `importKey` when given; null when there is nothing to do. */
   const fill = (w: Work, old: LedgerRow, amounts: boolean, importKey: string | null): ImportWrite | null => {
     const { r } = w
     const next: ImportWrite = {
@@ -553,7 +553,7 @@ export function planImport(
       paid_at: old.bought_at ?? r.paid_at ?? null,
       source: old.source ?? r.source ?? null,
       notes: old.notes ?? r.notes ?? null,
-      import_key: old.import_key ?? importKey!,
+      import_key: importKey ?? old.import_key!,
       origin: old.origin,
     }
     const amount = amountOf(r, Array.from({ length: old.qty }, (_, i) => i))
@@ -711,6 +711,12 @@ export function planImport(
         (r.key ? nameOf(l.name) === withoutWear(r.key) : l.assetid === r.assetid),
     )
 
+  /** Several copies that are separate rows on the list: one choice can't fill them all, so none of them is offered. */
+  const separate = (copies: number, same: LedgerRow[]): string | null =>
+    copies > 1 && same.length > 1 && !same.some((l) => l.qty === copies)
+      ? `it is on your list as ${same.length} separate rows: enter the sales there and choose Skip`
+      : null
+
   const pending: Array<{ w: Work; nrs: number[]; cands: ItemRow[]; same: LedgerRow[] }> = []
   const leave = (w: Work, cands: ItemRow[], status: ImportStatus, reason: string, same: LedgerRow[] = []) => {
     w.copies.push(...w.open.map(() => ({ status, reason })))
@@ -720,7 +726,7 @@ export function planImport(
   for (const w of work) {
     if (!w.open.length) continue
     const same = rowsFor(w.r)
-    if (same.length) leave(w, [], 'ambiguous', 'a row with this name is on your list already', same)
+    if (same.length) leave(w, [], 'ambiguous', separate(w.open.length, same) ?? 'a row with this name is on your list already', same)
     // Sold and consumable rows are no item in your inventory: one list row, as is.
     else if (w.r.kind || w.r.sold_cents != null) {
       put(w, build(w, w.open, null, undefined), undefined)
@@ -817,8 +823,9 @@ export function planImport(
   }
 
   const suggested = new Set<string>()
-  const open = pending.map(({ w, nrs, cands, same }) => {
+  const open = pending.map(({ w, nrs, cands, same: named }) => {
     const { r } = w
+    const same = separate(nrs.length, named) ? [] : named
     const copies = cands.filter(free)
     const options: ImportCopy[] =
       nrs.length === 1
@@ -831,9 +838,11 @@ export function planImport(
         : []
     let suggest: ImportChoice | undefined
     let add: ImportWrite
-    if (same.length) {
+    if (named.length) {
       const alone = pending.filter((p) => p.same.length && p.w.r.kind === r.kind && withoutWear(p.w.r.key ?? '') === withoutWear(r.key ?? ''))
-      if (same.length === 1 && alone.length === 1 && !conflicts(w, nrs, same[0])) suggest = { row: same[0].id }
+      // A sale is never suggested onto an item you still have.
+      const kept = r.sold_cents != null && same[0]?.assetid != null && owned.has(same[0].assetid)
+      if (same.length === 1 && alone.length === 1 && !kept && !conflicts(w, nrs, same[0])) suggest = { row: same[0].id }
       // A new row still goes on the asset the line names without doubt, when your list has nothing on it.
       const item = r.kind || r.sold_cents != null || nrs.length > 1 ? undefined : exact(r)
       const linked = item && !claimedBy.has(item.assetid) && !byAsset.has(item.assetid) ? item : null
@@ -856,7 +865,7 @@ export function planImport(
       name: r.name || r.assetid!,
       copies: nrs.length,
       options,
-      same: same.length ? same.map(listRow) : undefined,
+      same: named.length ? same.map(listRow) : undefined,
       suggest,
     }
     return { row, w, nrs, same, add }
@@ -869,7 +878,7 @@ export function planImport(
       const p = open.find((o) => String(o.row.line) === line)
       if (!p) return `line ${line} needs no choice`
       if (choice === 'skip') continue
-      if (p.same.length) {
+      if (p.row.same) {
         if (choice === 'new') {
           out.push(p.add)
           continue

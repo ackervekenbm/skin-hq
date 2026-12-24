@@ -99,6 +99,8 @@ export async function importEuros(rows: CsvPurchase[], today: string): Promise<I
 /** Writes an import in one transaction. */
 export function saveImport(writes: ImportWrite[], links: ImportPlan['links']): void {
   db.transaction(() => {
+    // Keys are cleared first: one that moves between rows must not meet itself.
+    for (const x of [...links, ...writes]) if (x.id != null) setImportKey(x.id, null)
     for (const l of links) setImportKey(l.id, l.import_key)
     for (const w of writes) {
       const old = w.id == null ? undefined : getLedger(w.id)!

@@ -194,3 +194,6 @@ export function acceptAll(preview: ImportPreviewData, picks: Picks): Picks {
   }
   return out
 }
+
+/** What the import says when a commit was refused and the preview was read again. */
+export const refreshedMessage = (reason: string): string => `${reason} The preview was refreshed: check it and import again.`
