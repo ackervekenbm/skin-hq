@@ -473,6 +473,9 @@ export function planImport(
   }
   /** Today's exact match first; a name without a wear then takes any wear. */
   const candidates = (key: string | null): ItemRow[] => (key == null ? [] : (byKey.get(key) ?? byWearless.get(key) ?? []))
+  /** The same skin with or without StatTrak: sheets get that wrong, so it is offered, never matched. */
+  const otherVersion = (key: string | null): ItemRow[] =>
+    key == null ? [] : candidates(key.startsWith('stattrak ') ? key.slice('stattrak '.length) : `stattrak ${key}`)
   const byAsset = new Map(ledger.flatMap((l) => (l.assetid ? [[l.assetid, l] as const] : [])))
   const isSold = (assetid: string) => byAsset.get(assetid)?.sold_cents != null
   const owned = new Set(byId.keys())
@@ -776,6 +779,8 @@ export function planImport(
     for (const c of cands) if (free(c)) waiting.add(c.assetid)
     leave(w, cands, status, reason)
   }
+  const noItem = (key: string | null) =>
+    otherVersion(key).some(free) ? `you only have it ${key!.startsWith('stattrak ') ? 'without' : 'as'} StatTrak™` : `no item called "${key}"`
   const one = (w: Work, item: ItemRow, cands: ItemRow[]) => {
     const dup = claimedBy.get(item.assetid)
     if (dup == null) assign(w, item)
@@ -799,7 +804,7 @@ export function planImport(
     const hits = cands.filter((c) => !isSold(c.assetid) && floatFits(c.own_float, float))
     if (hits.length === 1) one(w, hits[0], cands)
     else if (hits.length) ask(w, cands, 'ambiguous', `floats ${hits.map((h) => h.own_float).join(', ')} all match, add more decimals`)
-    else ask(w, cands, 'unmatched', cands.length ? `no copy with float ${float.value}` : `no item called "${key}"`)
+    else ask(w, cands, 'unmatched', cands.length ? `no copy with float ${float.value}` : noItem(key))
   }
 
   // Exact names first, so a name without a wear only gets what they leave.
@@ -822,7 +827,7 @@ export function planImport(
       if (!w.open.length) continue
       const dup = !copies.length && cands.length === 1 ? claimedBy.get(cands[0].assetid) : undefined
       if (dup != null) ask(w, cands, 'ambiguous', `same item as line ${dup}`)
-      else if (!cands.length) ask(w, cands, 'unmatched', `no item called "${key}"`)
+      else if (!cands.length) ask(w, cands, 'unmatched', noItem(key))
       else ask(w, cands, 'unmatched', cands.every((c) => isSold(c.assetid)) ? 'already sold on your list' : 'more rows than copies')
     }
   }
@@ -861,9 +866,9 @@ export function planImport(
     if (linked) claimedBy.set(linked.assetid, w.r.line)
     newRows.set(w, build(w, nrs, linked, undefined))
   }
-  const offers = pending.map(({ nrs, cands }): ImportCopy[] =>
-    nrs.length === 1
-      ? cands.filter(free).map((c) => ({
+  const offers = pending.map(({ w, nrs, cands, same }): ImportCopy[] =>
+    nrs.length === 1 && !same.length
+      ? [...new Set([...cands, ...otherVersion(w.r.key)])].filter(free).map((c) => ({
           assetid: c.assetid,
           name: c.market_hash_name,
           float_value: c.own_float,
@@ -877,6 +882,8 @@ export function planImport(
     if (!r.name) return 'skip'
     const missing = r.assetid ? !byId.has(r.assetid) : r.float != null && !cands.some((c) => floatFits(c.own_float, r.float))
     if (missing) return 'check'
+    // Only the other StatTrak version is left: used, or a slip in the sheet?
+    if (options.length && !options.some((o) => cands.some((c) => c.assetid === o.assetid))) return undefined
     // "Used" only when the inventory was read and holds no copy at all.
     if (!options.length) return ctx.synced && !cands.length ? 'used' : 'check'
     const [only] = options
