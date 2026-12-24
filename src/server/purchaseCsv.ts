@@ -698,6 +698,11 @@ export function planImport(
   /** Copies it makes no difference between: no float, and one and the same name. */
   const alike = (copies: ItemRow[]) => copies.every((c) => !hasFloat(c.own_float)) && new Set(copies.map((c) => c.market_hash_name)).size <= 1
   const priceOf = (r: CsvPurchase) => `${r.currency} ${r.paid_cents ?? r.total_cents! / r.qty}`
+  /** Per copy, to compare lines in different currencies. */
+  const euroPrice = (r: CsvPurchase): number => {
+    const each = r.paid_cents ?? r.total_cents! / r.qty
+    return r.currency === 'USD' ? ctx.euros(Math.round(each), r.paid_at ?? today).cents : each
+  }
   /** The priced rows' assets a line could mean. */
   const reach = (r: CsvPurchase): ItemRow[] => {
     const only = exact(r)
@@ -757,6 +762,47 @@ export function planImport(
     pending.push({ w, nrs: w.open, cands, same })
     w.open = []
   }
+  /** One buy per copy: the highest price goes to the highest float, and so on down. */
+  const byPrice = (lines: Work[], slots: Array<{ float: number; take: (w: Work) => void }>) => {
+    slots.sort((a, b) => b.float - a.float)
+    for (const w of [...lines].sort((a, b) => euroPrice(b.r) - euroPrice(a.r))) {
+      while (w.open.length) slots.shift()!.take(w)
+      for (const c of w.copies) c.reason ??= 'matched by price and float'
+    }
+  }
+  const itemSlot = (c: ItemRow) => ({ float: c.own_float!, take: (w: Work) => assign(w, c) })
+  const copiesOf = (lines: Work[]) => lines.reduce((sum, w) => sum + w.open.length, 0)
+
+  // A copy a market sold for you, still without a buy price, is one of the copies the file's buys are for.
+  for (const key of new Set(unsold.filter((w) => w.open.length).map((w) => w.r.key))) {
+    if (!key) continue
+    const lines = unsold.filter((w) => w.open.length && w.r.key && withoutWear(w.r.key) === withoutWear(key))
+    if (!lines.length || lines.some((w) => w.r.key !== key || w.r.assetid || w.r.float)) continue
+    const sales = rowsFor(lines[0].r)
+    const items = candidates(key).filter(free)
+    const plain = (l: LedgerRow) =>
+      l.origin === 'auto' && l.qty === 1 && l.bought_cents == null && l.sold_cents != null && l.sold_state !== 'probable' && hasFloat(l.float_value) &&
+      // Not when the file has what may be this very sale.
+      !work.some(
+        (w) => w.open.length && w.r.sold_cents != null && w.r.key && withoutWear(w.r.key) === withoutWear(key) && Math.abs(w.r.sold_cents - l.sold_cents!) <= Math.max(l.sold_cents! * 0.1, 2),
+      )
+    if (!sales.length || !sales.every(plain) || copiesOf(lines) !== items.length + sales.length) continue
+    if (items.some((c) => !hasFloat(c.own_float) || byAsset.has(c.assetid))) continue
+    byPrice(lines, [
+      ...items.map(itemSlot),
+      ...sales.map((l) => ({
+        float: l.float_value!,
+        take: (w: Work) => {
+          paired.add(l.id)
+          const next = fill(w, l, true, keyOf(w, [w.open.shift()!]))!
+          writes.push(next)
+          w.copies.push({ status: 'update', assetid: l.assetid ?? undefined })
+          w.spent = plus(w.spent, next.paid_cents)
+        },
+      })),
+    ])
+  }
+
   for (const w of work) {
     if (!w.open.length) continue
     const same = rowsFor(w.r)
@@ -807,12 +853,16 @@ export function planImport(
     const cands = candidates(key)
     const copies = cands.filter(free)
     const prices = new Set(rows.map((w) => priceOf(w.r)))
-    const wanted = rows.reduce((sum, w) => sum + w.open.length, 0)
+    const wanted = copiesOf(rows)
     // Which copy gets which row only matters when the copies and the prices differ.
     const fill =
       alike(copies) ||
       (!copies.some((c) => waiting.has(c.assetid)) &&
         ((rows.length === 1 && copies.length === 1) || (prices.size === 1 && wanted >= copies.length)))
+    if (!fill && wanted === copies.length && copies.every((c) => hasFloat(c.own_float) && !waiting.has(c.assetid))) {
+      byPrice(rows, copies.map(itemSlot))
+      continue
+    }
     for (const w of rows) {
       if (copies.length && !fill) {
         ask(w, cands, 'ambiguous', copies.length === 1 ? 'one copy, pick the row it is' : `${copies.length} copies, add the float`)

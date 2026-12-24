@@ -460,20 +460,20 @@ describe('buys and sales rows', () => {
   })
 
   it('suggests nothing for several rows of several prices, and fills nothing that a waiting row may want', () => {
-    const p = plan(`name,price\n${NAME},5\n${NAME},6`, copies(2))
+    const p = plan(`name,price\n${NAME},5\n${NAME},6`, copies(3))
     expect(p.writes).toEqual([])
     expect(p.choices.map((c) => c.suggest)).toEqual([undefined, undefined])
     // The row with the wear still waits for a choice, so the one without may not take its copy.
-    const q = plan(`name,price\n${SKIN},5\n${SKIN},6\n${NAME},7\n${NAME},7`, copies(2))
+    const q = plan(`name,price\n${SKIN},5\n${SKIN},6\n${NAME},7\n${NAME},7`, copies(3))
     expect(q.writes).toEqual([])
     expect(q.choices).toHaveLength(4)
   })
 
   it('checks every choice and writes nothing when one is wrong', () => {
     const list = [listRow({ id: 9, assetid: '3', name: 'Other', sold_cents: 100 })]
-    const items = [...copies(3), item('7', BOX)]
+    const items = [...copies(4), item('7', BOX)]
     const p = plan(`name,price,qty\n${NAME},5,\n${NAME},6,\nGone,1,3`, items, [], list)
-    expect(p.choices[0].options.map((o) => o.assetid)).toEqual(['1', '2'])
+    expect(p.choices[0].options.map((o) => o.assetid)).toEqual(['1', '2', '4'])
     expect(p.choices[2]).toMatchObject({ copies: 3, options: [] })
     expect(p.apply({ 99: 'used' })).toMatch(/needs no choice/)
     expect(p.apply({ 2: { assetid: '7' } })).toMatch(/not a free copy/) // another name
@@ -489,9 +489,9 @@ describe('buys and sales rows', () => {
 
   it('adds nothing on a second import, choices included, and ties unchanged rows to the file', () => {
     const csv = `${HEAD}${NAME},,,5,,,\n${NAME},,,6,,,\nGone,,,1,,,\nGone,,,1,,,\nOld,,,,,,2\nPass,consumable,2,,3,,`
-    const first = plan(csv, copies(2))
+    const first = plan(csv, copies(3))
     const list = saved(first, [], first.apply({ 2: { assetid: '2' }, 3: { assetid: '1' }, 4: 'used', 5: 'check' }))
-    const again = plan(csv, copies(2), [], list)
+    const again = plan(csv, copies(3), [], list)
     expect([again.writes, again.links, again.choices, again.missing]).toEqual([[], [], [], []])
     expect(again.summary).toMatchObject({ unchanged: 6, new: 0 })
     expect(again.totals).toEqual(first.totals)
@@ -710,5 +710,57 @@ describe('buys and sales rows', () => {
 
   it('refuses a file too large without telling you to split it', () => {
     expect(readPurchaseRows('name,price,qty\n' + 'A,1,1000\n'.repeat(6), NOW)).toEqual({ error: expect.not.stringMatching(/split/i) })
+  })
+})
+
+describe('as many buys as copies of one skin', () => {
+  const lines = (...prices: string[]) => `name,price,currency,qty\n${prices.map((p) => `${SKIN},${p}`).join('\n')}`
+  const matched = (p: ReturnType<typeof plan>) => p.writes.map((w) => [w.assetid, w.paid_cents]).sort()
+
+  it('gives the highest price to the highest float, and so on down', () => {
+    const p = plan(lines('7', '19', '8'), copies(3))
+    expect(p.choices).toEqual([])
+    expect(matched(p)).toEqual([['1', 700], ['2', 800], ['3', 1900]])
+    expect(p.rows[0].reason).toBe('matched by price and float')
+  })
+
+  it('compares dollars in euros and counts a quantity as copies', () => {
+    expect(matched(plan(lines('10,USD', '6,EUR,2'), copies(3)))).toEqual([['1', 500], ['2', 600], ['3', 600]])
+  })
+
+  it('still asks with another number of copies, or one without a float', () => {
+    expect(plan(lines('7', '19'), copies(3)).choices).toHaveLength(2)
+    expect(plan(lines('7', '19', '8'), copies(2)).choices).toHaveLength(3)
+    expect(plan(lines('7', '19'), [item('1', SKIN, 0.1), item('2', SKIN)]).choices).toHaveLength(2)
+  })
+
+  describe('with one just sold on CSFloat', () => {
+    const sale = (over: Partial<LedgerRow> = {}) =>
+      listRow({ id: 9, assetid: '9', name: SKIN, float_value: 0.15, sold_cents: 3000, sold_at: '2026-12-01', sold_on: 'CSFloat', sold_ref: 't', origin: 'auto', ...over })
+
+    it('counts it as one of the copies and gives it a buy price', () => {
+      const p = plan(lines('7', '19', '8'), copies(2), [], [sale()])
+      expect(p.choices).toEqual([])
+      expect(matched(p)).toEqual([['1', 700], ['2', 1900], ['9', 800]])
+      expect(p.writes.find((w) => w.assetid === '9')).toMatchObject({ id: 9, origin: 'auto' })
+      const again = plan(lines('7', '19', '8'), copies(2), [], saved(p, [sale()]))
+      expect([again.writes, again.choices]).toEqual([[], []])
+    })
+
+    it('asks when the file may hold that sale, when it is unconfirmed or priced, or the count differs', () => {
+      const csv = 'name,price,sold\n' + ['7,', '19,', '8,'].map((c) => `${SKIN},${c}`).join('\n')
+      const asked = (text: string, l: LedgerRow, n = 2) => plan(text, copies(n), [], [l]).choices.length
+      expect(asked(`${csv}\n${SKIN},5,29`, sale())).toBe(4)
+      expect(asked(csv, sale({ sold_state: 'probable' }))).toBe(3)
+      expect(asked(csv, sale({ bought_cents: 500 }))).toBe(3)
+      expect(asked(csv, sale(), 3)).toBe(3)
+    })
+  })
+
+  it('changes nothing when the file is imported again', () => {
+    const list = saved(plan(lines('7', '19', '8'), copies(3)))
+    const again = plan(lines('7', '19', '8'), copies(3), [], list)
+    expect(again.writes).toEqual([])
+    expect(again.choices).toEqual([])
   })
 })
