@@ -3,7 +3,9 @@
 
 import { useState } from 'react'
 import { postJson } from './api'
-import { centsToEuros, formatEuro, formatPnl, paidToCents, type GridPrice } from './format'
+import { CurrencySwitch, type Currency } from './Dialog'
+import { centsToEuros, formatEuro, formatPnl, formatUsd, paidToCents, type GridPrice } from './format'
+import { switchCurrency, typedCents } from './ledgerView'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
@@ -11,6 +13,8 @@ export interface Purchase {
   paid_at: string | null
   source: string | null
   notes: string | null
+  paid_usd_cents?: number
+  rate_source?: string | null
 }
 
 const formatDate = (iso: string): string =>
@@ -21,12 +25,14 @@ export function PurchaseEditor({
   item,
   onSaved,
 }: {
-  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null }
+  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string }
   onSaved: () => void
 }) {
   const purchase = item.purchase ?? null
   const [editing, setEditing] = useState(false)
   const [price, setPrice] = useState('')
+  const [currency, setCurrency] = useState<Currency>('eur')
+  const [usd, setUsd] = useState('')
   const [date, setDate] = useState('')
   const [source, setSource] = useState('')
   const [notes, setNotes] = useState('')
@@ -36,10 +42,14 @@ export function PurchaseEditor({
   const best = bestFromPrices(item.prices)
 
   const open = () => {
-    setPrice(purchase ? centsToEuros(purchase.paid_cents) : '')
+    const paidUsd = purchase?.paid_usd_cents
+    setCurrency(paidUsd != null ? 'usd' : 'eur')
+    setUsd(paidUsd != null ? centsToEuros(paidUsd) : '')
+    // Converted euros are worked out again on save; only euros you typed are kept.
+    setPrice(purchase && (paidUsd == null || purchase.rate_source === 'manual') ? centsToEuros(purchase.paid_cents) : '')
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
-    setNotes(purchase?.notes ?? '')
+    setNotes(purchase?.notes ?? item.purchase_notes ?? '')
     setError(null)
     setEditing(true)
   }
@@ -59,12 +69,22 @@ export function PurchaseEditor({
   }
 
   const save = () => {
+    const rest = { paid_at: date || null, source, notes }
     const cents = paidToCents(price)
+    if (currency === 'usd') {
+      const dollars = typedCents(usd)
+      if (dollars == null || (price.trim() && cents == null)) {
+        setError('Type the price you paid in dollars, like 12.50. Euros are optional.')
+        return
+      }
+      void send({ paid_usd_cents: dollars, paid_cents: cents ?? undefined, ...rest })
+      return
+    }
     if (cents == null) {
       setError('Type the price you paid in euros, like 12,50.')
       return
     }
-    void send({ paid_cents: cents, paid_at: date || null, source, notes })
+    void send({ paid_cents: cents, ...rest })
   }
 
   if (!editing) {
@@ -75,6 +95,7 @@ export function PurchaseEditor({
             {purchase ? (
               <>
                 {`Paid ${formatEuro(purchase.paid_cents)}`}
+                {purchase.paid_usd_cents != null && ` (${formatUsd(purchase.paid_usd_cents)})`}
                 {purchase.paid_at && ` · ${formatDate(purchase.paid_at)}`}
                 {purchase.source && ` · ${purchase.source}`}
                 {best ? (
@@ -97,7 +118,7 @@ export function PurchaseEditor({
             {purchase ? 'Edit' : 'Add purchase price'}
           </button>
         </div>
-        {purchase?.notes && <p className="muted purchase-notes">{purchase.notes}</p>}
+        {(purchase?.notes ?? item.purchase_notes) && <p className="muted purchase-notes">{purchase?.notes ?? item.purchase_notes}</p>}
       </div>
     )
   }
@@ -110,8 +131,29 @@ export function PurchaseEditor({
         save()
       }}
     >
+      <CurrencySwitch
+        value={currency}
+        onChange={(to) => {
+          const next = switchCurrency({ currency, usd, eur: price }, to)
+          setCurrency(next.currency)
+          setUsd(next.usd)
+          setPrice(next.eur)
+        }}
+      />
+      {currency === 'usd' && (
+        <div className="sell-row">
+          <input value={usd} onChange={(e) => setUsd(e.target.value)} placeholder="Paid in $" inputMode="decimal" aria-label="Price you paid in dollars" />
+        </div>
+      )}
       <div className="sell-row">
-        <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Paid in €" inputMode="decimal" aria-label="Price you paid in euros" autoFocus />
+        <input
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          placeholder={currency === 'usd' ? 'In € (optional)' : 'Paid in €'}
+          inputMode="decimal"
+          aria-label={currency === 'usd' ? 'What that was in euros, if you know it' : 'Price you paid in euros'}
+          autoFocus
+        />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date bought" />
       </div>
       <div className="sell-row">

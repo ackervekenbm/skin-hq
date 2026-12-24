@@ -40,7 +40,7 @@ to the commit. A build made without the commit (a plain `npm run build`, or
 
 | What | Where |
 | --- | --- |
-| Encrypted Steam session, inventory, prices (the newest, plus one per day for 90 days), your listings (Steam and CSFloat) and open CSFloat sales, your purchase prices, your strategies | `skin-hq.db` in the data folder (`skin-hq.db-wal` and `-shm` next to it) |
+| Encrypted Steam session, inventory, prices (the newest, plus one per day for 90 days), your listings (Steam and CSFloat) and open CSFloat sales, your buys, sales and deposits, your strategies | `skin-hq.db` in the data folder (`skin-hq.db-wal` and `-shm` next to it) |
 | Session key | Only in your environment (`.env`, OMV's Environment box, `/etc/skin-hq.env`) |
 | Steam password | Nowhere: it is sent to Steam once at sign-in and never stored |
 
@@ -52,8 +52,8 @@ doesn't check Steam: whether the session still works shows in the app.
 
 ## Backups
 
-`skin-hq.db` is the only state, and the only copy of your purchase prices and
-strategies. The database runs in WAL mode. Stop the
+`skin-hq.db` is the only state, and the only copy of your buys, sales, deposits
+and strategies. The database runs in WAL mode. Stop the
 app, copy the data folder (all `skin-hq.db*` files together), start it again.
 Never copy it while the app runs: you can catch a half-written WAL file. On
 OMV, a **Services → Compose → Schedule** job with *Backup* enabled does this
@@ -61,8 +61,8 @@ for you.
 
 Keep the session key separately, in a password manager. Without it the
 restored session can't be decrypted; you sign in again and nothing else is
-lost. Without a backup, a lost data folder costs you the purchase prices and
-strategies you entered. The rest comes back after a sign-in and a sync, except
+lost. Without a backup, a lost data folder costs you the buys, sales, deposits
+and strategies you entered. The rest comes back after a sign-in and a sync, except
 the price history, which builds up again over time.
 
 To restore: stop the app, put the files back in the data folder, start it.
@@ -87,6 +87,11 @@ Images: replace `:latest` with an older commit tag
 `git checkout <commit>`, build, restart. The database stays; the app adds new
 columns when it needs them, so take a backup before rolling back across a
 long stretch of changes.
+
+The update that added **Buys & sales** copies your purchase prices into a new
+list and leaves the old table as it was. A version from before it therefore
+shows your prices as they were at the upgrade: what you add or change after it
+is not carried back (and not copied again on the next upgrade). Back up first.
 
 ## Logs
 

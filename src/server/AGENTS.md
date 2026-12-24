@@ -23,21 +23,27 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies and refresh token), plus `items` /
-  `price_snapshots` / `my_listings` / `pending_listings` / `purchases` / `strategies` /
+  `price_snapshots` / `my_listings` / `pending_listings` / `ledger` / `deposits` / `strategies` /
   `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
   most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
   each item's sales were last asked for, also on an empty or failed answer) /
   `csfloat_listings` (one row per asset being listed, listed or sold on
   CSFloat, USD cents; see `csfloatSelling.ts`).
-  `purchases` (paid EUR cents, date, source, notes, `origin` import|manual)
-  is keyed by assetid and never pruned with `items`: rows of sold or traded
-  assets stay for realised P&L later. There is no automatic re-keying when an
-  item comes back under a new asset id; re-running the import re-matches it.
+  `ledger` (buys & sales) is one row per buy with its sale on it: totals for
+  `qty` in EUR cents (NULL unknown, 0 free), US cents kept beside them for a
+  dollar amount, never pruned with `items`. The `*Purchase*` functions are a
+  view on it (rows with an `assetid` and a buy price); upserting touches buy
+  fields only and keeps the stored dollars unless the euros changed, and
+  clearing a buy deletes the row only when it has no sale, `import_key` or
+  notes. The old `purchases` table was copied into it once (`user_version` 2)
+  and is not read or written any more. There is no automatic re-keying when an
+  item comes back under a new asset id.
   `strategies` (#15) holds the picks: `assetid ''` is the skin's default, a row
   with an assetid overrides it for that copy (`setStrategy`: `allCopies`
   deletes the skin's rows and writes the default; never pruned). Every price is
   stored in EUR cents. Schema changes only add nullable columns; one-off data
-  fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows). `price_snapshots`
+  fixes are gated on `PRAGMA user_version` (1: drop the old USD CSFloat rows; 2:
+  create `ledger` and `deposits` and copy `purchases`). `price_snapshots`
   is pruned after each price phase (`prunePriceSnapshots`): the newest row and
   the newest successful row per item+provider, plus the last successful row of
   each day for 90 days, plus the last row of each day that has a Steam median
@@ -82,7 +88,9 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   fatal; `detail` (the manual refresh) never waits or retries and adds the
   top buy order (`similar-orders`, best effort). USD is converted to EUR at
   the ECB daily rate (`eurUsdRate`, fetched lazily on the first CSFloat price,
-  cached 12 h, `FX_EUR_USD` fallback). Skinport is keyless: one bulk
+  cached 12 h, `FX_EUR_USD` fallback). Past rates (`eurUsdHistory`) come from
+  the ECB data API in one range request (slow when uncached: 30 s timeout), past
+  days cached in memory. Skinport is keyless: one bulk
   `GET /v1/items` (EUR, `Accept-Encoding: br`) loaded lazily by `getItem`,
   single-flight, cached 10 min, matched by `market_hash_name` (the count of
   unmatched names is logged when the list is replaced); any failure is
@@ -152,6 +160,16 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   `/api/purchases/import` run the same plan; a commit carries the preview's
   summary and asset targets (`check`) and gets 409 when they no longer match. Columns missing from the
   file or empty cells keep the stored value; an import never deletes.
+- `src/server/ledger.ts` — buys & sales. Status is derived, never stored (sold,
+  used, consumable, owned, else "check"); totals skip unknown amounts and
+  `probable` sales. A dollar buy's euros come from, in order: typed (`manual`),
+  the last deposit on or before the buy date or, undated, `created_at`
+  (`deposit`), the ECB rate of that day (`ecb`, `eurUsdHistory`), today's rate
+  (`estimate`). A deposit change reprices every non-`manual` dollar buy: rates
+  are fetched first, then one transaction; a failed lookup keeps the stored
+  euros, and nothing is ever downgraded to `estimate`. Deposits are not
+  spending. A row with a `sold_ref` (an automatic sale) can't be deleted (409).
+  `shared/ledger.ts` holds the types and the deposit rule the client's estimate uses.
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`
   adds it as `portfolio`); a purchase without a price is cost, not P&L.

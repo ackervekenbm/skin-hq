@@ -5,6 +5,7 @@ import { latestPriceSnapshots, type SaleInput } from './db'
 import { FX_EUR_USD, usdToEurCents } from './fees'
 import { marketOrderSpread, priceOverview } from './steam'
 import { csfloatRequest, rowsOf, type CSFloatAnswer } from './csfloat'
+import { parseCsv } from './purchaseCsv'
 
 export interface StickerRef {
   name: string
@@ -144,6 +145,51 @@ export function eurUsdRate(): Promise<number> {
     return fx.rate
   })()
   return fxLoading
+}
+
+// Past ECB rates, for dollar buys: one range request from the data API, which
+// (unlike the daily file) goes back years. Kept in memory once a day is over.
+const ECB_HISTORY_URL = 'https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A'
+// Weekends and holidays have no rate: the last one before counts, at most this old.
+const ECB_LOOKBACK_DAYS = 10
+// The data API takes well over 10 s for a range it has not served lately.
+const ECB_HISTORY_TIMEOUT_MS = 30_000
+const history = new Map<string, number>()
+const daysBefore = (date: string, days: number): string => new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10)
+
+/** USD per EUR on each 'YYYY-MM-DD' date (or the last business day before it). A date without one is left out. */
+export async function eurUsdHistory(dates: string[]): Promise<Map<string, number>> {
+  const found = new Map<string, number>()
+  const missing: string[] = []
+  for (const date of [...new Set(dates)].sort()) {
+    const known = history.get(date)
+    if (known != null) found.set(date, known)
+    else missing.push(date)
+  }
+  if (!missing.length) return found
+  try {
+    const url = `${ECB_HISTORY_URL}?startPeriod=${daysBefore(missing[0], ECB_LOOKBACK_DAYS)}&endPeriod=${missing.at(-1)}&format=csvdata&detail=dataonly`
+    const res = await fetch(url, { signal: AbortSignal.timeout(ECB_HISTORY_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const [head, ...rows] = parseCsv(await res.text())
+    const day = head?.cells.indexOf('TIME_PERIOD') ?? -1
+    const value = head?.cells.indexOf('OBS_VALUE') ?? -1
+    const rates = rows
+      .map((r) => ({ date: r.cells[day], rate: Number(r.cells[value]) }))
+      .filter((r) => r.date && r.rate >= 0.5 && r.rate <= 2)
+      .sort((a, b) => a.date.localeCompare(b.date))
+    const today = new Date().toISOString().slice(0, 10)
+    for (const date of missing) {
+      const hit = rates.filter((r) => r.date <= date).at(-1)
+      if (!hit || hit.date < daysBefore(date, ECB_LOOKBACK_DAYS)) continue
+      found.set(date, hit.rate)
+      // Today's rate comes out in the afternoon: only a past day is final.
+      if (date < today) history.set(date, hit.rate)
+    }
+  } catch (err) {
+    console.warn(`[price] ECB rate history unavailable (${(err as Error).message})`)
+  }
+  return found
 }
 
 // Consecutive items CSFloat could not answer (5xx, timeouts) before it is skipped for the pass.

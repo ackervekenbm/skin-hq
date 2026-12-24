@@ -17,12 +17,13 @@ const listing = { data: [{ price: 1250, item: { float_value: 0.21, paint_seed: 4
 
 // A fetch that answers by URL: queued answers per route, the last one repeats.
 type Answer = Response | Error
-type Route = 'ecb' | 'listings' | 'buy' | 'sales' | 'skinport'
+type Route = 'history' | 'ecb' | 'listings' | 'buy' | 'sales' | 'skinport'
 let routes: Record<Route, Answer[]>
 // Routed on the parsed host and path, never on a substring of the whole URL.
 function routeOf(url: string | URL): Route {
   const { host, pathname } = new URL(String(url))
   if (host === 'www.ecb.europa.eu') return 'ecb'
+  if (host === 'data-api.ecb.europa.eu') return 'history'
   if (host === 'api.skinport.com') return 'skinport'
   if (host === 'csfloat.com' && pathname.startsWith('/api/v1/history/')) return 'sales'
   if (host === 'csfloat.com') return pathname === '/api/v1/buy-orders/similar-orders' ? 'buy' : 'listings'
@@ -59,7 +60,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   fetchMock.mockClear()
-  routes = { ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })], sales: [], skinport: [] }
+  routes = { history: [], ecb: [new Response(ECB('1.25'))], listings: [json(listing)], buy: [json({ data: [{ price: 2000 }, { price: 2500 }] })], sales: [], skinport: [] }
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -503,5 +504,30 @@ describe('Skinport provider', () => {
     vi.advanceTimersByTime(6 * 60_000 + 1)
     expect(await p.getItem(HASH)).toMatchObject({ lowest_cents: 700, sell_count: 1 })
     expect(calls('skinport')).toBe(3)
+  })
+})
+
+describe('eurUsdHistory', () => {
+  const csv = (rows: string) => new Response(`KEY,TIME_PERIOD,OBS_VALUE\n${rows}`)
+
+  it('takes the last rate on or before each date in one request, and remembers past days', async () => {
+    const { eurUsdHistory } = await load(null)
+    routes.history = [csv('k,2026-03-06,1.25\nk,2026-03-02,1.5\nk,2026-03-04,9')]
+    expect(await eurUsdHistory(['2026-03-08', '2026-03-03', '2026-03-03', '2026-02-01'])).toEqual(
+      new Map([['2026-03-08', 1.25], ['2026-03-03', 1.5]]),
+    )
+    const url = new URL(String(fetchMock.mock.calls[0][0]))
+    expect([url.searchParams.get('startPeriod'), url.searchParams.get('endPeriod')]).toEqual(['2026-01-22', '2026-03-08'])
+    expect(await eurUsdHistory(['2026-03-03'])).toEqual(new Map([['2026-03-03', 1.5]]))
+    expect(calls('history')).toBe(1)
+  })
+
+  it('answers nothing when the lookup fails, and asks again next time', async () => {
+    const { eurUsdHistory } = await load(null)
+    routes.history = [new Response('no', { status: 503 }), csv('k,2026-03-02,1.5')]
+    expect(await eurUsdHistory(['2026-03-03'])).toEqual(new Map())
+    expect(await eurUsdHistory(['2026-03-03'])).toEqual(new Map([['2026-03-03', 1.5]]))
+    expect(await eurUsdHistory([])).toEqual(new Map())
+    expect(calls('history')).toBe(2)
   })
 })

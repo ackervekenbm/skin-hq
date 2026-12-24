@@ -8,6 +8,7 @@ import { PortfolioBar } from './PortfolioBar'
 import { ItemCard } from './ItemCard'
 import { DetailModal } from './DetailModal'
 import { PurchaseImport } from './PurchaseImport'
+import { LedgerPage } from './LedgerPage'
 import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
 import { VENUE_LABEL, type Venue } from '../shared/fees'
@@ -45,6 +46,13 @@ const THEMES = [
 
 type ThemeId = (typeof THEMES)[number]['id']
 
+const VIEWS = [
+  { id: 'inventory', label: 'Inventory' },
+  { id: 'ledger', label: 'Buys & sales' },
+] as const
+
+type ViewId = (typeof VIEWS)[number]['id']
+
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [accountName, setAccountName] = useState('')
@@ -74,6 +82,15 @@ export default function App() {
     }
     return THEMES.some((t) => t.id === saved) ? (saved as ThemeId) : 'onyx'
   })
+  const [page, setPage] = useState<ViewId>(() => {
+    try {
+      return localStorage.getItem('skin-hq-view') === 'ledger' ? 'ledger' : 'inventory'
+    } catch {
+      return 'inventory' // storage blocked
+    }
+  })
+  // Bumped when something outside the Buys & sales page writes purchases.
+  const [ledgerRev, setLedgerRev] = useState(0)
   const [log, setLog] = useState<LogLine[]>([])
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   const [syncWatching, setSyncWatching] = useState(false)
@@ -281,6 +298,14 @@ export default function App() {
       /* storage blocked: the theme lasts until a reload */
     }
   }, [theme])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('skin-hq-view', page)
+    } catch {
+      /* storage blocked: the page lasts until a reload */
+    }
+  }, [page])
 
   useEffect(() => {
     if (!detail && !settingsOpen) return undefined
@@ -535,6 +560,13 @@ export default function App() {
     <div className="app">
       <header className="appbar">
         <h1>SkinHQ</h1>
+        <nav className="view-nav" aria-label="Pages">
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" aria-current={page === v.id ? 'page' : undefined} onClick={() => setPage(v.id)}>
+              {v.label}
+            </button>
+          ))}
+        </nav>
         <div className="appbar-right">
           {status?.loggedIn && (
             <span className="acct" title={status.steamid ?? undefined}>
@@ -588,7 +620,7 @@ export default function App() {
         </div>
       </header>
 
-      {status && !status.loggedIn && (
+      {status && !status.loggedIn && page === 'inventory' && (
         <section className="card signin">
           <h2>Sign in to Steam</h2>
           {status.session?.state === 'dead' && <p className="hint hint-err">Steam session expired — sign in again.</p>}
@@ -690,7 +722,17 @@ export default function App() {
         </>
       )}
 
-      {status?.loggedIn && (
+      {/* Your own records: they need no Steam session. */}
+      {status && page === 'ledger' && (
+        <LedgerPage
+          rev={ledgerRev}
+          onChanged={() => {
+            if (status.loggedIn) void refreshGrid({ silent: true })
+          }}
+        />
+      )}
+
+      {status?.loggedIn && page === 'inventory' && (
         <section className="workspace">
         {grid?.csfloat && <CsfloatTodoBanner todo={grid.csfloat.todo} />}
         <div className="grid-head">
@@ -881,7 +923,12 @@ export default function App() {
               </section>
             )}
 
-            {status?.loggedIn && <PurchaseImport onImported={() => void loadGrid()} />}
+            {status?.loggedIn && <PurchaseImport
+              onImported={() => {
+                void loadGrid()
+                setLedgerRev((n) => n + 1)
+              }}
+            />}
 
             {status?.providers && (
               <section className="settings-sec">

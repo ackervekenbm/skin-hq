@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { decryptSecret, encryptSecret } from './crypto'
 import type { Strategy, StrategyRow } from '../shared/strategy'
+import type { Deposit, LedgerRow, RateSource } from '../shared/ledger'
 
 export type { StrategyRow }
 
@@ -82,10 +83,9 @@ db.exec(`
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    -- What you paid for an item, in EUR cents. Keyed by asset id and never
-    -- pruned with items: a row whose asset left (sold, traded, stored) stays for
-    -- realised P&L later (#126). Hash and float are a snapshot of the item, so a
-    -- later version can re-attach a row to the asset id an item comes back under.
+    -- Purchase prices of releases before the ledger (user_version 2), which
+    -- copies them over once. Nothing else reads or writes it: it stays as what a
+    -- rolled-back version shows.
     CREATE TABLE IF NOT EXISTS purchases (
       assetid TEXT PRIMARY KEY,
       market_hash_name TEXT NOT NULL,
@@ -187,6 +187,55 @@ db.exec(`
     db.transaction(() => {
       db.prepare("DELETE FROM price_snapshots WHERE provider = 'csfloat'").run()
       db.pragma('user_version = 1')
+    })()
+  }
+
+  // 2: the buys & sales list. `purchases` is copied into it once and then left
+  // alone, as the copy a rolled-back version still reads.
+  if ((db.pragma('user_version', { simple: true }) as number) < 2) {
+    db.transaction(() => {
+      db.exec(`
+        -- One row per buy, with its sale on the same row. Amounts are totals for
+        -- qty in EUR cents; NULL is unknown, 0 is free. A dollar buy keeps its
+        -- dollars and says where the euros came from.
+        CREATE TABLE ledger (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL DEFAULT 'item' CHECK (kind IN ('item', 'consumable')),
+          name TEXT NOT NULL,
+          assetid TEXT UNIQUE,
+          float_value REAL,
+          qty INTEGER NOT NULL DEFAULT 1 CHECK (qty >= 1),
+          bought_cents INTEGER CHECK (bought_cents >= 0),
+          bought_usd_cents INTEGER CHECK (bought_usd_cents >= 0),
+          bought_rate_source TEXT CHECK (bought_rate_source IN ('manual', 'deposit', 'ecb', 'estimate')),
+          bought_at TEXT,
+          source TEXT,
+          sold_cents INTEGER CHECK (sold_cents >= 0),
+          sold_usd_cents INTEGER CHECK (sold_usd_cents >= 0),
+          sold_at TEXT,
+          sold_on TEXT,
+          sold_ref TEXT UNIQUE,
+          sold_state TEXT CHECK (sold_state IN ('open', 'done', 'probable')),
+          used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1)),
+          notes TEXT,
+          origin TEXT NOT NULL CHECK (origin IN ('import', 'manual', 'auto')),
+          import_key TEXT UNIQUE,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          CHECK (assetid IS NULL OR qty = 1),
+          CHECK ((bought_usd_cents IS NULL) = (bought_rate_source IS NULL))
+        );
+        -- What you sent to CSFloat and got in dollars: the rate of later buys.
+        CREATE TABLE deposits (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          deposited_at TEXT NOT NULL,
+          eur_cents INTEGER NOT NULL CHECK (eur_cents > 0),
+          usd_cents INTEGER NOT NULL CHECK (usd_cents > 0)
+        );
+        INSERT INTO ledger (name, assetid, float_value, bought_cents, bought_at, source, notes, origin, created_at, updated_at)
+          SELECT market_hash_name, assetid, float_value, paid_cents, paid_at, source, notes, origin, updated_at, updated_at FROM purchases;
+      `)
+      db.pragma('user_version = 2')
     })()
   }
 
@@ -583,6 +632,9 @@ export interface PurchaseRow {
   market_hash_name: string
   float_value: number | null
   paid_cents: number
+  /** Set when you paid in US dollars; paid_cents is then what that cost in euros. */
+  paid_usd_cents?: number | null
+  rate_source?: RateSource | null
   /** 'YYYY-MM-DD' */
   paid_at: string | null
   source: string | null
@@ -591,36 +643,125 @@ export interface PurchaseRow {
   updated_at: string
 }
 
+// The purchase functions are a view on the ledger: rows of an asset with a buy price.
+const PURCHASES = `SELECT assetid, name AS market_hash_name, float_value, bought_cents AS paid_cents,
+  bought_usd_cents AS paid_usd_cents, bought_rate_source AS rate_source, bought_at AS paid_at, source, notes, origin, updated_at
+  FROM ledger WHERE assetid IS NOT NULL AND bought_cents IS NOT NULL`
+
 export function listPurchases(): PurchaseRow[] {
-  return db.prepare('SELECT * FROM purchases').all() as PurchaseRow[]
+  return db.prepare(PURCHASES).all() as PurchaseRow[]
 }
 
 export function getPurchase(assetid: string): PurchaseRow | undefined {
-  return db.prepare('SELECT * FROM purchases WHERE assetid = ?').get(assetid) as PurchaseRow | undefined
+  return db.prepare(`${PURCHASES} AND assetid = ?`).get(assetid) as PurchaseRow | undefined
 }
 
+/**
+ * Writes the buy fields only. A float the caller does not know keeps the stored
+ * one. Stored dollars stay unless new ones come along or the euros changed.
+ */
 export function upsertPurchases(rows: Array<Omit<PurchaseRow, 'updated_at'>>): void {
+  // Every SET expression reads the row as it was.
+  const usd = (col: string) =>
+    `${col} = CASE WHEN excluded.bought_usd_cents IS NOT NULL THEN excluded.${col} WHEN ledger.bought_cents IS excluded.bought_cents THEN ledger.${col} END`
+  // A row without a price is not a purchase yet, so the caller never saw these: a blank one keeps them.
+  const kept = (col: string) =>
+    `${col} = CASE WHEN ledger.bought_cents IS NULL THEN COALESCE(excluded.${col}, ledger.${col}) ELSE excluded.${col} END`
   const stmt = db.prepare(
-    `INSERT INTO purchases (assetid, market_hash_name, float_value, paid_cents, paid_at, source, notes, origin, updated_at)
-     VALUES (@assetid, @market_hash_name, @float_value, @paid_cents, @paid_at, @source, @notes, @origin, @updated_at)
+    `INSERT INTO ledger (assetid, name, float_value, bought_cents, bought_usd_cents, bought_rate_source, bought_at, source, notes, origin, created_at, updated_at)
+     VALUES (@assetid, @market_hash_name, @float_value, @paid_cents, @paid_usd_cents, @rate_source, @paid_at, @source, @notes, @origin, @updated_at, @updated_at)
      ON CONFLICT(assetid) DO UPDATE SET
-       market_hash_name = excluded.market_hash_name,
-       float_value = excluded.float_value,
-       paid_cents = excluded.paid_cents,
-       paid_at = excluded.paid_at,
-       source = excluded.source,
-       notes = excluded.notes,
+       name = excluded.name,
+       float_value = COALESCE(excluded.float_value, ledger.float_value),
+       ${usd('bought_usd_cents')},
+       ${usd('bought_rate_source')},
+       bought_cents = excluded.bought_cents,
+       ${kept('bought_at')},
+       ${kept('source')},
+       ${kept('notes')},
        origin = excluded.origin,
        updated_at = excluded.updated_at`,
   )
   const updated_at = new Date().toISOString()
   db.transaction(() => {
-    for (const r of rows) stmt.run({ ...r, updated_at })
+    for (const r of rows) stmt.run({ ...r, paid_usd_cents: r.paid_usd_cents ?? null, rate_source: r.rate_source ?? null, updated_at })
   })()
 }
 
+/** Clears the buy. The row goes only when nothing else is on it: a sale, an import key or notes keep it. */
 export function deletePurchase(assetid: string): void {
-  db.prepare('DELETE FROM purchases WHERE assetid = ?').run(assetid)
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE ledger SET bought_cents = NULL, bought_usd_cents = NULL, bought_rate_source = NULL, bought_at = NULL, source = NULL, updated_at = ?
+       WHERE assetid = ?`,
+    ).run(new Date().toISOString(), assetid)
+    db.prepare(
+      `DELETE FROM ledger WHERE assetid = ? AND sold_cents IS NULL AND sold_ref IS NULL AND import_key IS NULL AND notes IS NULL`,
+    ).run(assetid)
+  })()
+}
+
+/** The fields the buys & sales page edits. */
+export type LedgerInput = Omit<LedgerRow, 'id' | 'assetid' | 'sold_ref' | 'import_key' | 'created_at' | 'updated_at'>
+
+const LEDGER_COLUMNS = [
+  'kind', 'name', 'float_value', 'qty', 'bought_cents', 'bought_usd_cents', 'bought_rate_source', 'bought_at', 'source',
+  'sold_cents', 'sold_usd_cents', 'sold_at', 'sold_on', 'sold_state', 'used', 'notes', 'origin',
+] as const
+
+export function listLedger(): LedgerRow[] {
+  return db.prepare('SELECT * FROM ledger ORDER BY id').all() as LedgerRow[]
+}
+
+export function getLedger(id: number): LedgerRow | undefined {
+  return db.prepare('SELECT * FROM ledger WHERE id = ?').get(id) as LedgerRow | undefined
+}
+
+export function insertLedger(row: LedgerInput): number {
+  const now = new Date().toISOString()
+  const cols = [...LEDGER_COLUMNS, 'created_at', 'updated_at']
+  return Number(
+    db
+      .prepare(`INSERT INTO ledger (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`)
+      .run({ ...row, created_at: now, updated_at: now }).lastInsertRowid,
+  )
+}
+
+export function updateLedger(id: number, row: LedgerInput): void {
+  db.prepare(`UPDATE ledger SET ${LEDGER_COLUMNS.map((c) => `${c} = @${c}`).join(', ')}, updated_at = @updated_at WHERE id = @id`).run({
+    ...row,
+    updated_at: new Date().toISOString(),
+    id,
+  })
+}
+
+export function setBoughtEur(id: number, cents: number, source: RateSource): void {
+  db.prepare('UPDATE ledger SET bought_cents = ?, bought_rate_source = ?, updated_at = ? WHERE id = ?').run(
+    cents,
+    source,
+    new Date().toISOString(),
+    id,
+  )
+}
+
+export function deleteLedger(id: number): void {
+  db.prepare('DELETE FROM ledger WHERE id = ?').run(id)
+}
+
+export function listDeposits(): Deposit[] {
+  return db.prepare('SELECT * FROM deposits ORDER BY deposited_at, id').all() as Deposit[]
+}
+
+/** Adds a deposit, or replaces the one with this id. */
+export function saveDeposit(d: Omit<Deposit, 'id'> & { id?: number }): void {
+  db.prepare(
+    `INSERT INTO deposits (id, deposited_at, eur_cents, usd_cents) VALUES (@id, @deposited_at, @eur_cents, @usd_cents)
+     ON CONFLICT(id) DO UPDATE SET deposited_at = excluded.deposited_at, eur_cents = excluded.eur_cents, usd_cents = excluded.usd_cents`,
+  ).run({ ...d, id: d.id ?? null })
+}
+
+export function deleteDeposit(id: number): void {
+  db.prepare('DELETE FROM deposits WHERE id = ?').run(id)
 }
 
 export interface CsfloatListingRow {

@@ -28,6 +28,12 @@ old.exec(`
     lowest_cents INTEGER, median_cents INTEGER, volume INTEGER, sell_count INTEGER, buy_count INTEGER,
     had_error INTEGER NOT NULL DEFAULT 0, note TEXT, fetched_at TEXT NOT NULL
   );
+  CREATE TABLE purchases (
+    assetid TEXT PRIMARY KEY, market_hash_name TEXT NOT NULL, float_value REAL,
+    paid_cents INTEGER NOT NULL CHECK (paid_cents >= 0), paid_at TEXT, source TEXT, notes TEXT,
+    origin TEXT NOT NULL CHECK (origin IN ('import', 'manual')), updated_at TEXT NOT NULL
+  );
+  INSERT INTO purchases VALUES ('OLD', 'Invented Case', NULL, 250, '2026-01-02', 'Shop', 'keep', 'import', '2026-01-03T00:00:00Z');
   INSERT INTO items VALUES ('A1', 730, '2', 'AK-47 | Vulcan (Field-Tested)', 'AK-47 | Vulcan', 'Rifle', 'icon', 1, 1, '{}', '2026-01-01T00:00:00Z');
   INSERT INTO price_snapshots (market_hash_name, provider, lowest_cents, fetched_at) VALUES ('AK-47 | Vulcan (Field-Tested)', 'steam', 1250, '2026-01-01T00:00:00Z');
   -- Stored in USD cents before prices became EUR-only.
@@ -58,12 +64,18 @@ describe('opening an old database', () => {
     ])
     expect(columns(db, 'sales_fetches')).toEqual(['provider', 'market_hash_name', 'fetched_at'])
     expect(columns(db, 'strategies')).toEqual(['market_hash_name', 'assetid', 'strategy', 'updated_at'])
+    // 0 -> 2: the purchase is in the ledger, and still where it was.
+    expect(db.prepare('SELECT * FROM ledger').all()).toMatchObject([
+      { kind: 'item', assetid: 'OLD', name: 'Invented Case', qty: 1, bought_cents: 250, bought_at: '2026-01-02', source: 'Shop', notes: 'keep', origin: 'import', created_at: '2026-01-03T00:00:00Z', sold_cents: null },
+    ])
+    expect(db.prepare('SELECT COUNT(*) AS n FROM purchases').get()).toEqual({ n: 1 })
+    expect(columns(db, 'deposits')).toEqual(['id', 'deposited_at', 'eur_cents', 'usd_cents'])
   })
 
   it('drops the old USD CSFloat prices once', async () => {
     const { db, insertPriceSnapshot, latestPriceSnapshots } = await import('../src/server/db')
     expect(latestPriceSnapshots().byItem.get('AK-47 | Vulcan (Field-Tested)')?.has('csfloat')).toBe(false)
-    expect(db.pragma('user_version', { simple: true })).toBe(1)
+    expect(db.pragma('user_version', { simple: true })).toBe(2)
     // A fresh EUR row, which the next start must leave alone.
     insertPriceSnapshot({ market_hash_name: 'AK-47 | Vulcan (Field-Tested)', provider: 'csfloat', lowest_cents: 1000, had_error: 0 })
   })

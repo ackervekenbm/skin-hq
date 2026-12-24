@@ -3,7 +3,7 @@
 SkinHQ runs as **one Node process**: it serves the web app, the API, and the
 background sync that pulls your inventory, listings and prices from Steam (and
 CSFloat and Skinport). Everything it keeps is in one SQLite file: your Steam session,
-encrypted, your purchase prices and strategies, and the inventory, price and
+encrypted, your buys, sales, deposits and strategies, and the inventory, price and
 listings cache.
 
 ## Which route?

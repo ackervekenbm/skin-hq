@@ -14,7 +14,7 @@ export default defineConfig({
       exclude: ['src/**/*.d.ts', 'src/client/main.tsx'],
       reporter: ['text-summary', 'text', 'html'],
       // A ratchet, not a goal: raise these as coverage grows, never lower them.
-      thresholds: { statements: 72.4, branches: 65.6, functions: 64.8, lines: 71.5 },
+      thresholds: { statements: 73.4, branches: 67.1, functions: 64.8, lines: 72.5 },
     },
   },
 })

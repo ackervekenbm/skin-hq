@@ -1,0 +1,164 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
+// What the Buys & sales page shows of the rows: filters, search, order and the
+// wording of amounts. Pure, so it is tested without a browser.
+
+import { depositFor, eurAtDeposit, type Deposit, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { wearBand } from '../shared/sold'
+import type { Currency } from './Dialog'
+import { formatEuro, formatPnl, paidToCents } from './format'
+
+export type ViewRow = LedgerRow & { status: LedgerStatus }
+
+export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'
+
+// A wear, or a "Weapon | Skin" name that is not one of the kinds without a float.
+const canHaveFloat = (name: string): boolean =>
+  wearBand(name) != null ||
+  (name.includes(' | ') && !/^(stattrak\S* )?(sticker|charm|music kit|patch|(sealed )?graffiti)\b/i.test(name))
+
+export const hasNoFloat = (r: ViewRow): boolean => r.kind === 'item' && canHaveFloat(r.name) && !(r.float_value != null && r.float_value > 0)
+
+export const LEDGER_FILTERS: Array<{ id: LedgerFilter; label: string; match: (r: ViewRow) => boolean }> = [
+  { id: 'all', label: 'All', match: () => true },
+  { id: 'owned', label: 'Owned', match: (r) => r.status === 'owned' },
+  { id: 'sold', label: 'Sold', match: (r) => r.status === 'sold' },
+  { id: 'consumables', label: 'Consumables', match: (r) => r.kind === 'consumable' },
+  { id: 'used', label: 'Used', match: (r) => r.status === 'used' },
+  { id: 'check', label: 'To check', match: (r) => r.status === 'check' },
+  { id: 'float', label: 'Float missing', match: hasNoFloat },
+]
+
+export const STATUS_LABEL: Record<LedgerStatus, string> = {
+  sold: 'Sold',
+  used: 'Used',
+  consumable: 'Consumable',
+  owned: 'Owned',
+  check: 'To check',
+}
+
+export const RATE_LABEL: Record<RateSource, string> = {
+  manual: 'your euros',
+  deposit: 'deposit rate',
+  ecb: 'bank rate',
+  estimate: 'estimate',
+}
+
+/** Sale minus buy; null unless both are known and the sale is sure. */
+export const profitOf = (r: ViewRow): number | null =>
+  r.sold_cents == null || r.bought_cents == null || r.sold_state === 'probable' ? null : r.sold_cents - r.bought_cents
+
+export const dateOf = (r: ViewRow): string | null => r.sold_at ?? r.bought_at
+export const whereOf = (r: ViewRow): string | null => r.sold_on ?? r.source
+
+export type SortKey = 'item' | 'float' | 'bought' | 'sold' | 'profit' | 'date' | 'where'
+export interface Sort {
+  key: SortKey
+  desc: boolean
+}
+
+const SORT_VALUE: Record<SortKey, (r: ViewRow) => string | number | null> = {
+  item: (r) => r.name,
+  float: (r) => r.float_value,
+  bought: (r) => r.bought_cents,
+  sold: (r) => r.sold_cents,
+  profit: profitOf,
+  date: dateOf,
+  where: whereOf,
+}
+
+/** The rows of one filter and search, sorted. Rows without the sorted value come last either way. */
+export function viewRows(rows: ViewRow[], filter: LedgerFilter, query: string, sort: Sort): ViewRow[] {
+  const match = LEDGER_FILTERS.find((f) => f.id === filter)!.match
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const value = SORT_VALUE[sort.key]
+  return rows
+    .filter((r) => {
+      if (!match(r)) return false
+      const hay = [r.name, r.source, r.sold_on, r.notes].join(' ').toLowerCase()
+      return words.every((w) => hay.includes(w))
+    })
+    .sort((a, b) => {
+      const x = value(a)
+      const y = value(b)
+      if (x == null || y == null) return x == null ? (y == null ? b.id - a.id : 1) : -1
+      const order = typeof x === 'number' ? x - (y as number) : x.localeCompare(y as string)
+      return (sort.desc ? -order : order) || b.id - a.id
+    })
+}
+
+/** An unknown amount is an en dash, never €0. */
+export const euroOrDash = (cents: number | null): string => (cents == null ? '–' : formatEuro(cents))
+export const signedEuro = (cents: number): string => formatPnl(cents, 0)
+
+export const formatDay = (iso: string): string =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** A typed amount in cents (€ or $, comma or dot); null when it isn't one. */
+export const typedCents = (input: string): number | null => paidToCents(input.replace('$', ''))
+
+/** What a dollar amount will roughly cost in euros: the deposit of that date, else today's rate. */
+export function estimateEur(usdCents: number, date: string, deposits: Deposit[], eurUsd: number): { cents: number; from: 'deposit' | 'today' } {
+  const deposit = depositFor(deposits, date)
+  return deposit ? { cents: eurAtDeposit(usdCents, deposit), from: 'deposit' } : { cents: Math.round(usdCents / eurUsd), from: 'today' }
+}
+
+/** Switching to $ with an empty $ field: what was typed as euros was meant as dollars. */
+export function switchCurrency<F extends { currency: Currency; usd: string; eur: string }>(f: F, currency: Currency): F {
+  return currency === 'usd' && !f.usd.trim() ? { ...f, currency, usd: f.eur, eur: '' } : { ...f, currency }
+}
+
+export interface LedgerFields {
+  name: string
+  kind: LedgerKind
+  qty: string
+  float: string
+  currency: Currency
+  usd: string
+  eur: string
+  boughtAt: string
+  source: string
+  sold: string
+  soldAt: string
+  soldOn: string
+  used: boolean
+  notes: string
+}
+
+/** The body POST /api/ledger gets for what the form holds, or what is wrong with it. */
+export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: string } | { body: Record<string, unknown> } {
+  // '' is "unknown" (null); anything else has to be an amount.
+  const read = (text: string) => (text.trim() ? typedCents(text) : null)
+  const bought = read(f.eur)
+  const dollars = f.currency === 'usd' ? read(f.usd) : null
+  const sold = read(f.sold)
+  const float = f.float.trim() ? Number(f.float.trim().replace(',', '.')) : null
+  if ((f.eur.trim() && bought == null) || (f.sold.trim() && sold == null) || (f.currency === 'usd' && f.usd.trim() && dollars == null)) {
+    return { error: 'Type amounts like 12,50.' }
+  }
+  if (f.currency === 'usd' && dollars == null && bought != null) return { error: 'Fill in the dollar amount, or switch to euro.' }
+  // Saving this would silently drop the price of a dollar buy.
+  if (f.currency === 'eur' && bought == null && row?.bought_usd_cents != null) {
+    return { error: 'Type the euro amount, or switch back to dollar.' }
+  }
+  if (float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.' }
+  return {
+    body: {
+      id: row?.id,
+      kind: f.kind,
+      name: f.name,
+      qty: Number(f.qty),
+      float_value: f.kind === 'item' ? float : null,
+      bought_cents: bought,
+      bought_usd_cents: dollars,
+      bought_at: f.boughtAt || null,
+      source: f.source,
+      sold_cents: sold,
+      sold_at: f.soldAt || null,
+      sold_on: f.soldOn,
+      used: f.used,
+      notes: f.notes,
+    },
+  }
+}

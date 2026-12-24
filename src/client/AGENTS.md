@@ -11,3 +11,9 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   `__BUILD_TIME__`, `__REPO__` from the image build's `COMMIT_SHA` /
   `BUILD_TIME` / `GITHUB_REPOSITORY` args ("development build" without them)
   and `__LICENSE__` from `package.json`'s `license` ("not chosen yet" while empty).
+  The header's "Inventory | Buys & sales" switch is remembered in localStorage.
+  `LedgerPage.tsx` needs no Steam session; its filters, order and wording are
+  the pure `ledgerView.ts`, which also turns the form into the request body. Forms open in `Dialog.tsx`, a native modal
+  `<dialog>` (focus trap and Escape come with it; `locked` holds it open while
+  a save is on its way). Below 720px the table's rows
+  stack; it keeps explicit ARIA roles so it stays a table for screen readers.

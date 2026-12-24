@@ -12,6 +12,7 @@ const dbMock = vi.hoisted(() => ({
   listItems: vi.fn(() => [] as ItemRow[]),
   listMyListings: vi.fn(() => [] as MyListingRow[]),
   listPurchases: vi.fn(() => [] as PurchaseRow[]),
+  listLedger: vi.fn(() => []),
   listCsfloatListings: vi.fn(() => []),
   listStrategies: vi.fn(() => [] as StrategyRow[]),
   deleteMyListing: vi.fn(),

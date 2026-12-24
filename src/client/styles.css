@@ -1627,3 +1627,288 @@ input::placeholder {
     font-size: 16px !important;
   }
 }
+
+/* ── Page navigation ─────────────────────────────────────── */
+
+.view-nav {
+  display: flex;
+  gap: 2px;
+}
+
+.view-nav button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-nav button[aria-current='page'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+/* The mark stands for the name, which screen readers still hear. */
+@media (max-width: 560px) {
+  .appbar h1 {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .acct {
+    display: none;
+  }
+
+  .view-nav button {
+    padding: 6px;
+  }
+}
+
+/* ── Buys & sales ────────────────────────────────────────── */
+
+.ledger-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 4px 0 0;
+}
+
+.ledger-tools,
+.ledger-filters,
+.field-row,
+.deposit-form,
+.currency-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ledger-tools {
+  justify-content: space-between;
+}
+
+.ledger-count {
+  opacity: 0.75;
+  font-weight: 400;
+}
+
+.ledger-scroll {
+  overflow-x: auto;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ledger-table th,
+.ledger-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ledger-table th button,
+.ledger-name {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ledger-table th button {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.ledger-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ledger-name:hover {
+  color: var(--accent-strong);
+}
+
+.ledger-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ledger-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ledger-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.deposits ul {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+
+.deposits li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.deposit-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.deposit-form {
+  align-items: flex-end;
+  margin-top: 8px;
+}
+
+.ledger-dialog {
+  /* .settings-card's relative would put the modal in the page flow. */
+  position: fixed;
+  color: var(--text);
+  width: min(520px, calc(100% - 24px));
+  gap: 12px;
+}
+
+.ledger-dialog:not([open]) {
+  display: none;
+}
+
+.ledger-dialog::backdrop {
+  background: var(--scrim, rgba(0, 0, 0, 0.6));
+  backdrop-filter: blur(6px);
+}
+
+.ledger-dialog-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.ledger-form,
+.ledger-form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 0;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+
+.ledger-form legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.field-row > .field {
+  flex: 1 1 140px;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.ledger-delete {
+  margin-left: auto;
+  color: var(--err);
+}
+
+@media (max-width: 719px) {
+  .ledger-table,
+  .ledger-table thead,
+  .ledger-table tbody,
+  .ledger-table th,
+  .ledger-table td {
+    display: block;
+  }
+
+  .ledger-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .ledger-table th {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 8px;
+  }
+
+  .ledger-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .ledger-table td {
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ledger-table td.ledger-empty {
+    display: none;
+  }
+
+  .ledger-table td.ledger-item {
+    grid-column: 1 / -1;
+  }
+
+  .ledger-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+  }
+}
