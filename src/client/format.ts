@@ -82,7 +82,7 @@ export function relTime(iso: string | null | undefined): string {
 }
 
 export function formatAutoSyncMin(min: number): string {
-  return min % 60 === 0 ? `auto-sync every ${min / 60}h` : `auto-sync every ${min}m`
+  return min % 60 === 0 ? `Auto-sync every ${min / 60}h` : `Auto-sync every ${min}m`
 }
 
 export { wearOf } from '../shared/sold'

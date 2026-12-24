@@ -116,7 +116,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <details>
 <summary><strong>Sync and the cache</strong></summary>
 
-- Everything is synced by paced background jobs into a local SQLite cache, so the screen never waits on live Steam calls. The server syncs on its own every 60 minutes by default, and **Sync now** runs one right away.
+- Everything is synced by paced background jobs into a local SQLite cache, so the screen never waits on live Steam calls. The server syncs on its own every 60 minutes by default, and **Sync now** (the round arrows at the top) runs one right away. The bar at the bottom shows the sync's progress, when the last one ran and how old the oldest price is.
 - Prices are kept for 90 days (one per day, plus the newest), and CSFloat sales for 90 days (at most 100 per item), so the file stays small. Your CSFloat listings and open CSFloat sales are kept until CSFloat no longer shows them.
 - A failed price fetch keeps the last good price on screen and is retried at the next sync.
 
@@ -125,7 +125,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 <details>
 <summary><strong>Settings, styles and your phone</strong></summary>
 
-- **Settings** shows the signed-in account with **Log out**, and the UI style: Onyx, Dusk, Ember or Blue.
+- **Settings** shows the signed-in account with **Log out**, the UI style (Onyx, Dusk, Ember or Blue) and how often the server syncs on its own ([`SYNC_INTERVAL_MIN`](docs/deploy/operations.md#settings)).
 - At the bottom, **About** shows which build is running (commit and build time), with links to the source, the issue tracker and the author.
 - **Home screen:** add it to your phone's home screen (Share → Add to Home Screen on iPhone): it gets its own icon and opens full screen.
 

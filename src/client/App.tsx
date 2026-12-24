@@ -541,6 +541,29 @@ export default function App() {
               {status.accountName ?? status.steamid}
             </span>
           )}
+          {status?.loggedIn && (
+            <button
+              className={`btn btn-icon${gridLoading || syncDisplay?.running ? ' syncing' : ''}`}
+              onClick={() => void syncNow()}
+              disabled={gridLoading}
+              aria-label={gridLoading ? 'Syncing…' : 'Sync now'}
+              title={gridLoading ? 'Syncing…' : 'Sync now'}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5" />
+              </svg>
+            </button>
+          )}
           <button
             className="btn btn-icon"
             onClick={() => setSettingsOpen(true)}
@@ -620,33 +643,6 @@ export default function App() {
             <button className="btn btn-primary" onClick={() => void doLogin()} disabled={!accountName || !password}>
               Sign in
             </button>
-          )}
-        </section>
-      )}
-
-{status?.loggedIn && (
-        <section className="statusbar">
-          <button className="btn btn-primary" onClick={() => void syncNow()} disabled={gridLoading}>
-            {gridLoading ? 'Syncing…' : 'Sync now'}
-          </button>
-          {syncDisplay?.running && (
-            <span className="chip prog">
-              {syncDisplay.phase}
-              {(syncDisplay.phase === 'prices' || syncDisplay.phase === 'sales') && syncDisplay.total > 0 ? ` ${syncDisplay.current}/${syncDisplay.total}` : '…'}
-            </span>
-          )}
-          {!syncDisplay?.running && syncDisplay?.last.prices && (
-            <span className="muted">
-              {/* A sync skips prices that are still fresh, so the oldest price can predate the last sync. */}
-              synced {relTime(syncDisplay.last.prices)}
-              {oldestPrice && ` · oldest price ${relTime(oldestPrice)}`}
-            </span>
-          )}
-          {!!syncDisplay?.autoSyncMin && syncDisplay.autoSyncMin > 0 && (
-            <span className="chip">{formatAutoSyncMin(syncDisplay.autoSyncMin)}</span>
-          )}
-          {status?.session?.state === 'throttled' && (
-            <span className="chip chip-warn">Steam rate-limiting this session — sync may be delayed.</span>
           )}
         </section>
       )}
@@ -751,7 +747,7 @@ export default function App() {
           </div>
         </div>
         {(!grid || grid.items.length === 0) && (
-          <p className="muted">Nothing sellable yet. Sign in and hit “Sync now” to pull your inventory and market prices.</p>
+          <p className="muted">Nothing sellable yet. Hit the sync button at the top to pull your inventory and market prices.</p>
         )}
         {grid && grid.items.length > 0 && view.shown === 0 && (
           <p className="muted">
@@ -784,34 +780,45 @@ export default function App() {
       </section>
       )}
 
-      <footer>
-        <button className="btn btn-ghost btn-sm" onClick={() => setDockOpen((v) => !v)}>
-          {dockOpen ? 'Hide activity' : 'Show activity'}
+      <footer className="footbar">
+        {status?.loggedIn && syncDisplay?.running && (
+          <span className="chip prog">
+            {syncDisplay.phase}
+            {(syncDisplay.phase === 'prices' || syncDisplay.phase === 'sales') && syncDisplay.total > 0 ? ` ${syncDisplay.current}/${syncDisplay.total}` : '…'}
+          </span>
+        )}
+        {status?.loggedIn && !syncDisplay?.running && syncDisplay?.last.prices && (
+          <span>
+            {/* A sync skips prices that are still fresh, so the oldest price can predate the last sync. */}
+            synced {relTime(syncDisplay.last.prices)}
+            {oldestPrice && ` · oldest price ${relTime(oldestPrice)}`}
+          </span>
+        )}
+        {status?.loggedIn && status.session?.state === 'throttled' && (
+          <span className="chip chip-warn" title="Steam is rate-limiting this session: the sync may be delayed">
+            Steam rate limit
+          </span>
+        )}
+        <button
+          className="btn btn-ghost btn-sm foot-activity"
+          aria-expanded={dockOpen && log.length > 0}
+          disabled={log.length === 0}
+          onClick={() => setDockOpen((v) => !v)}
+        >
+          Activity <span className="group-count">{log.length}</span>
         </button>
+        {dockOpen && log.length > 0 && (
+          <aside className="dock" aria-label="Activity">
+            <ul>
+              {[...log].reverse().map((line, i) => (
+                <li key={i} className={line.kind}>
+                  {line.text}
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
       </footer>
-
-      {log.length > 0 && (
-        <aside className={`dock${dockOpen ? '' : ' dock-closed'}`}>
-          <div className="dock-head">
-            <span>Activity</span>
-            <span className="group-count">{log.length}</span>
-            <button
-              className="btn btn-icon"
-              aria-label={dockOpen ? 'Collapse activity' : 'Expand activity'}
-              onClick={() => setDockOpen((v) => !v)}
-            >
-              {dockOpen ? '▾' : '▴'}
-            </button>
-          </div>
-          <ul>
-            {[...log].reverse().map((line, i) => (
-              <li key={i} className={line.kind}>
-                {line.text}
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
 
       {settingsOpen && (
         <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="Settings" onClick={() => setSettingsOpen(false)}>
@@ -861,6 +868,18 @@ export default function App() {
                 ))}
               </div>
             </section>
+
+            {status?.loggedIn && syncDisplay && (
+              <section className="settings-sec">
+                <span className="settings-heading">Sync</span>
+                <div className="settings-row">
+                  <span className="muted">
+                    {syncDisplay.autoSyncMin ? formatAutoSyncMin(syncDisplay.autoSyncMin) : 'Auto-sync is off'}. Set SYNC_INTERVAL_MIN on the
+                    server to change it.
+                  </span>
+                </div>
+              </section>
+            )}
 
             {status?.loggedIn && <PurchaseImport onImported={() => void loadGrid()} />}
 
