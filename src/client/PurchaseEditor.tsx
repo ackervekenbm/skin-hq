@@ -1,13 +1,14 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { postJson } from './api'
 import { CameFrom, DateField, Field, HowYouGotIt, MoneyField, type Currency } from './Fields'
 import { centsToEuros, formatEuro, formatPnl, formatUsd, paidToCents, type GridPrice } from './format'
 import { firstInvalid, formatDay, gotOf, gotSource, NOT_BOUGHT_HINT, switchCurrency, typedCents } from './ledgerView'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
+import { isFree } from '../shared/ledger'
 
 export interface Purchase {
   paid_cents: number
@@ -38,6 +39,7 @@ export function PurchaseEditor({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null)
   const errorId = useId()
+  const form = useRef<HTMLFormElement>(null)
   const bad = (field: string) => (problem?.field === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})
   // Closing the form drops the focus: give it back to the button that opened it.
   const [closed, setClosed] = useState(false)
@@ -62,9 +64,12 @@ export function PurchaseEditor({
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
     setNotes(purchase?.notes ?? item.purchase_notes ?? '')
-    setGot(gotOf(purchase?.paid_cents, paidUsd, purchase?.source))
+    const opening = gotOf(purchase?.paid_cents, paidUsd, purchase?.source)
+    setGot(opening)
     setProblem(null)
-    setEditing(true)
+    flushSync(() => setEditing(true))
+    // The first thing to change: the amount, or "Didn't buy it" when that is what is stored.
+    form.current?.querySelector<HTMLElement>(opening.notBought ? '[role="group"] [aria-pressed="true"]' : 'input[name="usd"], input[name="eur"]')?.focus()
   }
 
   const send = async (body: Record<string, unknown>) => {
@@ -108,7 +113,7 @@ export function PurchaseEditor({
 
   if (!editing) {
     const shownNotes = purchase?.notes ?? item.purchase_notes
-    const notBought = purchase?.paid_cents === 0
+    const notBought = isFree(purchase?.paid_cents, purchase?.paid_usd_cents)
     const paidAt = purchase?.paid_at ? formatDay(purchase.paid_at) : null
     const from = !notBought && purchase?.source ? `from ${purchase.source}` : null
     return (
@@ -152,8 +157,11 @@ export function PurchaseEditor({
   const half = currency === 'usd' && !got.notBought ? 'half' : ''
   return (
     <form
+      ref={form}
       className="purchase"
       noValidate
+      // A choice or a currency makes an old error stale, like typing does.
+      onClick={(e) => (e.target as Element).closest('.seg, .field-switch') && setProblem(null)}
       onChange={() => setProblem(null)}
       onSubmit={(e) => {
         e.preventDefault()
@@ -170,7 +178,6 @@ export function PurchaseEditor({
               label="Paid"
               cls={`${half} money`}
               name={currency === 'usd' ? 'usd' : 'eur'}
-              autoFocus
               currency={currency}
               onCurrency={(to) => {
                 const next = switchCurrency({ currency, usd, eur: price }, to)

@@ -107,6 +107,7 @@ export function LedgerForm({
         noValidate
         // Typing takes the error away again.
         onChange={() => setProblem(null)}
+        onClick={(e) => (e.target as Element).closest('.seg, .field-switch') && setProblem(null)}
         onSubmit={(e) => {
           e.preventDefault()
           save(e.currentTarget)

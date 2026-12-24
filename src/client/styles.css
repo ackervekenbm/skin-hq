@@ -1689,6 +1689,13 @@ input::placeholder {
   line-height: 20px;
 }
 
+/* The first thing in the dialog: the head already draws the line. */
+.form-grid .dlg-heading {
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+}
+
 .form-grid .hint {
   margin-top: -4px;
 }

@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { gotOf, estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
+import { gotOf, isNotBought, estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
 import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const row = (id: number, over: Partial<ViewRow>): ViewRow =>
@@ -180,6 +180,9 @@ describe('items you did not buy', () => {
     expect(gotOf(0, null, 'A gift')).toEqual({ notBought: true, got: 'Other', other: 'A gift' })
     expect(gotOf(null, null, null).notBought).toBe(false)
     expect(gotOf(0, 500, null).notBought).toBe(false)
+    // A bought row keeps its source when you switch to "Didn't buy it".
+    expect(gotOf(1000, null, 'A gift')).toEqual({ notBought: false, got: 'Other', other: 'A gift' })
+    expect(isNotBought({ kind: 'item', bought_cents: 0, bought_usd_cents: 500 } as never)).toBe(false)
   })
 
   it('sends 0 euros, no dollars and the choice as source, and leaves what was typed', () => {
@@ -191,6 +194,10 @@ describe('items you did not buy', () => {
     // Switched back, or a consumable: the typed price again.
     expect(ledgerBody({ ...free, notBought: false }, null)).toMatchObject({ body: { bought_usd_cents: 1250, source: 'Skinport' } })
     expect(ledgerBody({ ...free, kind: 'consumable' }, null)).toMatchObject({ body: { bought_usd_cents: 1250 } })
+  })
+
+  it('does not check the float of a consumable, which has none', () => {
+    expect(ledgerBody({ ...typed, kind: 'consumable', float: '2' }, null)).toHaveProperty('body.float_value', null)
   })
 
   it('names the field an amount error is about', () => {

@@ -4,7 +4,7 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource, type SteamSale, NOT_BOUGHT } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource, type SteamSale, isFree, NOT_BOUGHT } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Fields'
 import { formatEuro, formatFloat, formatPnl, paidToCents } from './format'
@@ -132,7 +132,7 @@ export function linkLabels(rows: ViewRow[]): string[] {
 export const isUnconfirmed = (r: ViewRow): boolean => r.sold_state === 'probable' && r.sold_cents != null
 
 /** An item that cost nothing: from a pass, a case, a trade-up or a drop. */
-export const isNotBought = (r: ViewRow): boolean => r.kind === 'item' && r.bought_cents === 0
+export const isNotBought = (r: ViewRow): boolean => r.kind === 'item' && isFree(r.bought_cents, r.bought_usd_cents)
 
 export interface Answer {
   label: string
@@ -280,9 +280,9 @@ export interface LedgerFields {
 
 /** How the form opens: a price of 0 without dollars is an item you didn't buy. */
 export function gotOf(cents?: number | null, usdCents?: number | null, source?: string | null): { notBought: boolean; got: string; other: string } {
-  const notBought = cents === 0 && !usdCents
+  const notBought = isFree(cents, usdCents)
   const known = NOT_BOUGHT.includes(source ?? '')
-  return { notBought, got: known ? source! : 'Other', other: notBought && !known ? (source ?? '') : '' }
+  return { notBought, got: known ? source! : 'Other', other: known ? '' : (source ?? '') }
 }
 
 export const NOT_BOUGHT_HINT = 'Costs €0 here: a pass, a case or traded-up skins are on your list as their own spending.'
@@ -307,7 +307,7 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
   if (f.currency === 'eur' && bought == null && row?.bought_usd_cents != null) {
     return { error: 'Type the euro amount, or switch back to dollar.', field: 'eur' }
   }
-  if (float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.', field: 'float' }
+  if (f.kind === 'item' && float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.', field: 'float' }
   return {
     body: {
       id: row?.id,

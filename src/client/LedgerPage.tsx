@@ -298,8 +298,9 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           eurUsd={data.eur_usd}
           atBought={atBought}
           onDone={() => {
-            setEditing(null)
-            reload()
+            // Close on the fresh list, so the dialog knows whether its opener is still there.
+            void load().then(() => setEditing(null))
+            onChanged()
           }}
           onStale={reload}
           onClose={() => setEditing(null)}

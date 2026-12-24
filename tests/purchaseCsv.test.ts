@@ -818,3 +818,41 @@ describe('a sheet that is wrong about StatTrak', () => {
     expect(p.choices.every((c) => c.suggest === undefined)).toBe(true)
   })
 })
+
+describe("a row you say you didn't buy", () => {
+  const free = (over: Partial<LedgerRow> = {}) => listRow({ id: 7, assetid: '1', name: SKIN, float_value: 0.1, bought_cents: 0, origin: 'manual', ...over })
+  const nrs = (csv: string, items: ItemRow[], l = free()) => plan(csv, items, [], [l])
+
+  it.each([
+    ['the only copy', `name,price\n${SKIN},5`, copies(1), free()],
+    ['its float', `name,price,float\n${SKIN},5,0.1`, copies(2), free()],
+    ['its asset id', `name,price,assetid\n${SKIN},5,1`, copies(1), free()],
+    ['its asset id, the row renamed', `name,price,assetid\n${SKIN},5,1`, copies(1), free({ name: 'My present' })],
+    ['the only copy, the row renamed', `name,price\n${SKIN},5`, copies(1), free({ name: 'My present' })],
+  ])('asks about a priced line that names %s, and keeps the 0 on "same as"', (_, csv, items, l) => {
+    const p = nrs(csv, items, l)
+    expect(p.writes).toEqual([])
+    expect(p.choices).toMatchObject([{ same: [{ id: 7 }] }])
+    expect(p.choices[0].suggest).toBeUndefined()
+    const writes = p.apply({ 2: { row: 7 } }) as Writes
+    expect(writes).toMatchObject([{ id: 7, paid_cents: 0 }])
+    const again = plan(csv, items, [], saved(p, [l], writes))
+    expect([again.writes, again.choices]).toEqual([[], []])
+  })
+
+  it('asks when lines are matched to copies by price and float', () => {
+    const csv = `name,price\n${SKIN},7\n${SKIN},19`
+    const p = nrs(csv, copies(2))
+    expect(p.writes).toEqual([])
+    expect(p.choices).toHaveLength(2)
+    const writes = p.apply({ 2: 'new', 3: 'new' }) as Writes
+    expect(writes.map((w) => w.id)).toEqual([undefined, undefined])
+    const again = plan(csv, copies(2), [], saved(p, [free()], writes))
+    expect([again.writes, again.choices]).toEqual([[], []])
+  })
+
+  it('takes a line that says 0 too, and leaves a priced row of another item as it was', () => {
+    expect(nrs(`name,price\n${SKIN},0`, copies(1)).choices).toEqual([])
+    expect(nrs(`name,price\n${SKIN},5`, copies(1), free({ bought_cents: 100 })).writes).toMatchObject([{ id: 7, paid_cents: 500 }])
+  })
+})
