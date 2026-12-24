@@ -4,6 +4,7 @@
 import {
   deleteMyListing,
   deletePendingListings,
+  expirePendingListings,
   getCsfloatListing,
   listMyListings,
   listPendingListings,
@@ -137,7 +138,7 @@ function resolveConfirmed(): string[] {
  * same asset (a re-list supersedes the previous attempt).
  */
 export function markPendingSell(input: { assetid: string; market_hash_name: string | null; price_cents: number | null }): void {
-  upsertPendingListing(input)
+  upsertPendingListing({ ...input, steamid: signedIn() })
   console.info(`[listings] sell pending mobile approval: ${input.assetid}`)
   ensureReconciler()
 }
@@ -161,7 +162,7 @@ function pendingPast(cutoff: number): string[] {
 function pruneExpiredPending(): void {
   const expired = pendingPast(Date.now() - PENDING_TTL_MS)
   if (expired.length === 0) return
-  deletePendingListings(expired)
+  expirePendingListings(expired, signedIn())
   console.warn(`[listings] gave up on ${expired.length} pending sell(s) older than ${PENDING_TTL_MS}ms with no listing`)
 }
 

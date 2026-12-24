@@ -34,7 +34,8 @@ const fx = vi.hoisted(() => ({
 
 const AK = 'AK-47 | Invented (Field-Tested)'
 
-vi.mock('../src/server/sleep', () => ({ sleep: async () => {} }))
+// A turn of the event loop, so the approval watcher cannot starve the test.
+vi.mock('../src/server/sleep', () => ({ sleep: () => new Promise((resolve) => setImmediate(resolve)) }))
 vi.mock('../src/server/steamWeb', async (original) => ({
   ...(await original<typeof import('../src/server/steamWeb')>()),
   steamId: () => fx.account,
@@ -64,7 +65,7 @@ vi.mock('../src/server/steamWeb', async (original) => ({
 
 const { createApp } = await import('../src/server/app')
 const db = await import('../src/server/db')
-const { refreshListings } = await import('../src/server/listings')
+const { markPendingSell, refreshListings } = await import('../src/server/listings')
 const { getInventory } = await import('../src/server/steam')
 const { cancel, relist } = await import('../src/server/selling')
 
@@ -121,7 +122,8 @@ async function listed(...ls: Listed[]): Promise<void> {
   fx.inventory = ls.map((l) => l.asset)
   await inventory()
   await listings()
-  for (const l of ls) db.db.prepare('UPDATE items SET own_float = 0.25 WHERE assetid = ?').run(l.asset)
+  // A float of its own for each copy: 0.25 for '100', 0.35 for '200'.
+  for (const l of ls) db.db.prepare('UPDATE items SET own_float = ? WHERE assetid = ?').run((Number(l.asset || 0) / 100 + 1.5) / 10, l.asset)
 }
 /** The listing and the item are gone, and both have been read. */
 async function goes(...left: Listed[]): Promise<void> {
@@ -320,6 +322,13 @@ describe('never a sale', () => {
     await none()
   })
 
+  /** The item is back in the inventory: the cancel did go through. */
+  const back = async () => {
+    fx.inventory = ['100']
+    await inventory()
+    expect(await asked()).toEqual([])
+  }
+
   it('a cancel whose answer was lost', async () => {
     await listed(L)
     fx.cancel = async () => {
@@ -327,7 +336,7 @@ describe('never a sale', () => {
       throw new Error('timed out')
     }
     expect((await cancel('1')).success).toBe(false)
-    await none()
+    await back()
   })
 
   it('a cancel whose answer and re-read were both lost', async () => {
@@ -340,7 +349,7 @@ describe('never a sale', () => {
     fx.eResult = 1
     fx.listings = []
     await listings()
-    await none()
+    await back()
   })
 
   it('a listings read while the cancel is on its way', async () => {
@@ -364,6 +373,18 @@ describe('never a sale', () => {
     await listings()
     db.db.exec('DELETE FROM pending_listings')
     await none()
+  })
+
+  it('but a listing that had just sold when you cancelled it is asked about', async () => {
+    await listed(L)
+    fx.cancel = async () => {
+      fx.listings = []
+      return 400
+    }
+    expect((await cancel('1')).message).toMatch(/cancelled or sold/)
+    fx.inventory = []
+    await inventory()
+    expect(await asked()).toEqual(['100'])
   })
 
   it('but a listing Steam refused to cancel can still sell', async () => {
@@ -439,6 +460,69 @@ describe('never a sale', () => {
   })
 })
 
+describe('a sell that sold before any read saw its listing', () => {
+  const sell = async () => {
+    await listed(L)
+    db.db.exec('DELETE FROM my_listings')
+    fx.listings = []
+    markPendingSell({ assetid: '100', market_hash_name: AK, price_cents: 900 })
+  }
+  const expire = async () => {
+    vi.setSystemTime((clock += 31 * 60_000))
+    await vi.waitFor(() => expect(db.listPendingListings()).toEqual([]))
+  }
+  const read = async (...left: string[]) => {
+    fx.inventory = left
+    await inventory()
+    return asked()
+  }
+
+  it('is asked about once it is no longer waited for and the item is gone', async () => {
+    await sell()
+    await expire()
+    expect(await asked()).toEqual([])
+    expect(await read()).toEqual(['100'])
+    expect((await page()).steam_sales).toMatchObject([{ net_cents: 900, float_value: 0.25 }])
+  })
+
+  it('is not when the item is still there: the sell was rejected', async () => {
+    await sell()
+    await expire()
+    expect(await read('100')).toEqual([])
+  })
+
+  it('is not when the sell was declined', async () => {
+    await sell()
+    db.setPendingListingState(['100'], 'declined')
+    await expire()
+    expect(await read()).toEqual([])
+  })
+
+  it('is not for another account, or after signing out', async () => {
+    await sell()
+    fx.account = '999'
+    await expire()
+    expect(await read()).toEqual([])
+
+    fx.account = '765'
+    await sell()
+    await post('/api/auth/logout', {})
+    fx.account = '765'
+    await expire()
+    expect(await read()).toEqual([])
+  })
+
+  it('still stops waiting when noting it fails', async () => {
+    await sell()
+    db.db.exec("CREATE TRIGGER boom_expire BEFORE INSERT ON gone_listings BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    try {
+      await expire()
+    } finally {
+      db.db.exec('DROP TRIGGER boom_expire')
+    }
+  })
+})
+
 describe('a sale that may already be on the list', () => {
   const setup = async () => {
     await listed(L)
@@ -455,6 +539,14 @@ describe('a sale that may already be on the list', () => {
     expect(db.listLedger()).toHaveLength(1)
     expect(await answer('100', 'confirm', typed)).toBe(200)
     expect(db.listLedger()).toMatchObject([{ id: typed, assetid: '100', sold_cents: 1200, sold_at: '2026-12-09', sold_on: 'Steam', sold_ref: null }])
+  })
+
+  it('is offered for the same float under an older asset id', async () => {
+    const typed = await setup()
+    db.db.prepare("UPDATE ledger SET assetid = '55' WHERE id = ?").run(typed)
+    expect((await page()).steam_sales).toMatchObject([{ link_ids: [typed] }])
+    db.db.prepare('UPDATE ledger SET float_value = 0.5 WHERE id = ?').run(typed)
+    expect((await page()).steam_sales).toMatchObject([{ link_ids: [] }])
   })
 
   it('can also be a sale of its own', async () => {
@@ -497,6 +589,17 @@ describe('when this goes wrong', () => {
       expect(await listings()).toMatchObject({ ok: true, total: 0 })
       expect(db.listMyListings()).toEqual([])
     })
+  })
+
+  it('signing out still goes through', async () => {
+    await listed(L)
+    db.db.exec("CREATE TRIGGER boom_owner BEFORE UPDATE ON my_listings BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    try {
+      expect((await post('/api/auth/logout', {})).status).toBe(200)
+      expect(fx.account).toBeNull()
+    } finally {
+      db.db.exec('DROP TRIGGER boom_owner')
+    }
   })
 
   it('the listings are refreshed without the table at all', async () => {

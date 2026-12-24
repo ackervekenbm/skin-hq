@@ -216,6 +216,13 @@ describe('recording a sale', () => {
     expect(rows()[1].sold_state).toBe(state)
   })
 
+  it('is not the confirmed Steam sale of another item', async () => {
+    await add({ sold_cents: 490 })
+    db.db.prepare("UPDATE ledger SET assetid = '77', origin = 'auto', sold_on = 'Steam', float_value = 0.2").run()
+    await run(trade('T1', '1'))
+    expect(db.listLedger().map((r) => r.sold_state)).toEqual(['done', 'open'])
+  })
+
   it('takes 2 cents as near on cheap items', async () => {
     await add({ sold_cents: 5 })
     await run(trade('T1', '1', 'queued', { contract: { price: 7, item: { asset_id: '1', market_hash_name: AK } } }))

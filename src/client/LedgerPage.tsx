@@ -107,6 +107,7 @@ export function SteamSales({ sales, all, busy, onAnswer }: { sales: SteamSale[];
                 Sold on Steam for {formatEuro(s.net_cents)}?
               </strong>
               <span>{[s.name, float, formatDay(s.sold_at)].filter(Boolean).join(' · ')}</span>
+              <span>That is what you asked for it. If you got a different amount, change it on its row afterwards.</span>
               <LookAlikes rows={hints} />
               {same.map((r, n) => (
                 <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onAnswer(s.assetid, 'confirm', r.id)}>

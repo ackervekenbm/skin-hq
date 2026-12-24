@@ -7,6 +7,7 @@
 
 import type { LedgerRow, SteamSale } from '../shared/ledger'
 import { linker, linkSale, movedRow } from './csfloatSales'
+import { hasFloat } from './purchaseCsv'
 import {
   db,
   deleteGoneListing,
@@ -52,8 +53,10 @@ function match(gone: GoneListingRow, rows: LedgerRow[], owned: ReadonlySet<strin
   }
   // Asked the way an unconfirmed CSFloat sale is.
   const found = linker(rows, owned)({ ...row, sold_ref: 'steam', sold_state: 'probable' })
-  // A sale on a row of another item is another sale: several copies often go at one price.
-  const elsewhere = (r: LedgerRow) => !!r.assetid && r.assetid !== gone.assetid
+  // A sale on a row of another item is another sale (several copies often go at one
+  // price), unless the float says it is this copy under an older asset id.
+  const sameFloat = (r: LedgerRow) => hasFloat(r.float_value) && hasFloat(row.float_value) && Math.abs(r.float_value - row.float_value) <= 1e-6
+  const elsewhere = (r: LedgerRow) => !!r.assetid && r.assetid !== gone.assetid && !sameFloat(r)
   return { base, row, same: found.targets.filter((r) => r.sold_cents != null && !elsewhere(r)), hints: found.hints.filter((r) => !elsewhere(r)) }
 }
 

@@ -140,12 +140,11 @@ export async function cancel(listingid: string): Promise<{ success: boolean; mes
     }
     why = (err as Error).message
   }
+  // No clear yes: it may have sold instead. A cancel that did go through brings the item back, which drops the question.
+  noteCancel(listingid, false)
   const read = await recheckListings()
   if (!read.ok) return { success: false, message: `${why}; it may still be listed, sync to check` }
-  if (listMyListings().some((l) => l.listingid === listingid)) {
-    noteCancel(listingid, false)
-    return { success: false, message: `${why}; it still showed as listed just now` }
-  }
+  if (listMyListings().some((l) => l.listingid === listingid)) return { success: false, message: `${why}; it still showed as listed just now` }
   await refreshContexts()
   return { success: false, message: `${why}, but the listing is gone: cancelled or sold` }
 }

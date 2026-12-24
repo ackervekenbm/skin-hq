@@ -127,7 +127,11 @@ export function createApp(): Express {
   })
 
   app.post('/api/auth/logout', (_req, res) => {
-    forgetListingsOwner()
+    try {
+      forgetListingsOwner()
+    } catch (err) {
+      console.warn('[auth] could not forget whose listings these are:', (err as Error).message)
+    }
     res.json(steam.logout())
   })
 

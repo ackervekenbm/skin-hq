@@ -215,7 +215,10 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   each listing that is missing from a complete read of the same account
   (`my_listings.steamid`, cleared on sign-out), except those in
   `cancelled_listings` (noted by `cancel()` before Steam is asked, and dropped
-  again only when the listing still shows afterwards). `getInventory` marks a row
+  again, before the re-read, unless Steam clearly said yes). An `awaiting`
+  pending sell that expires under the account that made it
+  (`pending_listings.steamid`, `expirePendingListings`) is remembered the same
+  way: it may have sold before any read saw the listing. `getInventory` marks a row
   (`checked_at`) when a read of both contexts that started after `gone_at` lacks
   the asset, and deletes it when it has it. Listed again, on CSFloat or already
   sold on the ledger: deleted. `GET /api/ledger` returns the marked ones

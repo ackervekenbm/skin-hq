@@ -29,7 +29,9 @@ type NameKey = ReturnType<typeof nameKeys>
  * A sale no market reported, typed or imported, that may be this one. The same
  * float is enough; else the amount (per copy on a row of several) has to be near.
  */
-function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: number | null }, keyOf: NameKey): boolean {
+function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: number | null; asset?: string | null }, keyOf: NameKey): boolean {
+  // A Steam sale you confirmed of another item is not the one CSFloat sold.
+  if (sale.asset && r.assetid && r.assetid !== sale.asset && r.origin === 'auto' && r.sold_on === 'Steam') return false
   if (r.kind !== 'item' || r.sold_ref || r.sold_cents == null || keyOf(r.name) !== keyOf(sale.name)) return false
   if (hasFloat(r.float_value) && hasFloat(sale.float)) {
     const off = Math.abs(r.float_value - sale.float)
@@ -63,7 +65,7 @@ export function linker(rows: LedgerRow[], inInventory: ReadonlySet<string>) {
     const targets: LedgerRow[] = []
     const hints: LedgerRow[] = []
     if (!fromMarket(from) || from.sold_cents == null) return { targets, hints }
-    const sale = { name: from.name, cents: from.sold_cents, float: from.float_value }
+    const sale = { name: from.name, cents: from.sold_cents, float: from.float_value, asset: from.sold_on === 'CSFloat' ? from.assetid : null }
     for (const r of rows) {
       if (r.id === from.id) continue
       if (r.sold_cents != null) {
@@ -221,7 +223,7 @@ function record(s: Sale, eurUsd: number, keyOf: NameKey): void {
   insertLedger({
     ...sale,
     // Perhaps already on your list: not counted until you say.
-    sold_state: rows.some((r) => sameSale(r, { name: s.name!, cents, float: s.float }, keyOf)) ? 'probable' : s.state,
+    sold_state: rows.some((r) => sameSale(r, { name: s.name!, cents, float: s.float, asset: s.asset }, keyOf)) ? 'probable' : s.state,
     assetid: s.asset,
     kind: 'item',
     name: s.name!,
