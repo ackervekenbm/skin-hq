@@ -7,7 +7,7 @@ import type { ImportPreviewData, ImportResult } from '../shared/ledger'
 import { postJson } from './api'
 import { Dialog } from './Dialog'
 import { decodeText, formatEuro } from './format'
-import { ImportPreview } from './ImportPreview'
+import { ImportPreview, Late } from './ImportPreview'
 import { acceptAll, choiceOf, refreshedMessage, type Picks } from './ledgerView'
 
 const MAX_BYTES = 1024 * 1024
@@ -43,7 +43,11 @@ function ImportStart({ reading, onFile }: { reading: boolean; onFile: (file: Fil
             }}
           />
           {reading ? (
-            <span role="status">Reading…</span>
+            <span role="status">
+              Reading…
+              <br />
+              <Late />
+            </span>
           ) : (
             <>
               <span className="btn btn-primary">Choose a CSV file</span>
@@ -86,6 +90,8 @@ export function PurchaseImport({ onImported, onClose }: { onImported: () => void
     const r = await postJson<ImportResult>('/api/purchases/import', { csv: text })
     setPreview(r)
     setPicks((p) => stillValid(p, r))
+    const kept = stillValid(picks, r)
+    return Object.keys(picks).filter((line) => !(line in kept)).map(Number)
   }
 
   const run = async (text: string, commit: boolean) => {
@@ -93,7 +99,10 @@ export function PurchaseImport({ onImported, onClose }: { onImported: () => void
     setCommitting(commit)
     setError(null)
     try {
-      if (!commit) return await load(text)
+      if (!commit) {
+        await load(text)
+        return
+      }
       const choices = Object.fromEntries(Object.entries(picks).map(([line, p]) => [line, choiceOf(p)]))
       const r = await postJson<ImportResult>('/api/purchases/import', { csv: text, commit, expect: preview?.check, choices })
       setPreview(null)
@@ -109,8 +118,7 @@ export function PurchaseImport({ onImported, onClose }: { onImported: () => void
       }
       // A refused commit (usually 409: something changed) shows the fresh preview.
       try {
-        await load(text)
-        setError(refreshedMessage(msg))
+        setError(refreshedMessage(msg, await load(text)))
       } catch (again) {
         setPreview(null)
         setError((again as Error).message)

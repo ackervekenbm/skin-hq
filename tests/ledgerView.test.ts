@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
+import { estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
 import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const row = (id: number, over: Partial<ViewRow>): ViewRow =>
@@ -160,5 +160,14 @@ describe('import groups and counts', () => {
     // A copy that already has a price is updated, a row of the list too; skip writes nothing.
     expect(importCounts(preview, { 2: 'a:2', 3: 'skip', 4: 'r:9' })).toEqual({ added: 2, updated: 3, skipped: 1, toWrite: 5 })
     expect(importCounts(preview, { 2: 'a:1', 3: 'used' })).toEqual({ added: 4, updated: 1, skipped: 0, toWrite: 5 })
+  })
+})
+
+describe('a refused import', () => {
+  it('names the lines whose choice is gone', () => {
+    const base = 'Changed. The preview was refreshed: check it and import again.'
+    expect(refreshedMessage('Changed.', [])).toBe(base)
+    expect(refreshedMessage('Changed.', [7])).toBe(`${base} Your choice for line 7 no longer applies.`)
+    expect(refreshedMessage('Changed.', [7, 8, 9])).toBe(`${base} Your choice for lines 7, 8 and 9 no longer applies.`)
   })
 })

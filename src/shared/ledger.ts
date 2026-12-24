@@ -136,6 +136,8 @@ export interface PendingRow {
   options: ImportCopy[]
   /** Rows of this name already on your list: then the choice is "same as one of these" or "new". */
   same?: ImportListRow[]
+  /** The line has an asset id only (`name` shows it), so it can't become a row of its own: no Used, no To check later. */
+  nameless?: boolean
   /** Left out when any pick would be a guess. */
   suggest?: ImportChoice
 }

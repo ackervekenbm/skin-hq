@@ -2433,6 +2433,10 @@ input::placeholder {
   background: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
 }
 
+.opt:has(:checked) small:not(.same) {
+  color: var(--text);
+}
+
 .opt:has(:disabled) {
   cursor: not-allowed;
   border-color: var(--border);

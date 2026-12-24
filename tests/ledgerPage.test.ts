@@ -201,10 +201,10 @@ describe('import preview', () => {
     expect(html).not.toContain('>suggested<')
   })
 
-  it('offers only Skip for a line without a name', () => {
+  it('offers only Skip for a line with an asset id and no name', () => {
     const html = renderToStaticMarkup(
       createElement(ImportPreview, {
-        preview: { ...preview, choices: [{ line: 2, name: '', copies: 1, options: [] }] },
+        preview: { ...preview, choices: [{ line: 2, name: '1234567', nameless: true, copies: 1, options: [] }] },
         picks: {},
         busy: false,
         onPick: noop,
@@ -215,6 +215,27 @@ describe('import preview', () => {
     )
     expect(html.match(/type="radio"/g)).toHaveLength(1)
     expect(html).toContain('value="skip"')
+  })
+
+  it('lists copies by float, those without one last, and says how many lines it can not read', () => {
+    const copy = (assetid: string, float_value: number | null) => ({ assetid, name: 'Invented Knife', float_value })
+    const html = renderToStaticMarkup(
+      createElement(ImportPreview, {
+        preview: {
+          ...preview,
+          rows: [...preview.rows, { line: 9, name: 'Broken', status: 'invalid', reason: 'bad' }],
+          choices: [{ line: 2, name: 'Invented Knife', copies: 1, options: [copy('1111', null), copy('2', 0.4), copy('3', 0.1)] }],
+        },
+        picks: {},
+        busy: false,
+        onPick: noop,
+        onAcceptAll: noop,
+        onImport: noop,
+        onCancel: noop,
+      }),
+    )
+    expect(html.match(/value="a:\d+"/g)).toEqual(['value="a:3"', 'value="a:2"', 'value="a:1111"'])
+    expect(html).toContain('so far, 1 can&#x27;t be read')
   })
 
   it('lists the lines matched by price and float apart, with the float', () => {

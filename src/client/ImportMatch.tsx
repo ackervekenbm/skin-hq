@@ -11,6 +11,9 @@ import { formatDay, pickOf, type Picks } from './ledgerView'
 const isStatTrak = (name: string) => /stattrak|^st\s/i.test(name)
 const wearOf = (name: string) => /\(([^)]*)\)$/.exec(name)?.[1]
 
+/** Lowest float first, copies without one last. */
+const byFloat = (copies: ImportCopy[]) => [...copies].sort((a, b) => (a.float_value || Infinity) - (b.float_value || Infinity) || 0)
+
 const STATUS_WORD: Record<ImportListRow['status'], string> = {
   owned: 'still owned',
   sold: 'sold',
@@ -102,7 +105,7 @@ function MatchLine({ choice: c, row: r, picks, taken, onPick, showReason }: Line
     )
 
   const ways: Array<[string, string]> = [
-    ...(c.same ? [['new', 'Add as new'] as [string, string]] : c.name ? ([['used', 'Used'], ['check', 'To check later']] as Array<[string, string]>) : []),
+    ...(c.same ? [['new', 'Add as new'] as [string, string]] : !c.nameless ? ([['used', 'Used'], ['check', 'To check later']] as Array<[string, string]>) : []),
     ['skip', 'Skip'],
   ]
 
@@ -125,7 +128,7 @@ function MatchLine({ choice: c, row: r, picks, taken, onPick, showReason }: Line
           )}
         </span>
       </div>
-      <div className={c.same ? 'opts opts-rows' : 'opts'}>{c.same ? c.same.map(same) : c.options.map(copy)}</div>
+      <div className={c.same ? 'opts opts-rows' : 'opts'}>{c.same ? c.same.map(same) : byFloat(c.options).map(copy)}</div>
       <div className="opts">{ways.map(([value, text]) => option(value, text, true))}</div>
       {pick && (
         <button

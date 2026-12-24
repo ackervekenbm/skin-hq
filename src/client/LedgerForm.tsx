@@ -2,6 +2,7 @@
 // All rights reserved.
 
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
 import { Dialog } from './Dialog'
@@ -59,14 +60,19 @@ export function LedgerForm({
   const guess = usd == null || f.eur.trim() ? null : estimateEur(usd, day, deposits, eurUsd)
 
   const send = async (path: string, body: unknown) => {
+    // Disabling it drops the focus: a refusal gives it back.
+    const pressed = document.activeElement as HTMLElement | null
     setBusy(true)
     setError(null)
     try {
       await postJson(path, body)
       onDone()
     } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
+      flushSync(() => {
+        setError((err as Error).message)
+        setBusy(false)
+      })
+      pressed?.focus()
       if ((err as { status?: number }).status === 409) onStale?.()
     }
   }

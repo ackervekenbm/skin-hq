@@ -294,7 +294,7 @@ describe('planImport', () => {
 
   it('asks for the float when copies have floats', () => {
     const p = plan(`name,price\n${REDLINE},5`, [item('1', REDLINE, 0.2), item('2', REDLINE, 0.3)])
-    expect(p.rows[0]).toMatchObject({ status: 'ambiguous', reason: '2 copies, add the float' })
+    expect(p.rows[0]).toMatchObject({ status: 'ambiguous', reason: '2 copies, pick the one it is' })
   })
 
   it('fills float-less copies in asset id order, also when floats are 0 (charms)', () => {
@@ -710,6 +710,15 @@ describe('buys and sales rows', () => {
 
   it('refuses a file too large without telling you to split it', () => {
     expect(readPurchaseRows('name,price,qty\n' + 'A,1,1000\n'.repeat(6), NOW)).toEqual({ error: expect.not.stringMatching(/split/i) })
+  })
+})
+
+describe('a line with an asset id and no name', () => {
+  it('is marked, and can only go on a copy or be skipped', () => {
+    const p = plan('assetid,price\n999,5', [])
+    expect(p.choices).toEqual([expect.objectContaining({ name: '999', nameless: true, options: [] })])
+    expect(p.apply({ 2: 'used' })).toBe('line 2 has no name, it can only be skipped')
+    expect(plan(`name,price\n${SKIN},5`, []).choices.every((c) => !c.nameless)).toBe(true)
   })
 })
 

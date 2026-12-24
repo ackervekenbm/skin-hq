@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { MATCHED_BY_PRICE, type ImportPreviewData, type PreviewRow } from '../shared/ledger'
 import { formatEuro, formatFloat, formatUsd } from './format'
@@ -14,7 +14,7 @@ const euroCell = (cents: number | null | undefined) => (cents == null ? '–' : 
 
 type TableRow = Partial<Omit<PreviewRow, 'sold_cents'>> & { name: string; bought_cents?: number | null; sold_cents?: number | null }
 
-function ImportTable({ rows, floats = false }: { rows: TableRow[]; floats?: boolean }) {
+function ImportTable({ rows, floats = false, dates = true }: { rows: TableRow[]; floats?: boolean; dates?: boolean }) {
   return (
     <table className="import-table">
       <thead>
@@ -23,9 +23,11 @@ function ImportTable({ rows, floats = false }: { rows: TableRow[]; floats?: bool
           {floats && <th scope="col">Float</th>}
           <th scope="col">Bought</th>
           <th scope="col">Sold</th>
-          <th scope="col" className="hide-phone">
-            Date
-          </th>
+          {dates && (
+            <th scope="col" className="hide-phone">
+              Date
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -55,13 +57,23 @@ function ImportTable({ rows, floats = false }: { rows: TableRow[]; floats?: bool
                 {r.previous_paid_cents != null && r.previous_paid_cents !== r.spent_cents && <small>was {formatEuro(r.previous_paid_cents)}</small>}
               </td>
               <td>{euroCell(r.sold_cents)}</td>
-              <td className="hide-phone">{r.paid_at ? formatDay(r.paid_at) : '–'}</td>
+              {dates && <td className="hide-phone">{r.paid_at ? formatDay(r.paid_at) : '–'}</td>}
             </tr>
           )
         })}
       </tbody>
     </table>
   )
+}
+
+/** Shows `before`, and after 3 seconds why it takes so long: dollar lines wait for the bank's rates. Mount it when the wait starts. */
+export function Late({ before = null }: { before?: ReactNode }) {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), 3000)
+    return () => clearTimeout(timer)
+  }, [])
+  return late ? <span className="hint">Getting exchange rates, this can take half a minute.</span> : before
 }
 
 /** A titled part of a view; nothing when it is empty. */
@@ -125,7 +137,12 @@ export function ImportPreview({
   const left = preview.choices.filter((c) => !picks[c.line]).length
   const offered = Object.keys(acceptAll(preview, picks)).length - Object.keys(picks).length
   const { added, updated, skipped, toWrite } = importCounts(preview, picks)
-  const sum = [`${added} new`, updated && `${updated} updated`, skipped && `${skipped} skipped`].filter(Boolean).join(', ')
+  const sum = [
+    [`${added} new`, updated && `${updated} updated`, skipped && `${skipped} skipped`].filter(Boolean).join(', ') + (left ? ' so far' : ''),
+    invalid.length && `${invalid.length} can't be read`,
+  ]
+    .filter(Boolean)
+    .join(', ')
 
   const pick = (line: number, value: string) => {
     last.current = value ? line : 0
@@ -241,7 +258,7 @@ export function ImportPreview({
             </Part>
             <Part title="From an earlier import, not in this file" count={preview.missing.length}>
               <p className="hint">They stay on your list.</p>
-              <ImportTable rows={preview.missing} />
+              <ImportTable rows={preview.missing} dates={false} />
             </Part>
           </>
         )}
@@ -254,8 +271,7 @@ export function ImportPreview({
         <div className="dlg-actions import-actions">
           <div className="import-sum" aria-live="polite">
             <strong>{busy ? 'Importing…' : left ? `${plural(left, 'line')} left to decide` : 'Ready to import'}</strong>
-            {sum}
-            {left > 0 && ' so far'}
+            {busy ? <Late before={sum} /> : sum}
           </div>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>
             Cancel

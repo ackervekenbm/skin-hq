@@ -882,7 +882,7 @@ export function planImport(
     }
     for (const w of rows) {
       if (copies.length && !fill) {
-        ask(w, cands, 'ambiguous', copies.length === 1 ? 'one copy, pick the row it is' : `${copies.length} copies, add the float`)
+        ask(w, cands, 'ambiguous', copies.length === 1 ? 'one copy, pick the line it belongs to' : `${copies.length} copies, pick the one it is`)
         continue
       }
       for (let next = cands.find(free); next && w.open.length; next = cands.find(free)) assign(w, next)
@@ -980,6 +980,7 @@ export function planImport(
     const row: PendingRow = {
       line: r.line,
       name: r.name || r.assetid!,
+      nameless: r.name ? undefined : true,
       copies: nrs.length,
       options,
       same: named.length ? same.map(listRow) : undefined,

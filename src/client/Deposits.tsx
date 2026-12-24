@@ -37,6 +37,8 @@ export function Deposits({ deposits, onChanged, onClose }: { deposits: Deposit[]
   }
 
   const send = async (path: string, body: unknown, then: string) => {
+    // Disabling it drops the focus: a refusal gives it back.
+    const pressed = document.activeElement as HTMLElement | null
     setBusy(true)
     setError(null)
     try {
@@ -48,8 +50,11 @@ export function Deposits({ deposits, onChanged, onClose }: { deposits: Deposit[]
       focus(then)
       onChanged()
     } catch (err) {
-      setBusy(false)
-      setError({ text: (err as Error).message })
+      flushSync(() => {
+        setBusy(false)
+        setError({ text: (err as Error).message })
+      })
+      pressed?.focus()
     }
   }
 
@@ -89,7 +94,7 @@ export function Deposits({ deposits, onChanged, onClose }: { deposits: Deposit[]
   return (
     <Dialog
       title="Deposits"
-      sub="Money you sent to CSFloat. A dollar buy uses the rate of the last one on or before that day."
+      sub="Money you sent to CSFloat, not counted as spending. A dollar buy uses the rate of the last one on or before that day."
       locked={busy}
       onClose={onClose}
     >

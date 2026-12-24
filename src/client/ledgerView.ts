@@ -285,5 +285,10 @@ export function importCounts(preview: ImportPreviewData, picks: Picks): { added:
   return { added: toWrite - updated, updated, skipped, toWrite }
 }
 
-/** What the import says when a commit was refused and the preview was read again. */
-export const refreshedMessage = (reason: string): string => `${reason} The preview was refreshed: check it and import again.`
+/** What the import says when a commit was refused and the preview was read again; `lost` are the lines whose pick is gone. */
+export function refreshedMessage(reason: string, lost: number[] = []): string {
+  const message = `${reason} The preview was refreshed: check it and import again.`
+  if (!lost.length) return message
+  const lines = lost.length === 1 ? `line ${lost[0]}` : `lines ${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}`
+  return `${message} Your choice for ${lines} no longer applies.`
+}
