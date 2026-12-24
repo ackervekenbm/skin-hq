@@ -13,12 +13,31 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   and `__LICENSE__` from `package.json`'s `license` ("not chosen yet" while empty).
   The header's "Inventory | Buys & sales" switch is remembered in localStorage.
   `LedgerPage.tsx` needs no Steam session; its filters, order and wording are
-  the pure `ledgerView.ts`, which also turns the form into the request body. Forms open in `Dialog.tsx`, a native modal
-  `<dialog>` (focus trap and Escape come with it; `locked` holds it open while
-  a save is on its way). `PurchaseImport.tsx` is the page's Import dialog: the
-  server's preview plus a select per row it couldn't place (the select values
-  and `acceptAll` are in `ledgerView.ts`). Below 720px the table's rows
+  the pure `ledgerView.ts`, which also turns the form into the request body and
+  reads typed dates. Dialogs are `Dialog.tsx`, a native modal `<dialog>` (focus
+  trap and Escape come with it; `locked` holds it open while a save is on its
+  way); the page behind it, behind Settings and behind the detail view does not
+  scroll (`html:has(...)` in `styles.css`). `PurchaseImport.tsx` is the Import
+  dialog (state and requests), `ImportPreview.tsx` its Decide / Ready / Left out
+  views and `ImportMatch.tsx` the lines it couldn't place, with a radio button
+  per answer (the pick values, `acceptAll`, `groupChoices` and `importCounts`
+  are in `ledgerView.ts`). Below 720px the table's rows
   stack; it keeps explicit ARIA roles so it stays a table for screen readers. An
   unconfirmed CSFloat sale asks which sale it is in its own row (`link_ids`
   from `GET /api/ledger` says which rows it may go onto). Possible Steam sales
   (`steam_sales`) are asked above the table (`SteamSales`).
+
+## UI rules
+
+- Every dialog uses `Dialog`: fixed head, `.dlg-body` scrolls, actions in `.dlg-foot`. Its size does not depend on its content.
+- Footer order: destructive action or summary left, Cancel, then the one filled button. One filled button per view.
+- "One of several" (filters, views, currency) is `.seg` with `aria-pressed`, never a filled button.
+- Fields come from `Fields.tsx`: visible label above, 38px box, currency inside the box. No placeholder as a label.
+- Dates: show with `formatDay`, type with `DateField`. Never `type="date"` or `toLocaleDateString([])`.
+- Amounts and floats in tables: right-aligned, tabular figures, no wrapping; unknown is a muted dash.
+- Up to about eight answers: show them as options, not in a select. Say why an option is disabled.
+- Nothing moves or disappears while someone works through a list; show progress and a "next" button.
+- Row actions are `.icon-btn` with a name that includes the row. Ask before deleting, and say what else changes.
+- Colour never carries meaning alone, and only theme variables are used. Warn = waiting on the owner, err = failed or destructive.
+- Every view has its loading, empty, no-match, error and busy state. Errors say what to do and appear next to the action.
+- Check 1280 and 375 px, all four themes and the keyboard before opening a PR.

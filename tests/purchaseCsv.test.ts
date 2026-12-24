@@ -722,6 +722,8 @@ describe('as many buys as copies of one skin', () => {
     expect(p.choices).toEqual([])
     expect(matched(p)).toEqual([['1', 1900], ['2', 800], ['3', 700]])
     expect(p.rows[0].reason).toBe('matched by price and float')
+    // The preview shows the float each line got: the dearest line the lowest one.
+    expect(p.rows.map((r) => r.float_value)).toEqual([copies(3)[2].own_float, copies(3)[0].own_float, copies(3)[1].own_float])
   })
 
   it('compares dollars in euros and counts a quantity as copies', () => {

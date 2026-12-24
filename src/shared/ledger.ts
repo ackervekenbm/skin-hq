@@ -78,6 +78,9 @@ export function statusOf(row: LedgerRow, inInventory: ReadonlySet<string>): Ledg
 
 // ---------- CSV import ----------
 
+/** A preview row's reason when its copy was chosen by price and float: the page lists these apart. */
+export const MATCHED_BY_PRICE = 'matched by price and float'
+
 export type ImportStatus = 'new' | 'update' | 'override' | 'unchanged' | 'ambiguous' | 'unmatched' | 'invalid'
 export type ImportSummary = Record<ImportStatus, number>
 
@@ -112,6 +115,8 @@ export interface PreviewRow {
   spent_cents?: number
   usd_cents?: number
   sold_cents?: number
+  /** The float of the copy a line was matched to by price and float. */
+  float_value?: number
 }
 
 export interface ImportCopy {

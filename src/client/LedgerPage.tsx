@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Deposit, LedgerTotals, SteamSale } from '../shared/ledger'
 import { api, postJson } from './api'
 import { Deposits } from './Deposits'
-import { Dialog } from './Dialog'
 import { formatEuro, formatFloat, formatUsd } from './format'
 import { LedgerForm } from './LedgerForm'
 import { PurchaseImport } from './PurchaseImport'
@@ -278,7 +277,6 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   const [editing, setEditing] = useState<ViewRow | 'new' | null>(null)
   const [depositsOpen, setDepositsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  const [importing, setImporting] = useState(false)
 
   const load = useCallback(
     () =>
@@ -452,17 +450,9 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
         </>
       )}
 
-      {importOpen && (
-        <Dialog label="Import" locked={importing} onClose={() => setImportOpen(false)}>
-          <PurchaseImport onImported={reload} onBusy={setImporting} />
-        </Dialog>
-      )}
+      {importOpen && <PurchaseImport onImported={reload} onClose={() => setImportOpen(false)} />}
 
-      {data && depositsOpen && (
-        <Dialog label="Deposits" onClose={() => setDepositsOpen(false)}>
-          <Deposits deposits={data.deposits} onChanged={reload} />
-        </Dialog>
-      )}
+      {data && depositsOpen && <Deposits deposits={data.deposits} onChanged={reload} onClose={() => setDepositsOpen(false)} />}
 
       {data && editing && (
         <LedgerForm

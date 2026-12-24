@@ -9,9 +9,9 @@ import { LedgerForm } from '../src/client/LedgerForm'
 import { LedgerPage, LedgerTable, SteamSales, Totals } from '../src/client/LedgerPage'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
-import { ImportPreview } from '../src/client/PurchaseImport'
+import { ImportPreview } from '../src/client/ImportPreview'
 import { acceptAll, choiceOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
-import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
+import { MATCHED_BY_PRICE, type ImportPreviewData, type PendingRow } from '../src/shared/ledger'
 
 const noop = () => {}
 const row = (over: Partial<ViewRow>): ViewRow => ({
@@ -115,8 +115,13 @@ describe('Buys & sales page', () => {
   })
 
   it('lists deposits with their rate', () => {
-    const html = renderToStaticMarkup(createElement(Deposits, { deposits: [{ id: 1, deposited_at: '2026-03-01', eur_cents: 900, usd_cents: 1000 }], onChanged: noop }))
-    expect(html).toContain('€0.9000 per $')
+    const html = renderToStaticMarkup(createElement(Deposits, { deposits: [{ id: 1, deposited_at: '2026-03-01', eur_cents: 900, usd_cents: 1000 }], onChanged: noop, onClose: noop }))
+    for (const text of ['€0.9000 per $', '1 Mar 2026', 'Total of 1', 'Edit the deposit of 1 Mar 2026', 'aria-label="Sent, in euros"', 'placeholder="dd/mm/yyyy"']) {
+      expect(html).toContain(text)
+    }
+    const none = renderToStaticMarkup(createElement(Deposits, { deposits: [], onChanged: noop, onClose: noop }))
+    expect(none).toContain('No deposits yet.')
+    expect(none).not.toContain('<table')
   })
 
   it('shows the dollars of a purchase in the detail view', () => {
@@ -151,20 +156,92 @@ describe('import preview', () => {
       createElement(ImportPreview, { preview, picks, busy: false, onPick: noop, onAcceptAll: noop, onImport: noop, onCancel: noop }),
     )
 
-  it('labels each choice, says how many are left and holds Import until then', () => {
+  it('shows each answer as a radio button, says how many are left and holds Import until then', () => {
     const html = render({})
-    for (const text of ['<label class="field">', 'Has €3.00 · Field-Tested, float 0.2500', 'Sync first', '2 rows still need a choice.']) {
+    for (const text of ['aria-label="Line 2, Invented Knife, €5.00"', '0.2500', 'has €3.00', 'Field-Tested', 'has not been read since SkinHQ started', '2 lines left to decide', 'Accept 2 suggestions', 'With a suggestion', '>suggested</small>']) {
       expect(html).toContain(text)
     }
+    expect(html.match(/type="radio"/g)).toHaveLength(8)
     expect(html).toMatch(/disabled="">Import 1 row</)
+    expect(html).not.toContain('StatTrak')
+    expect(html).not.toContain('<select')
   })
 
-  it('takes a copy off the other rows once chosen, and accepts all suggestions', () => {
+  it('takes a copy off the other lines once chosen, and accepts all suggestions', () => {
     const picks = acceptAll(preview, {})
     expect(picks).toEqual({ 2: 'a:1234567', 3: 'check' })
     const html = render(picks)
-    expect(html.match(/disabled="">Has €3.00/g)).toHaveLength(1)
-    expect(html).toContain('class="btn btn-primary btn-sm">Import 3 rows')
+    const copies = html.match(/<input[^>]*value="a:1234567"[^>]*>/g)!
+    expect(copies.filter((input) => input.includes('disabled=""'))).toHaveLength(1)
+    expect(html).toContain('title="Chosen on line 2"')
+    expect(html).toContain('chosen on line 2</small>')
+    expect(html).toContain('Clear the choice for line 3')
+    expect(html).toContain('class="btn btn-primary">Import 3 rows')
+    expect(html).not.toContain('Next open line')
+  })
+
+  it('says which copies are StatTrak only when the versions differ, and suggests none', () => {
+    const options = [
+      { assetid: '1', name: 'StatTrak™ Invented Knife (Field-Tested)', float_value: 0.2 },
+      { assetid: '2', name: 'Invented Knife (Field-Tested)', float_value: 0.3 },
+    ]
+    const html = renderToStaticMarkup(
+      createElement(ImportPreview, {
+        preview: { ...preview, choices: [{ line: 2, name: 'Invented Knife (Field-Tested)', copies: 1, options }] },
+        picks: {},
+        busy: false,
+        onPick: noop,
+        onAcceptAll: noop,
+        onImport: noop,
+        onCancel: noop,
+      }),
+    )
+    expect(html).toContain('>StatTrak™</span>')
+    expect(html).toContain('>Not StatTrak™</span>')
+    expect(html).not.toContain('>suggested<')
+  })
+
+  it('offers only Skip for a line without a name', () => {
+    const html = renderToStaticMarkup(
+      createElement(ImportPreview, {
+        preview: { ...preview, choices: [{ line: 2, name: '', copies: 1, options: [] }] },
+        picks: {},
+        busy: false,
+        onPick: noop,
+        onAcceptAll: noop,
+        onImport: noop,
+        onCancel: noop,
+      }),
+    )
+    expect(html.match(/type="radio"/g)).toHaveLength(1)
+    expect(html).toContain('value="skip"')
+  })
+
+  it('lists the lines matched by price and float apart, with the float', () => {
+    const html = renderToStaticMarkup(
+      createElement(ImportPreview, {
+        preview: {
+          ...preview,
+          choices: [],
+          rows: [
+            { line: 2, name: 'Invented Knife', status: 'new', reason: MATCHED_BY_PRICE, spent_cents: 500, float_value: 0.125 },
+            { line: 3, name: 'Invented Pass', status: 'unchanged' },
+          ],
+        },
+        picks: {},
+        busy: false,
+        onPick: noop,
+        onAcceptAll: noop,
+        onImport: noop,
+        onCancel: noop,
+      }),
+    )
+    expect(html).toContain('Matched by price and float <span class="ledger-count">1</span>')
+    expect(html).toContain('the highest price went to the lowest float')
+    expect(html).toContain('<td>0.1250</td>')
+    expect(html).toContain('Already on your list, nothing changes')
+    expect(html).not.toContain('Added or updated')
+    expect(html).not.toContain('Decide')
   })
 })
 
@@ -199,17 +276,14 @@ describe('import choices', () => {
     expect(choiceOf('r:7')).toEqual({ row: 7 })
   })
 
-  it('offers the rows on your list, or a new one, and counts the rows read', () => {
+  it('offers the rows on your list, or a new one, and keeps every view a tab away', () => {
     const html = renderToStaticMarkup(
       createElement(ImportPreview, { preview, picks: { 5: 'r:7' }, busy: false, onPick: noop, onAcceptAll: noop, onImport: noop, onCancel: noop }),
     )
-    expect(html).toContain('Same as: To check · bought €5.00 on')
-    expect(html).toContain('Add as a new row')
+    for (const text of ['Bought €5.00', '1 Mar 2026, to check', 'still owned', 'Add as new', 'Left out <span class="ledger-count">0</span>', 'Next open line']) {
+      expect(html).toContain(text)
+    }
     expect(refreshedMessage('Changed.')).toBe('Changed. The preview was refreshed: check it and import again.')
-    expect(html).toContain('5 rows read, 1 invalid')
-    expect(html).toContain('Same as: still in your inventory')
-    // The pick is repeated under the select, where nothing is cut off.
-    expect(html.match(/Same as: To check/g)).toHaveLength(2)
   })
 })
 
