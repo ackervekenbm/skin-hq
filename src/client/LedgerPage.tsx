@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Deposit, LedgerTotals } from '../shared/ledger'
 import { api, postJson } from './api'
 import { Deposits } from './Deposits'
@@ -13,8 +13,9 @@ import {
   dateOf,
   euroOrDash,
   formatDay,
+  isUnconfirmed,
   LEDGER_FILTERS,
-  linkLabel,
+  linkLabels,
   linkRows,
   profitOf,
   RATE_LABEL,
@@ -72,7 +73,10 @@ export function Totals({ t }: { t: LedgerTotals }) {
 type OnLink = (from: number, to: number | null) => void
 
 function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[]; busy: boolean; onEdit: () => void; onLink: OnLink }) {
-  const probable = row.sold_state === 'probable' && row.sold_cents != null
+  const probable = isUnconfirmed(row)
+  const sales = probable ? linkRows(row, all, true) : []
+  const labels = linkLabels(sales)
+  const several = probable ? all.filter((r) => row.quantity_ids?.includes(r.id)) : []
   const profit = profitOf(row)
   const date = dateOf(row)
   const where = whereOf(row)
@@ -95,18 +99,28 @@ function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[];
           </button>
         </div>
         {probable && (
-          <div className="ledger-ask" role="group" aria-label={`Which sale is ${row.name}?`}>
+          <div
+            className="ledger-ask"
+            role="group"
+            aria-label={`Which sale is ${row.name}${row.sold_at ? `, sold ${formatDay(row.sold_at)}` : ''}?`}
+            data-ask={row.id}
+          >
             <span>
-              {linkRows(row, all, true).length ? 'Is this the same sale as …?' : 'Is this a sale of its own?'} It is not counted until
-              you say.
+              {sales.length ? 'Is this the same sale as …?' : 'Count this sale?'} It is not counted until you say.
             </span>
-            {linkRows(row, all, true).map((r) => (
+            {several.map((r) => (
+              <span key={r.id}>
+                There is a {r.qty}× row of this item (sold {euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first
+                and then confirm these as separate sales.
+              </span>
+            ))}
+            {sales.map((r, n) => (
               <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, r.id)}>
-                Yes: {linkLabel(r)}
+                Yes: {labels[n]}
               </button>
             ))}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, null)}>
-              No, a separate sale
+              {sales.length ? 'No, a separate sale' : 'Yes, count it'}
             </button>
           </div>
         )}
@@ -221,6 +235,12 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   )
   useEffect(() => {
     void load()
+    // A sale may have been recorded while the tab was away.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [load])
 
   const reload = () => {
@@ -228,15 +248,38 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
     onChanged()
   }
 
+  const rows = data ? viewRows(data.rows, filter, query, sort) : []
+  const unconfirmed = data ? data.rows.filter(isUnconfirmed).length : 0
+
   const [linking, setLinking] = useState(false)
+  // Where focus goes after an answer: that row's question, else (null) the count line or the heading.
+  const focusAsk = useRef<{ id: number | null } | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const pendingRef = useRef<HTMLButtonElement>(null)
+  // After the render with the fresh list: buttons are disabled until then.
+  useEffect(() => {
+    const ask = focusAsk.current
+    if (!ask || linking) return
+    focusAsk.current = null
+    const next = ask.id == null ? null : document.querySelector<HTMLElement>(`[data-ask="${ask.id}"] button`)
+    ;(next ?? pendingRef.current ?? headingRef.current)?.focus()
+  }, [linking, data])
+
   const link: OnLink = (from, to) => {
+    const asked = rows.filter(isUnconfirmed).map((r) => r.id)
+    const at = asked.indexOf(from)
+    const next = asked[at + 1] ?? asked[at - 1] ?? null
     setLinking(true)
     void postJson('/api/ledger/link', { from, to })
       .then(
-        () => load(),
+        async () => {
+          await load()
+          focusAsk.current = { id: next }
+        },
         async (err: Error) => {
           await load()
           setError(err.message)
+          focusAsk.current = { id: from }
         },
       )
       .finally(() => {
@@ -245,14 +288,27 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
       })
   }
 
-  const rows = data ? viewRows(data.rows, filter, query, sort) : []
-
   return (
     <section className="workspace">
       <div className="grid-head">
         <div>
-          <h2>Buys &amp; sales</h2>
+          <h2 ref={headingRef} tabIndex={-1}>
+            Buys &amp; sales
+          </h2>
           {data && <Totals t={data.totals} />}
+          {unconfirmed > 0 && (
+            <button
+              ref={pendingRef}
+              type="button"
+              className="btn btn-ghost btn-sm ledger-pending"
+              onClick={() => {
+                setFilter('check')
+                setQuery('')
+              }}
+            >
+              {unconfirmed} CSFloat sale{unconfirmed === 1 ? '' : 's'} to confirm, not counted yet
+            </button>
+          )}
         </div>
         <div className="ledger-head-actions">
           <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setImportOpen(true)}>
@@ -342,6 +398,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
             setEditing(null)
             reload()
           }}
+          onStale={reload}
           onClose={() => setEditing(null)}
         />
       )}

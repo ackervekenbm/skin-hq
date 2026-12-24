@@ -167,8 +167,8 @@ async function pass(): Promise<CsfloatRefresh> {
   reconcile(passStart, stall, trades.rows, trades.cut)
   const notes = await resolveConflicts()
   for (const note of notes) console.info(`[csfloat] ${note}`)
-  // Last: the rows that block selling are settled before anything goes on your list.
-  notes.push(...(await recordCsfloatSales(trades.rows, trades.cut)))
+  // Last, and not awaited: what blocks selling is settled, and an ECB lookup must not hold the pass.
+  void recordCsfloatSales(trades.rows, trades.cut)
   return { ok: true, notes }
 }
 

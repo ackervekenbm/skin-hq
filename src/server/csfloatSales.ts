@@ -14,44 +14,94 @@ import { hasFloat, isNotFuture, itemKey, MAX_NAME, withoutWear } from './purchas
 
 // ---------- Which rows may be one and the same ----------
 
-const nameKey = (name: string) => withoutWear(itemKey(name))
-
-/** A row with a sale no market reported, of this name and about this much: perhaps the same sale, typed or imported. */
-const sameSale = (r: LedgerRow, name: string, cents: number) =>
-  r.kind === 'item' && r.qty === 1 && !r.sold_ref && r.sold_cents != null && nameKey(r.name) === nameKey(name) && Math.abs(r.sold_cents - cents) <= cents * 0.1
+/** Name keys without the wear, each worked out once: make one per request. */
+export function nameKeys(): (name: string) => string {
+  const keys = new Map<string, string>()
+  return (name) => {
+    let key = keys.get(name)
+    if (key == null) keys.set(name, (key = withoutWear(itemKey(name))))
+    return key
+  }
+}
+type NameKey = ReturnType<typeof nameKeys>
 
 /**
- * The rows a CSFloat sale may be moved onto: for an unconfirmed one, the sales
- * it may be; and the unsold buys it may belong to. None when the sale's own row
- * holds anything that moving it would lose.
+ * A sale no market reported, typed or imported, that may be this one. The same
+ * float is enough; else the amount (per copy on a row of several) has to be near.
  */
-export function linkTargets(from: LedgerRow, rows: LedgerRow[], inInventory: ReadonlySet<string>): LedgerRow[] {
-  const probable = from.sold_state === 'probable'
-  if (!from.sold_ref || from.sold_cents == null || from.bought_cents != null || from.import_key || from.notes) return []
-  return rows.filter((r) => {
-    if (r.id === from.id) return false
-    if (r.sold_cents != null) return probable && sameSale(r, from.name, from.sold_cents!)
-    // A buy of a copy you still have is not the one that sold.
-    const kept = r.assetid != null && r.assetid !== from.assetid && inInventory.has(r.assetid)
-    return r.kind === 'item' && r.qty === 1 && !r.sold_ref && !r.used && r.bought_cents != null && !kept && nameKey(r.name) === nameKey(from.name)
-  })
+function sameSale(r: LedgerRow, sale: { name: string; cents: number; float: number | null }, keyOf: NameKey): boolean {
+  if (r.kind !== 'item' || r.sold_ref || r.sold_cents == null || keyOf(r.name) !== keyOf(sale.name)) return false
+  if (hasFloat(r.float_value) && hasFloat(sale.float)) {
+    const off = Math.abs(r.float_value - sale.float)
+    if (off <= 1e-6) return true
+    // Further apart than the digits you typed allow: another copy.
+    if (off > 10 ** -(String(r.float_value).split('.')[1]?.length ?? 0)) return false
+  }
+  return Math.abs(r.sold_cents / r.qty - sale.cents) <= Math.max(sale.cents * 0.1, 2)
+}
+
+/** What a sale's own row may hold besides the sale. */
+const CARRIED = ['bought_cents', 'bought_at', 'source', 'import_key', 'notes'] as const
+
+/** Moving `from` onto `to` loses nothing: what both have is the same. */
+const mergeable = (from: LedgerRow, to: LedgerRow) =>
+  CARRIED.every((c) => from[c] == null || to[c] == null || from[c] === to[c]) &&
+  (from.bought_cents == null || to.bought_cents == null || from.bought_usd_cents === to.bought_usd_cents)
+
+/**
+ * For a CSFloat sale: `targets`, the rows it may be moved onto (for an
+ * unconfirmed one the sales it may be, else the unsold buys it may belong to),
+ * and `several`, the quantity rows it may be part of, which can't take it.
+ */
+export function linker(rows: LedgerRow[], inInventory: ReadonlySet<string>) {
+  const keyOf = nameKeys()
+  return (from: LedgerRow): { targets: LedgerRow[]; several: LedgerRow[] } => {
+    const targets: LedgerRow[] = []
+    const several: LedgerRow[] = []
+    if (!from.sold_ref || from.sold_cents == null) return { targets, several }
+    const sale = { name: from.name, cents: from.sold_cents, float: from.float_value }
+    for (const r of rows) {
+      if (r.id === from.id) continue
+      if (r.sold_cents != null) {
+        if (from.sold_state !== 'probable' || !sameSale(r, sale, keyOf)) continue
+        if (r.qty > 1) several.push(r)
+        else if (mergeable(from, r)) targets.push(r)
+        continue
+      }
+      // A buy of a copy you still have is not the one that sold.
+      const kept = r.assetid != null && r.assetid !== from.assetid && inInventory.has(r.assetid)
+      // A row with a buy of its own takes no second one.
+      const buy = from.bought_cents == null && r.kind === 'item' && r.qty === 1 && !r.sold_ref && !r.used && r.bought_cents != null && !kept
+      if (buy && keyOf(r.name) === keyOf(from.name) && mergeable(from, r)) targets.push(r)
+    }
+    return { targets, several }
+  }
 }
 
 // Trades still awaiting delivery at the last read: what "a separate sale" becomes.
 const openSales = new Set<string>()
 
-/** Moves the sale of `from` onto `to` (keeping the euros `to` has), or (null) says it is a sale of its own. */
+/** Moves the sale of `from` onto `to` (keeping what `to` has), or (null) says it is a sale of its own. */
 export function linkSale(from: LedgerRow, to: LedgerRow | null): void {
   const state = from.sold_state === 'probable' ? (openSales.has(from.sold_ref!) ? 'open' : 'done') : from.sold_state
   if (!to) return updateLedger(from.id, { ...from, sold_state: state })
   db.transaction(() => {
-    // First: the asset and the trade id are unique.
+    // First: the asset, the trade id and the import key are unique.
     deleteLedger(from.id)
     const sold = to.sold_cents != null
+    // The dollars and where the euros came from go with the euros they belong to.
+    const buy = to.bought_cents != null ? to : from
     updateLedger(to.id, {
       ...to,
       assetid: from.assetid ?? to.assetid,
       float_value: from.float_value ?? to.float_value,
+      bought_cents: buy.bought_cents,
+      bought_usd_cents: buy.bought_usd_cents,
+      bought_rate_source: buy.bought_rate_source,
+      bought_at: to.bought_at ?? from.bought_at,
+      source: to.source ?? from.source,
+      notes: to.notes ?? from.notes,
+      import_key: to.import_key ?? from.import_key,
       sold_cents: sold ? to.sold_cents : from.sold_cents,
       sold_usd_cents: sold ? (to.sold_usd_cents ?? from.sold_usd_cents) : from.sold_usd_cents,
       sold_on: to.sold_on ?? from.sold_on,
@@ -123,7 +173,7 @@ function unsell(row: LedgerRow): void {
 }
 
 /** Puts a sale not yet on the list on it. Run in a transaction: it reads the list as it is now. */
-function record(s: Sale, eurUsd: number): void {
+function record(s: Sale, eurUsd: number, keyOf: NameKey): void {
   const rows = listLedger()
   if (rows.some((r) => r.sold_ref === s.id)) return
   const cents = usdToEurCents(s.usd_cents, eurUsd)
@@ -153,14 +203,16 @@ function record(s: Sale, eurUsd: number): void {
       hasFloat(r.float_value) &&
       Math.abs(r.float_value - s.float) <= 1e-6 &&
       itemKey(r.name) === itemKey(s.name) &&
-      !(r.assetid && getItem(r.assetid)),
+      !(r.assetid && getItem(r.assetid)) &&
+      // Not a buy made after this sale.
+      !(r.bought_at && r.bought_at > s.date),
   )
   if (moved.length === 1) return updateLedger(moved[0].id, { ...moved[0], ...sale, assetid: s.asset })
 
   insertLedger({
     ...sale,
     // Perhaps already on your list: not counted until you say.
-    sold_state: rows.some((r) => sameSale(r, s.name!, cents)) ? 'probable' : s.state,
+    sold_state: rows.some((r) => sameSale(r, { name: s.name!, cents, float: s.float }, keyOf)) ? 'probable' : s.state,
     assetid: s.asset,
     kind: 'item',
     name: s.name!,
@@ -176,18 +228,33 @@ function record(s: Sale, eurUsd: number): void {
   })
 }
 
+let queued: { trades: unknown[]; cut: boolean } | null = null
+let running: Promise<void> | null = null
+
 /**
- * Brings the list up to date with your CSFloat sales: cancelled ones first, then
- * what is new. Writes nothing and asks for no rate when nothing changed. Never
- * throws: a failure is logged, noted for the sync log and tried again next poll.
+ * Brings the list up to date with your CSFloat sales. One run at a time: trades
+ * that arrive during a run get one more after it, the newest only. The poller
+ * does not wait for it (an ECB lookup can be slow) and it never rejects.
  */
-export async function recordCsfloatSales(trades: unknown[], cut: boolean): Promise<string[]> {
-  const notes: string[] = []
-  const failed = (what: string, err: unknown) => {
-    const note = `could not record ${what} on your list: ${(err as Error).message}`
-    console.warn(`[csfloat] ${note}`)
-    notes.push(note)
-  }
+export function recordCsfloatSales(trades: unknown[], cut: boolean): Promise<void> {
+  queued = { trades, cut }
+  running ??= (async () => {
+    while (queued) {
+      const next = queued
+      queued = null
+      await recordTrades(next.trades, next.cut)
+    }
+    running = null
+  })()
+  return running
+}
+
+/**
+ * Cancelled sales first, then what is new. Writes nothing and asks for no rate
+ * when nothing changed. A failure is logged and tried again next poll.
+ */
+async function recordTrades(trades: unknown[], cut: boolean): Promise<void> {
+  const failed = (what: string, err: unknown) => console.warn(`[csfloat] could not record ${what} on your list: ${(err as Error).message}`)
   try {
     if (cut) once('not all sales could be read: older ones are not on your list')
     openSales.clear()
@@ -197,26 +264,37 @@ export async function recordCsfloatSales(trades: unknown[], cut: boolean): Promi
       const id = idOf(t?.id)
       if (!t || !id) once('skipped a sale without a usable trade id')
       else if (t.state === 'cancelled' || t.state === 'failed') cancelled.push(id)
-      else live.push([id, t])
+      else {
+        live.push([id, t])
+        if (t.state !== 'verified') openSales.add(id)
+      }
     }
+    if (!cancelled.length && !live.length) return
 
+    let rows = listLedger()
+    const bySoldRef = () => new Map(rows.flatMap((r) => (r.sold_ref ? [[r.sold_ref, r] as const] : [])))
+    let byRef = bySoldRef()
+    let unsold = false
     for (const id of cancelled) {
+      const row = byRef.get(id)
+      if (!row) continue
       try {
-        db.transaction(() => {
-          const row = listLedger().find((r) => r.sold_ref === id)
-          if (row) unsell(row)
-        })()
+        db.transaction(() => unsell(row))()
+        byRef.delete(id)
+        unsold = true
       } catch (err) {
         failed(`the cancelled sale ${id}`, err)
       }
+    }
+    if (unsold) {
+      rows = listLedger()
+      byRef = bySoldRef()
     }
 
     const fresh: Sale[] = []
     for (const [id, t] of live) {
       try {
-        if (t.state !== 'verified') openSales.add(id)
-        const rows = listLedger()
-        const known = rows.find((r) => r.sold_ref === id)
+        const known = byRef.get(id)
         if (known) {
           // Once recorded, a sale is yours: only its delivery state follows CSFloat.
           const state = t.state === 'verified' ? 'done' : 'open'
@@ -235,15 +313,16 @@ export async function recordCsfloatSales(trades: unknown[], cut: boolean): Promi
         failed(`sale ${id}`, err)
       }
     }
-    if (!fresh.length) return notes
+    if (!fresh.length) return
 
     const rates = await eurUsdHistory(fresh.map((s) => s.date))
+    const keyOf = nameKeys()
     for (const s of fresh) {
       const rate = rates.get(s.date)
       // No rate, no amount: the next poll tries again.
       if (rate == null) continue
       try {
-        db.transaction(() => record(s, rate))()
+        db.transaction(() => record(s, rate, keyOf))()
       } catch (err) {
         failed(`sale ${s.id}`, err)
       }
@@ -251,5 +330,4 @@ export async function recordCsfloatSales(trades: unknown[], cut: boolean): Promi
   } catch (err) {
     failed('your CSFloat sales', err)
   }
-  return notes
 }

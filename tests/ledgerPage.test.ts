@@ -76,6 +76,16 @@ describe('Buys & sales page', () => {
     for (const text of ['Is this the same sale as …?', 'Yes: sold €5.00', 'No, a separate sale', 'Add or link buy', 'Add buy price']) {
       expect(html).toContain(text)
     }
+    const alone = table([
+      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [], quantity_ids: [5] }),
+      row({ id: 5, qty: 7, sold_cents: 3430, status: 'sold' }),
+    ])
+    expect(alone).toContain('Yes, count it')
+    expect(alone).toContain('There is a 7× row of this item')
+    const twin = (id: number) => row({ id, sold_cents: 500, status: 'sold' })
+    const twins = table([row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [2, 3] }), twin(2), twin(3)])
+    expect(twins).toContain('(1 of 2)')
+    expect(twins).toContain('(2 of 2)')
     const form = renderToStaticMarkup(
       createElement(LedgerForm, { row: rows[2], buys: [rows[3]], deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
     )

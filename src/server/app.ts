@@ -24,7 +24,7 @@ import {
   type ItemRow,
 } from './db'
 import type { LedgerRow } from '../shared/ledger'
-import { linkSale, linkTargets } from './csfloatSales'
+import { linker, linkSale, nameKeys } from './csfloatSales'
 import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
@@ -34,7 +34,7 @@ import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { soldReference } from './sold'
 import { cachedEurUsd, eurUsdRate, providers } from './price'
-import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, itemKey, planImport, readPurchaseRows, withoutWear } from './purchaseCsv'
+import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
 import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
@@ -350,24 +350,30 @@ export function createApp(): Express {
     const rows = listLedger()
     const items = listItems()
     const linked = new Set(rows.map((r) => r.assetid))
+    const keyOf = nameKeys()
+    const linksOf = linker(rows, owned)
     // What an unsold single item can be linked to: free copies of its name, any wear, and the one it has.
     const linkOptions = (r: LedgerRow) => {
       if (r.kind !== 'item' || r.qty !== 1 || r.sold_cents != null || r.used) return undefined
-      const name = withoutWear(itemKey(r.name))
+      const name = keyOf(r.name)
       const options = items
-        .filter((i) => i.assetid === r.assetid || (!linked.has(i.assetid) && withoutWear(itemKey(i.market_hash_name)) === name))
+        .filter((i) => i.assetid === r.assetid || (!linked.has(i.assetid) && keyOf(i.market_hash_name) === name))
         .map((i) => ({ assetid: i.assetid, name: i.market_hash_name, float_value: i.own_float }))
       if (r.assetid && !owned.has(r.assetid)) options.push({ assetid: r.assetid, name: `${r.name}, not in your inventory now`, float_value: r.float_value })
       return options.length ? options : undefined
     }
     res.json({
-      rows: rows.map((r) => ({
-        ...r,
-        status: statusOf(r, owned),
-        link_options: linkOptions(r),
-        // The rows this CSFloat sale may be moved onto (/api/ledger/link).
-        link_ids: r.sold_ref ? linkTargets(r, rows, owned).map((t) => t.id) : undefined,
-      })),
+      rows: rows.map((r) => {
+        const links = r.sold_ref ? linksOf(r) : undefined
+        return {
+          ...r,
+          status: statusOf(r, owned),
+          link_options: linkOptions(r),
+          // The rows this CSFloat sale may be moved onto (/api/ledger/link), and the quantity rows it may be part of.
+          link_ids: links?.targets.map((t) => t.id),
+          quantity_ids: links?.several.map((t) => t.id),
+        }
+      }),
       totals: totalsOf(rows),
       deposits: listDeposits(),
       eur_usd: cachedEurUsd().rate,
@@ -389,6 +395,7 @@ export function createApp(): Express {
     const boughtAt = pastDate(body.bought_at)
     const soldAt = pastDate(body.sold_at)
     if (id !== undefined && !isRowId(id)) return bad('id must be a positive whole number')
+    if (id !== undefined && typeof body.updated_at !== 'string') return bad('updated_at of the row you are changing is required')
     if (kind !== 'item' && kind !== 'consumable') return bad('kind must be item or consumable')
     if (!name) return bad(`a name of at most ${MAX_NAME} characters is required`)
     if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return bad(`quantity must be 1 to ${MAX_QTY}`)
@@ -408,6 +415,11 @@ export function createApp(): Express {
     const old = id === undefined ? undefined : getLedger(id)
     if (id !== undefined && !old) {
       res.status(404).json({ error: 'this row no longer exists' })
+      return
+    }
+    // The form holds the whole row: saved over a newer one, a sale recorded meanwhile would be gone.
+    if (old && old.updated_at !== body.updated_at) {
+      res.status(409).json({ error: 'this row changed meanwhile: close it and open it again' })
       return
     }
     // Left out: the row keeps what it is linked to.
@@ -470,7 +482,7 @@ export function createApp(): Express {
       return
     }
     const owned = new Set(listItems().map((i) => i.assetid))
-    const allowed = target ? linkTargets(sale, rows, owned).includes(target) : sale.sold_state === 'probable'
+    const allowed = target ? linker(rows, owned)(sale).targets.includes(target) : sale.sold_state === 'probable'
     if (!allowed) {
       res.status(409).json({ error: 'these two cannot be linked (any more)' })
       return

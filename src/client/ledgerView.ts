@@ -15,6 +15,8 @@ export type ViewRow = LedgerRow & {
   link_options?: Array<{ assetid: string; name: string; float_value: number | null }>
   /** The rows this CSFloat sale may be moved onto: sales it may be, and unsold buys. */
   link_ids?: number[]
+  /** Quantity rows an unconfirmed sale may be part of. */
+  quantity_ids?: number[]
 }
 
 export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'
@@ -107,10 +109,25 @@ export function linkLabel(r: ViewRow): string {
     r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
     r.float_value ? `float ${formatFloat(r.float_value)}` : null,
     r.name,
+    r.source && `from ${r.source}`,
+    r.sold_on && `on ${r.sold_on}`,
+    r.notes,
   ]
     .filter(Boolean)
     .join(' · ')
 }
+
+/** One label per row; rows that read the same are numbered. */
+export function linkLabels(rows: ViewRow[]): string[] {
+  const labels = rows.map(linkLabel)
+  return labels.map((label, i) => {
+    const alike = labels.filter((l) => l === label).length
+    return alike > 1 ? `${label} (${labels.slice(0, i + 1).filter((l) => l === label).length} of ${alike})` : label
+  })
+}
+
+/** A CSFloat sale the page still asks about. */
+export const isUnconfirmed = (r: ViewRow): boolean => r.sold_state === 'probable' && r.sold_cents != null
 
 /** An unknown amount is an en dash, never €0. */
 export const euroOrDash = (cents: number | null): string => (cents == null ? '–' : formatEuro(cents))
@@ -172,6 +189,8 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
   return {
     body: {
       id: row?.id,
+      // The server refuses a save over a row that changed since it was loaded.
+      updated_at: row?.updated_at,
       ...(f.assetid != null && f.assetid !== (row?.assetid ?? '') ? { assetid: f.assetid || null } : {}),
       kind: f.kind,
       name: f.name,

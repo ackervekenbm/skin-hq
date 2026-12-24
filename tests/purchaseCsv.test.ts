@@ -582,6 +582,22 @@ describe('buys and sales rows', () => {
     expect(p.apply({ 2: { row: 1 } })).toMatchObject([{ id: 1, sold_cents: 300 }])
   })
 
+  it('suggests no sold row for a buy while a copy of that name is free in your inventory', () => {
+    const list = [listRow({ name: SKIN, sold_cents: 700, sold_ref: 'T1', origin: 'auto' })]
+    const p = plan(`name,price\n${NAME},5`, copies(1), [], list)
+    expect(p.choices[0]).toMatchObject({ same: [{ id: 1 }] })
+    expect(p.choices[0].suggest).toBeUndefined()
+    // Without a copy left, that sale is what the buy belongs to.
+    expect(plan(`name,price\n${NAME},5`, [], [], list).choices[0].suggest).toEqual({ row: 1 })
+  })
+
+  it('suggests no row whose float differs from the line', () => {
+    const list = [listRow({ name: SKIN, float_value: 0.25, sold_cents: 700 })]
+    const csv = (float: string) => `name,price,sold,float\n${NAME},5,7,${float}`
+    expect(plan(csv('0.31'), [], [], list).choices[0].suggest).toBeUndefined()
+    expect(plan(csv('0.25'), [], [], list).choices[0].suggest).toEqual({ row: 1 })
+  })
+
   it('asks instead of "used" for a buy your list already has', () => {
     // A price from before keys existed, on an item that has left.
     const list = [listRow({ assetid: '5', name: SKIN, bought_cents: 500 })]

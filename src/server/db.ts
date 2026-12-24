@@ -239,6 +239,11 @@ db.exec(`
     })()
   }
 
+// A save from the page names the row as it was (updated_at), so no write may
+// leave that unchanged, two within one millisecond included.
+db.exec(`CREATE TRIGGER IF NOT EXISTS ledger_touched AFTER UPDATE ON ledger WHEN NEW.updated_at <= OLD.updated_at
+  BEGIN UPDATE ledger SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds') WHERE id = NEW.id; END`)
+
 export interface StoredSession {
   accountName: string
   steamid: string

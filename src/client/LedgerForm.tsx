@@ -6,7 +6,7 @@ import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
 import { CurrencySwitch, Dialog } from './Dialog'
 import { centsToEuros, formatEuro, formatFloat } from './format'
-import { estimateEur, ledgerBody, linkLabel, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
+import { estimateEur, ledgerBody, linkLabels, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
 
 type FieldProps = { label: string; value: string; onText: (v: string) => void } & InputHTMLAttributes<HTMLInputElement>
 
@@ -28,6 +28,7 @@ export function LedgerForm({
   deposits,
   eurUsd,
   onDone,
+  onStale,
   onClose,
 }: {
   row: ViewRow | null
@@ -36,6 +37,8 @@ export function LedgerForm({
   deposits: Deposit[]
   eurUsd: number
   onDone: () => void
+  /** A save was refused because the list moved on: read it again, the typed form stays. */
+  onStale?: () => void
   onClose: () => void
 }) {
   const [f, setF] = useState<LedgerFields>(() => ({
@@ -74,6 +77,7 @@ export function LedgerForm({
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
+      if ((err as { status?: number }).status === 409) onStale?.()
     }
   }
 
@@ -99,9 +103,9 @@ export function LedgerForm({
               <span>Is this the sale of a buy already on your list?</span>
               <select value={buy} onChange={(e) => setBuy(e.target.value)}>
                 <option value="">Choose a buy…</option>
-                {buys.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {linkLabel(b)}
+                {linkLabels(buys).map((label, i) => (
+                  <option key={buys[i].id} value={buys[i].id}>
+                    {label}
                   </option>
                 ))}
               </select>

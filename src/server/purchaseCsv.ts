@@ -894,7 +894,16 @@ export function planImport(
       const alone = pending.filter((p) => p.same.length && p.w.r.kind === r.kind && withoutWear(p.w.r.key ?? '') === withoutWear(r.key ?? ''))
       // A sale is never suggested onto an item you still have.
       const kept = r.sold_cents != null && same[0]?.assetid != null && owned.has(same[0].assetid)
-      if (same.length === 1 && alone.length === 1 && !kept && !conflicts(w, nrs, same[0])) suggest = { row: same[0].id }
+      const only = same.length === 1 && alone.length === 1 && !kept ? same[0] : undefined
+      if (only && !conflicts(w, nrs, only)) {
+        // A buy next to a sold row may just as well be a copy you still have.
+        const still =
+          r.sold_cents == null &&
+          only.sold_cents != null &&
+          candidates(r.key).some((c) => !isSold(c.assetid) && (claimedBy.get(c.assetid) ?? r.line) === r.line)
+        const otherFloat = r.float != null && hasFloat(only.float_value) && !floatFits(only.float_value, r.float)
+        if (!still && !otherFloat) suggest = { row: only.id }
+      }
     } else suggest = suggestCopy(r, cands, options)
     const add = newRows.get(w) ?? build(w, nrs, null, undefined)
     w.spent = plus(w.spent, add.paid_cents)

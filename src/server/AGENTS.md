@@ -193,17 +193,22 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   spending. A row with a `sold_ref` (a CSFloat sale) can't be deleted (409).
   `shared/ledger.ts` holds the types and the deposit rule the client's estimate uses.
 - `src/server/csfloatSales.ts` — CSFloat sales on the ledger.
-  `recordCsfloatSales` runs last in the CSFloat pass (after the rows that block
-  selling are settled), never throws, and writes and asks the ECB only for
+  `recordCsfloatSales` is started last in the CSFloat pass (after the rows that
+  block selling are settled) and not awaited: one run at a time, then once more
+  with the newest trades; it never rejects, and writes and asks the ECB only for
   something new: cancelled/failed trades first, matched on `sold_ref` only (the
   sale is cleared; the row goes when it has no buy, `import_key` or notes), then
   open (`sold_state` open) and verified (done). Once `sold_ref` is set, polls
   change only `sold_state`, so your edits stay. A new trade goes to the row of
   its asset (a sale you typed there keeps its euros and date), else the one
-  unsold row of that name and float whose asset left the inventory, else a new
-  row, `probable` when a sale without `sold_ref` of that name is within 10%.
-  `probable` rows count nowhere until `POST /api/ledger/link` (`linkTargets`
-  says what is allowed). No rate means no row; the next poll retries.
+  unsold row of that name and float (not bought after the sale) whose asset left
+  the inventory, else a new row, `probable` when a sale without `sold_ref` of
+  that name may be it (`sameSale`: the same float, or per copy within 10% or 2
+  cents; floats that differ rule it out). `probable` rows count nowhere until
+  `POST /api/ledger/link` (`linker` says what is allowed; nothing on the deleted
+  row may be lost). No rate means no row; the next poll retries.
+  `POST /api/ledger` updates carry the row's `updated_at` and get 409 when it
+  moved on; the `ledger_touched` trigger makes every write change it.
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`
   adds it as `portfolio`); a purchase without a price is cost, not P&L.

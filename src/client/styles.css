@@ -1778,6 +1778,13 @@ input::placeholder {
   text-align: left;
 }
 
+.ledger-pending {
+  margin-top: 6px;
+  border-color: var(--warn);
+  white-space: normal;
+  text-align: left;
+}
+
 .ledger-add-buy {
   display: block;
   margin-top: 4px;
