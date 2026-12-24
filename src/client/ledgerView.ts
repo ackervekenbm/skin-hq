@@ -4,14 +4,21 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { wearBand } from '../shared/sold'
+import type { Currency } from './Dialog'
 import { formatEuro, formatPnl, paidToCents } from './format'
 
 export type ViewRow = LedgerRow & { status: LedgerStatus }
 
 export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'
 
-export const hasNoFloat = (r: ViewRow): boolean => r.kind === 'item' && !(r.float_value != null && r.float_value > 0)
+// A wear, or a "Weapon | Skin" name that is not one of the kinds without a float.
+const canHaveFloat = (name: string): boolean =>
+  wearBand(name) != null ||
+  (name.includes(' | ') && !/^(stattrak\S* )?(sticker|charm|music kit|patch|(sealed )?graffiti)\b/i.test(name))
+
+export const hasNoFloat = (r: ViewRow): boolean => r.kind === 'item' && canHaveFloat(r.name) && !(r.float_value != null && r.float_value > 0)
 
 export const LEDGER_FILTERS: Array<{ id: LedgerFilter; label: string; match: (r: ViewRow) => boolean }> = [
   { id: 'all', label: 'All', match: () => true },
@@ -95,4 +102,63 @@ export const typedCents = (input: string): number | null => paidToCents(input.re
 export function estimateEur(usdCents: number, date: string, deposits: Deposit[], eurUsd: number): { cents: number; from: 'deposit' | 'today' } {
   const deposit = depositFor(deposits, date)
   return deposit ? { cents: eurAtDeposit(usdCents, deposit), from: 'deposit' } : { cents: Math.round(usdCents / eurUsd), from: 'today' }
+}
+
+/** Switching to $ with an empty $ field: what was typed as euros was meant as dollars. */
+export function switchCurrency<F extends { currency: Currency; usd: string; eur: string }>(f: F, currency: Currency): F {
+  return currency === 'usd' && !f.usd.trim() ? { ...f, currency, usd: f.eur, eur: '' } : { ...f, currency }
+}
+
+export interface LedgerFields {
+  name: string
+  kind: LedgerKind
+  qty: string
+  float: string
+  currency: Currency
+  usd: string
+  eur: string
+  boughtAt: string
+  source: string
+  sold: string
+  soldAt: string
+  soldOn: string
+  used: boolean
+  notes: string
+}
+
+/** The body POST /api/ledger gets for what the form holds, or what is wrong with it. */
+export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: string } | { body: Record<string, unknown> } {
+  // '' is "unknown" (null); anything else has to be an amount.
+  const read = (text: string) => (text.trim() ? typedCents(text) : null)
+  const bought = read(f.eur)
+  const dollars = f.currency === 'usd' ? read(f.usd) : null
+  const sold = read(f.sold)
+  const float = f.float.trim() ? Number(f.float.trim().replace(',', '.')) : null
+  if ((f.eur.trim() && bought == null) || (f.sold.trim() && sold == null) || (f.currency === 'usd' && f.usd.trim() && dollars == null)) {
+    return { error: 'Type amounts like 12,50.' }
+  }
+  if (f.currency === 'usd' && dollars == null && bought != null) return { error: 'Fill in the dollar amount, or switch to euro.' }
+  // Saving this would silently drop the price of a dollar buy.
+  if (f.currency === 'eur' && bought == null && row?.bought_usd_cents != null) {
+    return { error: 'Type the euro amount, or switch back to dollar.' }
+  }
+  if (float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.' }
+  return {
+    body: {
+      id: row?.id,
+      kind: f.kind,
+      name: f.name,
+      qty: Number(f.qty),
+      float_value: f.kind === 'item' ? float : null,
+      bought_cents: bought,
+      bought_usd_cents: dollars,
+      bought_at: f.boughtAt || null,
+      source: f.source,
+      sold_cents: sold,
+      sold_at: f.soldAt || null,
+      sold_on: f.soldOn,
+      used: f.used,
+      notes: f.notes,
+    },
+  }
 }

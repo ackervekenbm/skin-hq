@@ -31,8 +31,8 @@ export function Deposits({ deposits, onChanged }: { deposits: Deposit[]; onChang
   }
 
   return (
-    <section className="deposits" aria-labelledby="deposits-title">
-      <h3 id="deposits-title">Deposits</h3>
+    <section className="deposits">
+      <h2 className="ledger-dialog-title">Deposits</h2>
       <p className="hint">
         Money you sent to CSFloat. A buy in dollars uses the rate of your last deposit on or before that day. Deposits are not counted as
         spending.

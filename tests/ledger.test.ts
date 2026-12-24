@@ -15,11 +15,17 @@ process.env.DATA_DIR = dir
 process.env.SKINHQ_SESSION_KEY = 'test-key-for-ledger-tests'
 
 // USD per EUR by date; a date that is not listed has no rate (the ECB is unreachable).
-const fx = vi.hoisted(() => ({ history: {} as Record<string, number>, today: 2 }))
+const fx = vi.hoisted(() => ({ history: {} as Record<string, number>, today: 2, during: null as null | (() => void) }))
 vi.mock('../src/server/price', async (original) => ({
   ...(await original<typeof import('../src/server/price')>()),
   eurUsdRate: async () => fx.today,
-  eurUsdHistory: async (dates: string[]) => new Map(dates.filter((d) => fx.history[d]).map((d) => [d, fx.history[d]])),
+  cachedEurUsd: () => ({ rate: fx.today, date: null, fallback: false }),
+  eurUsdHistory: async (dates: string[]) => {
+    const during = fx.during
+    fx.during = null
+    during?.()
+    return new Map(dates.filter((d) => fx.history[d]).map((d) => [d, fx.history[d]]))
+  },
 }))
 
 const { createApp } = await import('../src/server/app')
@@ -41,6 +47,7 @@ beforeEach(() => {
   db.db.exec('DELETE FROM ledger; DELETE FROM deposits; DELETE FROM items')
   fx.history = {}
   fx.today = 2
+  fx.during = null
 })
 
 const post = (path: string, body: unknown) =>
@@ -266,5 +273,58 @@ describe('writes are validated', () => {
     expect(db.getLedger(fromMarket)).toMatchObject({ sold_ref: 'T1', sold_usd_cents: 120, sold_state: 'open' })
     await post('/api/ledger', { ...buy, id: fromMarket, sold_cents: 90 })
     expect(db.getLedger(fromMarket)).toMatchObject({ sold_usd_cents: null, sold_state: 'open' })
+  })
+})
+
+describe('regressions', () => {
+  it('rates a buy whose date was cleared by the day it was entered', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    fx.history = { '2026-01-10': 1.25, [today]: 1.6 }
+    const id = await add({ bought_usd_cents: 1000, bought_at: '2026-01-10' })
+    await post('/api/ledger', { ...buy, id, bought_usd_cents: 1000, bought_at: null })
+    expect(euros(id)).toEqual([625, 'ecb'])
+  })
+
+  it('keeps the date, source and notes of a row without a price', async () => {
+    db.upsertItems([item('31')])
+    await post('/api/purchase', { assetid: '31', paid_cents: 100 })
+    const [{ id }] = db.listLedger()
+    await post('/api/ledger', { ...buy, id, bought_at: '2026-01-10', source: 'Trade', notes: 'keep' })
+    const grid = async () => ((await (await fetch(`${base}/api/grid`)).json()) as { items: object[] }).items[0]
+    expect(await grid()).toMatchObject({ purchase: null, purchase_notes: 'keep' })
+    fx.history = { '2026-01-10': 1.25 }
+    await post('/api/purchase', { assetid: '31', paid_usd_cents: 1000 })
+    expect(db.getLedger(id)).toMatchObject({ bought_cents: 800, bought_at: '2026-01-10', source: 'Trade', notes: 'keep' })
+    // Once it has a price, a blank clears as before.
+    await post('/api/purchase', { assetid: '31', paid_cents: 800 })
+    expect(db.getLedger(id)).toMatchObject({ bought_at: null, source: null, notes: null })
+  })
+
+  it('takes imported euros as typed when the import changes the date of a dollar buy', async () => {
+    db.upsertItems([item('32')])
+    fx.history = { '2026-01-10': 1.25 }
+    await post('/api/purchase', { assetid: '32', paid_usd_cents: 1000, paid_at: '2026-01-10' })
+    const csv = 'assetid,price,date\n32,8.00,2026-02-10'
+    const preview = (await (await post('/api/purchases/import', { csv })).json()) as { check: string }
+    await post('/api/purchases/import', { csv, commit: true, expect: preview.check })
+    expect(db.getPurchase('32')).toMatchObject({ paid_cents: 800, paid_usd_cents: 1000, rate_source: 'manual', paid_at: '2026-02-10' })
+  })
+
+  it('looks up the date of a buy saved while a deposit change was waiting on rates', async () => {
+    fx.history = { '2026-03-05': 1.25, '2026-03-06': 1.6 }
+    await add({ bought_usd_cents: 1000, bought_at: '2026-03-05' })
+    let late = 0
+    fx.during = () => {
+      late = db.insertLedger({ ...db.listLedger()[0], bought_at: '2026-03-06', bought_cents: 1, bought_rate_source: 'estimate' })
+    }
+    await deposit('2026-04-01', 900, 1000)
+    expect(euros(late)).toEqual([625, 'ecb'])
+  })
+
+  it('keeps an earlier estimate while there is still no real rate', async () => {
+    const id = await add({ bought_usd_cents: 1000, bought_at: '2026-02-11' })
+    fx.today = 4
+    await post('/api/ledger', { ...buy, id, bought_usd_cents: 1000, bought_at: '2026-02-11', notes: 'x' })
+    expect(euros(id)).toEqual([500, 'estimate'])
   })
 })

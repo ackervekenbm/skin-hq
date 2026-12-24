@@ -1742,21 +1742,22 @@ input::placeholder {
   color: var(--accent-strong);
 }
 
+.ledger-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ledger-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .ledger-sub {
   display: block;
   color: var(--muted);
   font-size: 11.5px;
-}
-
-.deposits {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.deposits h3 {
-  margin: 0 0 4px;
-  font-size: 14px;
 }
 
 .deposits ul {
@@ -1786,6 +1787,8 @@ input::placeholder {
 }
 
 .ledger-dialog {
+  /* .settings-card's relative would put the modal in the page flow. */
+  position: fixed;
   color: var(--text);
   width: min(520px, calc(100% - 24px));
   gap: 12px;
@@ -1890,6 +1893,10 @@ input::placeholder {
     border: 0;
     padding: 0;
     overflow-wrap: anywhere;
+  }
+
+  .ledger-table td.ledger-empty {
+    display: none;
   }
 
   .ledger-table td.ledger-item {

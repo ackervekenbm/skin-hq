@@ -23,7 +23,7 @@ import {
   updateLedger,
   upsertPurchases,
 } from './db'
-import { changeDeposits, dollarBuy, rateDate, statusOf, totalsOf, type Euros } from './ledger'
+import { changeDeposits, dollarBuy, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
 import { cancel, refreshContexts, relist, sellAndTrack } from './selling'
@@ -31,7 +31,7 @@ import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { soldReference } from './sold'
-import { eurUsdRate, providers } from './price'
+import { cachedEurUsd, eurUsdRate, providers } from './price'
 import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
 import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
@@ -321,7 +321,9 @@ export function createApp(): Express {
     let paid: Euros | null = null
     if (usd !== null) {
       const old = listLedger().find((r) => r.assetid === assetid)
-      paid = await dollarBuy(usd, date ?? old?.created_at.slice(0, 10) ?? today(), eur, old)
+      // A row without a price keeps its date when none is sent (upsertPurchases).
+      const kept = old && old.bought_cents == null ? old.bought_at : null
+      paid = await dollarBuy(usd, date ?? kept ?? old?.created_at.slice(0, 10) ?? today(), eur, old)
     }
     upsertPurchases([
       {
@@ -340,15 +342,15 @@ export function createApp(): Express {
     res.json({ purchase: getPurchase(assetid) })
   })
 
-  app.get('/api/ledger', async (_req, res) => {
-    const eur_usd = await eurUsdRate()
+  app.get('/api/ledger', (_req, res) => {
+    void eurUsdRate() // for the next load: the list never waits on the ECB
     const owned = new Set(listItems().map((i) => i.assetid))
     const rows = listLedger()
     res.json({
       rows: rows.map((r) => ({ ...r, status: statusOf(r, owned) })),
       totals: totalsOf(rows),
       deposits: listDeposits(),
-      eur_usd,
+      eur_usd: cachedEurUsd().rate,
     })
   })
 
@@ -381,7 +383,7 @@ export function createApp(): Express {
     if (sold !== null && used) return bad('an item is either sold or used, not both')
 
     const stored = id === undefined ? undefined : getLedger(id)
-    const paid = usd === null ? null : await dollarBuy(usd, boughtAt ?? (stored ? rateDate(stored) : today()), eur, stored)
+    const paid = usd === null ? null : await dollarBuy(usd, boughtAt ?? stored?.created_at.slice(0, 10) ?? today(), eur, stored)
     // Read again: the rate lookup takes a while.
     const old = id === undefined ? undefined : getLedger(id)
     if (id !== undefined && !old) {

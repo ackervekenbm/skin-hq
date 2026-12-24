@@ -4,9 +4,9 @@
 import { useState, type InputHTMLAttributes } from 'react'
 import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
-import { CurrencySwitch, Dialog, type Currency } from './Dialog'
+import { CurrencySwitch, Dialog } from './Dialog'
 import { centsToEuros, formatEuro } from './format'
-import { estimateEur, typedCents, type ViewRow } from './ledgerView'
+import { estimateEur, ledgerBody, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
 
 type FieldProps = { label: string; value: string; onText: (v: string) => void } & InputHTMLAttributes<HTMLInputElement>
 
@@ -35,12 +35,12 @@ export function LedgerForm({
   onDone: () => void
   onClose: () => void
 }) {
-  const [f, setF] = useState(() => ({
+  const [f, setF] = useState<LedgerFields>(() => ({
     name: row?.name ?? '',
-    kind: (row?.kind ?? 'item') as LedgerKind,
+    kind: row?.kind ?? 'item',
     qty: String(row?.qty ?? 1),
     float: row?.float_value != null ? String(row.float_value) : '',
-    currency: (row?.bought_usd_cents != null ? 'usd' : 'eur') as Currency,
+    currency: row?.bought_usd_cents != null ? 'usd' : 'eur',
     usd: amount(row?.bought_usd_cents),
     // Converted euros are worked out again on save; only euros you typed are kept.
     eur: row?.bought_usd_cents != null && row.bought_rate_source !== 'manual' ? '' : amount(row?.bought_cents),
@@ -73,44 +73,13 @@ export function LedgerForm({
   }
 
   const save = () => {
-    // '' is "unknown" (null); anything else has to be an amount.
-    const read = (text: string) => (text.trim() ? typedCents(text) : null)
-    const bought = read(f.eur)
-    const dollars = f.currency === 'usd' ? read(f.usd) : null
-    const sold = read(f.sold)
-    const float = f.float.trim() ? Number(f.float.trim().replace(',', '.')) : null
-    if ((f.eur.trim() && bought == null) || (f.sold.trim() && sold == null) || (f.currency === 'usd' && f.usd.trim() && dollars == null)) {
-      setError('Type amounts like 12,50.')
-      return
-    }
-    if (f.currency === 'usd' && dollars == null && bought != null) {
-      setError('Fill in the dollar amount, or switch to euro.')
-      return
-    }
-    if (float != null && !(float >= 0 && float <= 1)) {
-      setError('A float is a number between 0 and 1, like 0,1534.')
-      return
-    }
-    void send('/api/ledger', {
-      id: row?.id,
-      kind: f.kind,
-      name: f.name,
-      qty: Number(f.qty),
-      float_value: f.kind === 'item' ? float : null,
-      bought_cents: bought,
-      bought_usd_cents: dollars,
-      bought_at: f.boughtAt || null,
-      source: f.source,
-      sold_cents: sold,
-      sold_at: f.soldAt || null,
-      sold_on: f.soldOn,
-      used: f.used,
-      notes: f.notes,
-    })
+    const result = ledgerBody(f, row)
+    if ('error' in result) setError(result.error)
+    else void send('/api/ledger', result.body)
   }
 
   return (
-    <Dialog label={row ? `Edit ${row.name}` : 'Add a buy'} onClose={onClose}>
+    <Dialog label={row ? `Edit ${row.name}` : 'Add a buy'} onClose={onClose} locked={busy}>
       <h2 className="ledger-dialog-title">{row ? 'Edit' : 'Add'}</h2>
       <form
         className="ledger-form"
@@ -144,7 +113,7 @@ export function LedgerForm({
 
         <fieldset>
           <legend>Bought</legend>
-          <CurrencySwitch value={f.currency} onChange={(currency) => set({ currency })} />
+          <CurrencySwitch value={f.currency} onChange={(currency) => setF((prev) => switchCurrency(prev, currency))} />
           {f.currency === 'usd' && <Field label="Total paid in $" inputMode="decimal" value={f.usd} onText={(v) => set({ usd: v })} />}
           <Field
             label={f.currency === 'usd' ? 'Total in € (only if you know it)' : 'Total paid in €'}

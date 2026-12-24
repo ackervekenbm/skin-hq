@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Deposit, LedgerTotals } from '../shared/ledger'
 import { api } from './api'
 import { Deposits } from './Deposits'
+import { Dialog } from './Dialog'
 import { formatEuro, formatFloat, formatUsd } from './format'
 import { LedgerForm } from './LedgerForm'
 import {
@@ -69,19 +70,27 @@ function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
   const profit = profitOf(row)
   const date = dateOf(row)
   const where = whereOf(row)
+  const hasFloat = row.float_value != null && row.float_value > 0
   return (
     <tr role="row">
       <td role="cell" className="ledger-item">
-        <button type="button" className="ledger-name" onClick={onEdit} title="Edit">
-          {row.name}
-        </button>
-        <span className="ledger-sub">
-          {STATUS_LABEL[row.status]}
-          {row.qty > 1 && ` · ${row.qty}×`}
-        </span>
+        <div className="ledger-item-row">
+          <div>
+            <button type="button" className="ledger-name" onClick={onEdit}>
+              {row.name}
+            </button>
+            <span className="ledger-sub">
+              {STATUS_LABEL[row.status]}
+              {row.qty > 1 && ` · ${row.qty}×`}
+            </span>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Edit ${row.name}`} title="Edit" onClick={onEdit}>
+            ✎
+          </button>
+        </div>
       </td>
-      <td role="cell" data-label="Float">
-        {row.float_value != null && row.float_value > 0 ? formatFloat(row.float_value) : '–'}
+      <td role="cell" data-label="Float" className={hasFloat ? undefined : 'ledger-empty'}>
+        {hasFloat ? formatFloat(row.float_value) : '–'}
       </td>
       <td role="cell" data-label="Bought">
         {euroOrDash(row.bought_cents)}
@@ -91,20 +100,20 @@ function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
           </span>
         )}
       </td>
-      <td role="cell" data-label="Sold">
+      <td role="cell" data-label="Sold" className={row.sold_cents == null ? 'ledger-empty' : undefined}>
         {euroOrDash(row.sold_cents)}
         {row.sold_usd_cents != null && <span className="ledger-sub">{formatUsd(row.sold_usd_cents)}</span>}
         {row.sold_state === 'open' && <span className="ledger-sub">awaiting delivery</span>}
         {row.sold_state === 'probable' && <span className="ledger-sub">to confirm, not counted yet</span>}
       </td>
-      <td role="cell" data-label="Profit">
+      <td role="cell" data-label="Profit" className={profit == null ? 'ledger-empty' : undefined}>
         {profit == null ? '–' : <span className={pnlClass(profit)}>{signedEuro(profit)}</span>}
       </td>
-      <td role="cell" data-label="Date">
+      <td role="cell" data-label="Date" className={date ? undefined : 'ledger-empty'}>
         {date ? formatDay(date) : '–'}
         {row.sold_at && row.bought_at && <span className="ledger-sub">bought {formatDay(row.bought_at)}</span>}
       </td>
-      <td role="cell" data-label="Where">
+      <td role="cell" data-label="Where" className={where ? undefined : 'ledger-empty'}>
         {where ?? '–'}
         {row.sold_on && row.source && <span className="ledger-sub">from {row.source}</span>}
       </td>
@@ -161,6 +170,7 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
   const [sort, setSort] = useState<Sort>({ key: 'date', desc: true })
   // The row being edited, 'new' for the add form, null when no dialog is open.
   const [editing, setEditing] = useState<ViewRow | 'new' | null>(null)
+  const [depositsOpen, setDepositsOpen] = useState(false)
 
   const load = useCallback(
     () =>
@@ -177,8 +187,7 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
     void load()
   }, [load, rev])
 
-  const changed = () => {
-    setEditing(null)
+  const reload = () => {
     void load()
     onChanged()
   }
@@ -192,9 +201,14 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
           <h2>Buys &amp; sales</h2>
           {data && <Totals t={data.totals} />}
         </div>
-        <button type="button" className="btn btn-primary" disabled={!data} onClick={() => setEditing('new')}>
-          Add
-        </button>
+        <div className="ledger-head-actions">
+          <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setDepositsOpen(true)}>
+            Deposits
+          </button>
+          <button type="button" className="btn btn-primary" disabled={!data} onClick={() => setEditing('new')}>
+            Add
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -208,7 +222,7 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
       {!data && !error && <p className="muted">Loading…</p>}
 
       {data && data.rows.length === 0 && (
-        <p className="muted">Nothing here yet. Add a buy, or import your spreadsheet under Settings → Purchase prices.</p>
+        <p className="muted">Nothing here yet. Add a buy, or sign in to Steam and import your spreadsheet under Settings → Purchase prices.</p>
       )}
 
       {data && data.rows.length > 0 && (
@@ -239,18 +253,31 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
           <p className="muted" aria-live="polite">
             {rows.length === 0 ? 'Nothing matches.' : `${rows.length} of ${data.rows.length} shown`}
           </p>
+          {filter === 'check' && rows.length > 0 && (
+            <p className="hint">
+              These are not in your inventory and not marked sold or used. Open one to say what happened; items in a storage unit show up
+              here too.
+            </p>
+          )}
           <LedgerTable rows={rows} sort={sort} onSort={setSort} onEdit={setEditing} />
         </>
       )}
 
-      {data && <Deposits deposits={data.deposits} onChanged={changed} />}
+      {data && depositsOpen && (
+        <Dialog label="Deposits" onClose={() => setDepositsOpen(false)}>
+          <Deposits deposits={data.deposits} onChanged={reload} />
+        </Dialog>
+      )}
 
       {data && editing && (
         <LedgerForm
           row={editing === 'new' ? null : editing}
           deposits={data.deposits}
           eurUsd={data.eur_usd}
-          onDone={changed}
+          onDone={() => {
+            setEditing(null)
+            reload()
+          }}
           onClose={() => setEditing(null)}
         />
       )}

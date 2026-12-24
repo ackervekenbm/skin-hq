@@ -61,8 +61,8 @@ export const rateDate = (row: Pick<LedgerRow, 'bought_at' | 'created_at'>): stri
 
 /**
  * The euros of a dollar buy being saved. `typed` euros win. `old` is the row as
- * stored: when the rate lookup fails, the same dollars on the same day keep the
- * euros a real rate gave them.
+ * stored: when the rate lookup fails, the same dollars on the same day keep
+ * their euros.
  */
 export async function dollarBuy(usdCents: number, date: string, typed: number | null, old?: LedgerRow): Promise<Euros> {
   if (typed != null) return { cents: typed, source: 'manual' }
@@ -70,7 +70,8 @@ export async function dollarBuy(usdCents: number, date: string, typed: number | 
   const hit = resolveUsd(usdCents, date, listDeposits(), ecb, null)
   if (hit) return hit
   const src = old?.bought_rate_source
-  if (old && old.bought_usd_cents === usdCents && rateDate(old) === date && (src === 'deposit' || src === 'ecb')) {
+  // No real rate now: the same dollars on the same day keep what they had, an earlier estimate too.
+  if (old && src && src !== 'manual' && old.bought_usd_cents === usdCents && rateDate(old) === date) {
     return { cents: old.bought_cents!, source: src }
   }
   return resolveUsd(usdCents, date, [], null, await eurUsdRate())!
@@ -84,7 +85,15 @@ const followsRates = (r: LedgerRow) => r.bought_usd_cents != null && r.bought_ra
  * rate can't be had keeps what it has.
  */
 export async function changeDeposits(apply: () => void): Promise<void> {
-  const ecb = await eurUsdHistory(listLedger().filter(followsRates).map(rateDate))
+  const ecb = new Map<string, number>()
+  const asked = new Set<string>()
+  // Again after each lookup: a buy saved meanwhile may need another date.
+  for (;;) {
+    const dates = listLedger().filter(followsRates).map(rateDate).filter((d) => !asked.has(d))
+    if (!dates.length) break
+    for (const d of dates) asked.add(d)
+    for (const [d, rate] of await eurUsdHistory(dates)) ecb.set(d, rate)
+  }
   db.transaction(() => {
     apply()
     const deposits = listDeposits()

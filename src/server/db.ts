@@ -83,10 +83,9 @@ db.exec(`
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    -- What you paid for an item, in EUR cents. Keyed by asset id and never
-    -- pruned with items: a row whose asset left (sold, traded, stored) stays for
-    -- realised P&L later (#126). Hash and float are a snapshot of the item, so a
-    -- later version can re-attach a row to the asset id an item comes back under.
+    -- Purchase prices of releases before the ledger (user_version 2), which
+    -- copies them over once. Nothing else reads or writes it: it stays as what a
+    -- rolled-back version shows.
     CREATE TABLE IF NOT EXISTS purchases (
       assetid TEXT PRIMARY KEY,
       market_hash_name TEXT NOT NULL,
@@ -665,6 +664,9 @@ export function upsertPurchases(rows: Array<Omit<PurchaseRow, 'updated_at'>>): v
   // Every SET expression reads the row as it was.
   const usd = (col: string) =>
     `${col} = CASE WHEN excluded.bought_usd_cents IS NOT NULL THEN excluded.${col} WHEN ledger.bought_cents IS excluded.bought_cents THEN ledger.${col} END`
+  // A row without a price is not a purchase yet, so the caller never saw these: a blank one keeps them.
+  const kept = (col: string) =>
+    `${col} = CASE WHEN ledger.bought_cents IS NULL THEN COALESCE(excluded.${col}, ledger.${col}) ELSE excluded.${col} END`
   const stmt = db.prepare(
     `INSERT INTO ledger (assetid, name, float_value, bought_cents, bought_usd_cents, bought_rate_source, bought_at, source, notes, origin, created_at, updated_at)
      VALUES (@assetid, @market_hash_name, @float_value, @paid_cents, @paid_usd_cents, @rate_source, @paid_at, @source, @notes, @origin, @updated_at, @updated_at)
@@ -674,9 +676,9 @@ export function upsertPurchases(rows: Array<Omit<PurchaseRow, 'updated_at'>>): v
        ${usd('bought_usd_cents')},
        ${usd('bought_rate_source')},
        bought_cents = excluded.bought_cents,
-       bought_at = excluded.bought_at,
-       source = excluded.source,
-       notes = excluded.notes,
+       ${kept('bought_at')},
+       ${kept('source')},
+       ${kept('notes')},
        origin = excluded.origin,
        updated_at = excluded.updated_at`,
   )

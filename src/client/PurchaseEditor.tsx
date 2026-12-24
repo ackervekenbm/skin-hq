@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { postJson } from './api'
 import { CurrencySwitch, type Currency } from './Dialog'
 import { centsToEuros, formatEuro, formatPnl, formatUsd, paidToCents, type GridPrice } from './format'
-import { typedCents } from './ledgerView'
+import { switchCurrency, typedCents } from './ledgerView'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
@@ -25,7 +25,7 @@ export function PurchaseEditor({
   item,
   onSaved,
 }: {
-  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null }
+  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string }
   onSaved: () => void
 }) {
   const purchase = item.purchase ?? null
@@ -49,7 +49,7 @@ export function PurchaseEditor({
     setPrice(purchase && (paidUsd == null || purchase.rate_source === 'manual') ? centsToEuros(purchase.paid_cents) : '')
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
-    setNotes(purchase?.notes ?? '')
+    setNotes(purchase?.notes ?? item.purchase_notes ?? '')
     setError(null)
     setEditing(true)
   }
@@ -118,7 +118,7 @@ export function PurchaseEditor({
             {purchase ? 'Edit' : 'Add purchase price'}
           </button>
         </div>
-        {purchase?.notes && <p className="muted purchase-notes">{purchase.notes}</p>}
+        {(purchase?.notes ?? item.purchase_notes) && <p className="muted purchase-notes">{purchase?.notes ?? item.purchase_notes}</p>}
       </div>
     )
   }
@@ -131,7 +131,15 @@ export function PurchaseEditor({
         save()
       }}
     >
-      <CurrencySwitch value={currency} onChange={setCurrency} />
+      <CurrencySwitch
+        value={currency}
+        onChange={(to) => {
+          const next = switchCurrency({ currency, usd, eur: price }, to)
+          setCurrency(next.currency)
+          setUsd(next.usd)
+          setPrice(next.eur)
+        }}
+      />
       {currency === 'usd' && (
         <div className="sell-row">
           <input value={usd} onChange={(e) => setUsd(e.target.value)} placeholder="Paid in $" inputMode="decimal" aria-label="Price you paid in dollars" />

@@ -333,6 +333,9 @@ export interface PurchaseWrite {
   paid_at: string | null
   source: string | null
   notes: string | null
+  /** Set to keep a dollar buy's dollars with the euros marked as typed. */
+  paid_usd_cents?: number
+  rate_source?: 'manual'
 }
 
 export interface ImportPlan {
@@ -399,6 +402,10 @@ export function planImport(read: { rows: CsvPurchase[]; invalid: RowError[] }, i
         paid_at: r.paid_at ?? old?.paid_at ?? null,
         source: r.source ?? old?.source ?? null,
         notes: r.notes ?? old?.notes ?? null,
+      }
+      // The same euros on another day: they are what you say you paid, so no rate may reprice them.
+      if (old?.paid_usd_cents != null && old.paid_cents === next.paid_cents && old.paid_at !== next.paid_at) {
+        Object.assign(next, { paid_usd_cents: old.paid_usd_cents, rate_source: 'manual' })
       }
       const same = old && old.paid_cents === next.paid_cents && old.paid_at === next.paid_at && old.source === next.source && old.notes === next.notes
       const status: ImportStatus = !old ? 'new' : same ? 'unchanged' : old.origin === 'manual' ? 'override' : 'update'

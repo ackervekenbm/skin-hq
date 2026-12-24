@@ -97,10 +97,10 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - The **Buys & sales** page (top bar) lists every buy, with its sale on the same row: float, what you paid, what you got after fees, the profit, the date and where. Purchases of items in your inventory are on it already. It works without signing in to Steam.
 - **Add** a buy or a sale by hand, also of things that are gone or were never in your inventory: passes, keys and other **consumables**, or items you used up (opened, applied or traded up). Amounts are totals for the quantity on the row. A price you don't know stays empty and shows as **–**; 0 means free.
-- Filter on owned, sold, consumables, used, **to check** (not sold, not used, not found in your inventory) or **float missing**, search, and sort on any column.
+- Filter on owned, sold, consumables, used, **to check** (not sold, not used, not found in your inventory) or **float missing** (skins without one; cases, stickers, charms and the like are left out), search, and sort on any column.
 - The totals line shows what you spent and received, the net, and the profit on sales where both prices are known.
 - **Dollars:** everything is shown in euros, with the dollars underneath. The euros are the ones you typed; else the rate of your last **deposit** on or before the buy date; else the European Central Bank's rate of that date; else today's rate, marked **estimate**. A buy without a date uses the day you added it.
-- **Deposits** (bottom of the page): what you sent to CSFloat in euros and got in dollars. Adding, changing or deleting one works out the dollar buys again, except where you typed the euros. Deposits are not counted as spending.
+- **Deposits** (button next to **Add**): what you sent to CSFloat in euros and got in dollars. Adding, changing or deleting one works out the dollar buys again, except where you typed the euros. Deposits are not counted as spending.
 
 </details>
 
@@ -219,7 +219,7 @@ every route:
 - **Keep `SKINHQ_SESSION_KEY`** (make one with `openssl rand -hex 32`). It
   encrypts the stored Steam session; lose it and you sign in again.
 - **Keep the data folder** (`/app/data` in the image). It holds the session,
-  the cache and the only copy of your purchase prices and strategies; updates keep it as long as the new container uses the same
+  the cache and the only copy of your buys, sales, deposits and strategies; updates keep it as long as the new container uses the same
   folder or volume.
 
 ## Development
