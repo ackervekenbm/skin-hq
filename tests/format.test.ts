@@ -167,9 +167,9 @@ describe('relTime', () => {
 
 describe('formatAutoSyncMin', () => {
   it('switches between minutes and hours on the 60-minute boundary', () => {
-    expect(formatAutoSyncMin(30)).toBe('auto-sync every 30m')
-    expect(formatAutoSyncMin(60)).toBe('auto-sync every 1h')
-    expect(formatAutoSyncMin(180)).toBe('auto-sync every 3h')
+    expect(formatAutoSyncMin(30)).toBe('Auto-sync every 30m')
+    expect(formatAutoSyncMin(60)).toBe('Auto-sync every 1h')
+    expect(formatAutoSyncMin(180)).toBe('Auto-sync every 3h')
   })
 })
 

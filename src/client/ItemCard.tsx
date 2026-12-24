@@ -266,24 +266,22 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
             when
           )}
         </p>
-        <div className="c-foot-right">
-          <span className={`badge${stateTone(state)}`}>
-            {state === 'csfloat_listed' && item.csfloat
-              ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}${eurUsd ? ` (≈ ${formatEuro(Math.round(item.csfloat.price_usd_cents / eurUsd))})` : ''}`
-              : ITEM_STATE_LABEL[state]}
-          </span>
-          <button className="btn btn-primary" onClick={() => onOpen(item)}>
-            {state === 'csfloat_sold'
-              ? 'Deliver'
-              : state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
-              ? 'Manage listing'
-              : state === 'rejected'
-                ? 'Try again'
-                : state === 'restricted'
-                  ? 'Details'
-                  : 'Sell'}
-          </button>
-        </div>
+        <span className={`badge${stateTone(state)}`}>
+          {state === 'csfloat_listed' && item.csfloat
+            ? `CSFloat · ${formatUsd(item.csfloat.price_usd_cents)}${eurUsd ? ` (≈ ${formatEuro(Math.round(item.csfloat.price_usd_cents / eurUsd))})` : ''}`
+            : ITEM_STATE_LABEL[state]}
+        </span>
+        <button className="btn btn-primary" onClick={() => onOpen(item)}>
+          {state === 'csfloat_sold'
+            ? 'Deliver'
+            : state === 'listed' || state === 'awaiting' || state.startsWith('csfloat_')
+            ? 'Manage listing'
+            : state === 'rejected'
+              ? 'Try again'
+              : state === 'restricted'
+                ? 'Details'
+                : 'Sell'}
+        </button>
       </div>
     </article>
   )

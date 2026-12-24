@@ -127,6 +127,12 @@
   --appbar-h: 56px;
 }
 
+/* Side gutters that also clear the notch (viewport-fit=cover in index.html). */
+:root {
+  --gutter-l: calc(20px + env(safe-area-inset-left));
+  --gutter-r: calc(20px + env(safe-area-inset-right));
+}
+
 * {
   box-sizing: border-box;
 }
@@ -165,9 +171,13 @@ input::placeholder {
 }
 
 .app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 20px 20px 84px;
+  padding: 20px var(--gutter-r) 0 var(--gutter-l);
 }
 
 /* ── Top bar ─────────────────────────────────────────────── */
@@ -179,9 +189,9 @@ input::placeholder {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: var(--appbar-h, 56px);
-  padding: 0 20px;
-  margin: -20px -20px 18px;
+  height: calc(var(--appbar-h, 56px) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--gutter-r) 0 var(--gutter-l);
+  margin: -20px calc(-1 * var(--gutter-r)) 18px calc(-1 * var(--gutter-l));
   background: var(--bar-bg);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
@@ -311,6 +321,7 @@ input::placeholder {
 }
 
 .signin {
+  width: 100%;
   max-width: 420px;
   margin: 6vh auto 0;
   display: flex;
@@ -353,23 +364,16 @@ input::placeholder {
   color: var(--muted);
 }
 
-/* ── Status strip ────────────────────────────────────────── */
+/* ── Sync status (header button, footer bar) ─────────────── */
 
-.statusbar {
-  position: sticky;
-  top: calc(var(--appbar-h, 56px) + 10px);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  margin-bottom: 18px;
-  background: var(--bar-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  backdrop-filter: blur(6px);
-  box-shadow: var(--shadow);
+.syncing svg {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(-360deg);
+  }
 }
 
 .chip {
@@ -398,8 +402,8 @@ input::placeholder {
 
 .toasts {
   position: fixed;
-  top: calc(var(--appbar-h, 56px) + 14px);
-  right: 16px;
+  top: calc(var(--appbar-h, 56px) + env(safe-area-inset-top) + 14px);
+  right: calc(16px + env(safe-area-inset-right));
   z-index: 95;
   display: flex;
   flex-direction: column;
@@ -438,6 +442,7 @@ input::placeholder {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-bottom: 20px;
 }
 
 .grid-head {
@@ -796,21 +801,16 @@ input::placeholder {
 .c-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   border-top: 1px solid var(--border);
   padding-top: 10px;
   margin-top: auto;
 }
 
-.c-foot-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .c-synced {
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 11px;
   color: var(--muted);
 }
@@ -898,13 +898,13 @@ input::placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) calc(20px + env(safe-area-inset-bottom)) var(--gutter-l);
 }
 
 .modal-panel {
   position: relative;
   width: min(720px, 100%);
-  max-height: 92vh;
+  max-height: min(92vh, 100%);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1036,7 +1036,7 @@ input::placeholder {
   backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) calc(20px + env(safe-area-inset-bottom)) var(--gutter-l);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1048,7 +1048,7 @@ input::placeholder {
   border-radius: 18px;
   padding: 30px 28px 24px;
   width: min(460px, 100%);
-  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-shadow: var(--shadow);
@@ -1347,20 +1347,18 @@ input::placeholder {
 /* ── Activity dock ───────────────────────────────────────── */
 
 .dock {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 70;
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(100% + 8px);
   width: min(420px, calc(100vw - 32px));
   max-height: min(40vh, 320px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bar-bg);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(6px);
   animation: dock-in 0.18s ease-out;
 }
 
@@ -1373,23 +1371,6 @@ input::placeholder {
     transform: none;
     opacity: 1;
   }
-}
-
-.dock-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  cursor: pointer;
-}
-
-.dock-head .group-count {
-  margin-right: auto;
 }
 
 .dock ul {
@@ -1423,27 +1404,27 @@ input::placeholder {
   color: var(--err);
 }
 
-.dock-closed {
-  max-height: none;
-  width: auto;
-}
-
-.dock-closed ul {
-  display: none;
-}
-
 /* ── Footer ──────────────────────────────────────────────── */
 
-footer {
-  margin-top: 28px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
+.footbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 60;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: auto calc(-1 * var(--gutter-r)) 0 calc(-1 * var(--gutter-l));
+  padding: 8px var(--gutter-r) calc(8px + env(safe-area-inset-bottom)) var(--gutter-l);
+  background: var(--bar-bg);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--border);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.foot-activity {
+  margin-left: auto;
 }
 
 /* ── Breakpoints ─────────────────────────────────────────── */
