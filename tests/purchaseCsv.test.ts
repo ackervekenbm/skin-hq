@@ -294,7 +294,7 @@ describe('planImport', () => {
 
   it('asks for the float when copies have floats', () => {
     const p = plan(`name,price\n${REDLINE},5`, [item('1', REDLINE, 0.2), item('2', REDLINE, 0.3)])
-    expect(p.rows[0]).toMatchObject({ status: 'ambiguous', reason: '2 copies, add the float' })
+    expect(p.rows[0]).toMatchObject({ status: 'ambiguous', reason: '2 copies, pick the one it is' })
   })
 
   it('fills float-less copies in asset id order, also when floats are 0 (charms)', () => {
@@ -713,6 +713,15 @@ describe('buys and sales rows', () => {
   })
 })
 
+describe('a line with an asset id and no name', () => {
+  it('is marked, and can only go on a copy or be skipped', () => {
+    const p = plan('assetid,price\n999,5', [])
+    expect(p.choices).toEqual([expect.objectContaining({ name: '999', nameless: true, options: [] })])
+    expect(p.apply({ 2: 'used' })).toBe('line 2 has no name, it can only be skipped')
+    expect(plan(`name,price\n${SKIN},5`, []).choices.every((c) => !c.nameless)).toBe(true)
+  })
+})
+
 describe('as many buys as copies of one skin', () => {
   const lines = (...prices: string[]) => `name,price,currency,qty\n${prices.map((p) => `${SKIN},${p}`).join('\n')}`
   const matched = (p: ReturnType<typeof plan>) => p.writes.map((w) => [w.assetid, w.paid_cents]).sort()
@@ -722,6 +731,8 @@ describe('as many buys as copies of one skin', () => {
     expect(p.choices).toEqual([])
     expect(matched(p)).toEqual([['1', 1900], ['2', 800], ['3', 700]])
     expect(p.rows[0].reason).toBe('matched by price and float')
+    // The preview shows the float each line got: the dearest line the lowest one.
+    expect(p.rows.map((r) => r.float_value)).toEqual([copies(3)[2].own_float, copies(3)[0].own_float, copies(3)[1].own_float])
   })
 
   it('compares dollars in euros and counts a quantity as copies', () => {

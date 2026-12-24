@@ -1,23 +1,14 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { useState, type InputHTMLAttributes } from 'react'
+import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
-import { CurrencySwitch, Dialog } from './Dialog'
+import { Dialog } from './Dialog'
+import { CurrencySwitch, DateField, Field } from './Fields'
 import { centsToEuros, formatEuro, formatFloat } from './format'
 import { estimateEur, ledgerBody, linkLabels, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
-
-type FieldProps = { label: string; value: string; onText: (v: string) => void } & InputHTMLAttributes<HTMLInputElement>
-
-export function Field({ label, value, onText, ...input }: FieldProps) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <input {...input} value={value} onChange={(e) => onText(e.target.value)} />
-    </label>
-  )
-}
 
 const amount = (cents: number | null | undefined): string => (cents == null ? '' : centsToEuros(cents))
 
@@ -69,14 +60,19 @@ export function LedgerForm({
   const guess = usd == null || f.eur.trim() ? null : estimateEur(usd, day, deposits, eurUsd)
 
   const send = async (path: string, body: unknown) => {
+    // Disabling it drops the focus: a refusal gives it back.
+    const pressed = document.activeElement as HTMLElement | null
     setBusy(true)
     setError(null)
     try {
       await postJson(path, body)
       onDone()
     } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
+      flushSync(() => {
+        setError((err as Error).message)
+        setBusy(false)
+      })
+      pressed?.focus()
       if ((err as { status?: number }).status === 409) onStale?.()
     }
   }
@@ -88,15 +84,15 @@ export function LedgerForm({
   }
 
   return (
-    <Dialog label={row ? `Edit ${row.name}` : 'Add a buy'} onClose={onClose} locked={busy}>
-      <h2 className="ledger-dialog-title">{row ? 'Edit' : 'Add'}</h2>
+    <Dialog title={row ? 'Edit' : 'Add a buy'} sub={row?.name} size="tall" onClose={onClose} locked={busy}>
       <form
-        className="ledger-form"
+        className="dlg-main"
         onSubmit={(e) => {
           e.preventDefault()
           save()
         }}
       >
+        <div className="dlg-body ledger-form">
         {row && buys.length > 0 && (
           <>
             <label className="field">
@@ -120,7 +116,7 @@ export function LedgerForm({
             </button>
           </>
         )}
-        <Field label="Item" value={f.name} onText={(name) => set({ name })} required maxLength={200} />
+        <Field label="Item" data-focus={row ? undefined : true} value={f.name} onText={(name) => set({ name })} required maxLength={200} />
         <div className="field-row">
           <label className="field">
             <span>Type</span>
@@ -178,7 +174,7 @@ export function LedgerForm({
           )}
           <p className="hint">Leave the price empty if you don't know it. 0 means you got it for free.</p>
           <div className="field-row">
-            <Field label="Date bought" type="date" value={f.boughtAt} onText={(boughtAt) => set({ boughtAt })} />
+            <DateField label="Date bought" value={f.boughtAt} onValue={(boughtAt) => set({ boughtAt })} />
             <Field label="Bought from" maxLength={100} value={f.source} onText={(source) => set({ source })} />
           </div>
         </fieldset>
@@ -187,7 +183,7 @@ export function LedgerForm({
           <legend>Sold</legend>
           <Field label="Total you got in €, after fees" inputMode="decimal" value={f.sold} onText={(sold) => set({ sold })} />
           <div className="field-row">
-            <Field label="Date sold" type="date" value={f.soldAt} onText={(soldAt) => set({ soldAt })} />
+            <DateField label="Date sold" value={f.soldAt} onValue={(soldAt) => set({ soldAt })} />
             <Field label="Sold on" maxLength={100} value={f.soldOn} onText={(soldOn) => set({ soldOn })} />
           </div>
         </fieldset>
@@ -198,31 +194,36 @@ export function LedgerForm({
         </label>
         <Field label="Notes" maxLength={500} value={f.notes} onText={(notes) => set({ notes })} />
 
-        {error && (
-          <p className="hint hint-err" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="sell-row">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
-          </button>
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-          {row && !row.sold_ref && (
-            <button
-              type="button"
-              className="btn btn-ghost ledger-delete"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Delete "${row.name}" from your list? This cannot be undone.`)) void send('/api/ledger/delete', { id: row.id })
-              }}
-            >
-              Delete
-            </button>
-          )}
         </div>
+        <footer className="dlg-foot">
+          {error && (
+            <p className="form-line form-line-err" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dlg-actions">
+            {row && !row.sold_ref ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Delete "${row.name}" from your list? This cannot be undone.`)) void send('/api/ledger/delete', { id: row.id })
+                }}
+              >
+                Delete
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </footer>
       </form>
     </Dialog>
   )

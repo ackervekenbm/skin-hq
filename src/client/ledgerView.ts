@@ -4,9 +4,9 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
-import type { Currency } from './Dialog'
+import type { Currency } from './Fields'
 import { formatEuro, formatFloat, formatPnl, paidToCents } from './format'
 
 export type ViewRow = LedgerRow & {
@@ -133,8 +133,30 @@ export const isUnconfirmed = (r: ViewRow): boolean => r.sold_state === 'probable
 export const euroOrDash = (cents: number | null): string => (cents == null ? '–' : formatEuro(cents))
 export const signedEuro = (cents: number): string => formatPnl(cents, 0)
 
+/** Day first whatever the browser's language: "27 Nov 2026". */
 export const formatDay = (iso: string): string =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** An ISO date the way it is typed: dd/mm/yyyy. */
+export const typedDay = (iso: string): string => iso.split('-').reverse().join('/')
+
+/** A typed date, day first and never swapped. `today` is the UTC day, as on the server. */
+export function parseDay(text: string, today = new Date().toISOString().slice(0, 10)): { iso: string } | { error: string } {
+  const t = text.trim()
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
+  const m = iso
+    ? [t, iso[3], iso[2], iso[1]]
+    : (/^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4}|\d{2})$/.exec(t) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(t))
+  if (!m) return { error: 'Type a date as day/month/year, like 27/11/2026.' }
+  const [day, month] = [Number(m[1]), Number(m[2])]
+  const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])
+  const two = (n: number) => String(n).padStart(2, '0')
+  if (month > 12 && day <= 12) return { error: `There is no month ${month}. The day goes first: ${two(month)}/${two(day)}/${year}.` }
+  const value = `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}`
+  const date = new Date(`${value}T00:00:00Z`)
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return { error: 'That date does not exist.' }
+  return value > today ? { error: 'That day has not come yet.' } : { iso: value }
+}
 
 /** A typed amount in cents (€ or $, comma or dot); null when it isn't one. */
 export const typedCents = (input: string): number | null => paidToCents(input.replace('$', ''))
@@ -212,7 +234,7 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
 /** The import's select values per line: 'used', 'check', 'new', 'skip', 'a:<assetid>' or 'r:<row id>'. */
 export type Picks = Record<number, string>
 
-const pickOf = (c: ImportChoice): string => (typeof c === 'string' ? c : 'row' in c ? `r:${c.row}` : `a:${c.assetid}`)
+export const pickOf = (c: ImportChoice): string => (typeof c === 'string' ? c : 'row' in c ? `r:${c.row}` : `a:${c.assetid}`)
 
 export const choiceOf = (pick: string): ImportChoice =>
   pick.startsWith('a:') ? { assetid: pick.slice(2) } : pick.startsWith('r:') ? { row: Number(pick.slice(2)) } : (pick as 'used' | 'check' | 'new' | 'skip')
@@ -234,5 +256,39 @@ export function acceptAll(preview: ImportPreviewData, picks: Picks): Picks {
   return out
 }
 
-/** What the import says when a commit was refused and the preview was read again. */
-export const refreshedMessage = (reason: string): string => `${reason} The preview was refreshed: check it and import again.`
+/** Lines with one name and the same copies on offer are decided side by side, in file order. */
+export function groupChoices(choices: PendingRow[]): PendingRow[][] {
+  const groups = new Map<string, PendingRow[]>()
+  for (const c of choices) {
+    const key = JSON.stringify([c.name, c.same ? c.same.map((r) => r.id) : c.options.map((o) => o.assetid)])
+    groups.set(key, [...(groups.get(key) ?? []), c])
+  }
+  return [...groups.values()]
+}
+
+/** What an import would do with the picks so far. */
+export function importCounts(preview: ImportPreviewData, picks: Picks): { added: number; updated: number; skipped: number; toWrite: number } {
+  const { summary } = preview
+  let updated = summary.update + summary.override
+  let toWrite = summary.new + updated
+  let skipped = 0
+  for (const c of preview.choices) {
+    const pick = picks[c.line]
+    if (!pick) continue
+    if (pick === 'skip') {
+      skipped++
+      continue
+    }
+    toWrite++
+    if (pick.startsWith('r:') || c.options.some((o) => `a:${o.assetid}` === pick && o.paid_cents != null)) updated++
+  }
+  return { added: toWrite - updated, updated, skipped, toWrite }
+}
+
+/** What the import says when a commit was refused and the preview was read again; `lost` are the lines whose pick is gone. */
+export function refreshedMessage(reason: string, lost: number[] = []): string {
+  const message = `${reason} The preview was refreshed: check it and import again.`
+  if (!lost.length) return message
+  const lines = lost.length === 1 ? `line ${lost[0]}` : `lines ${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}`
+  return `${message} Your choice for ${lines} no longer applies.`
+}

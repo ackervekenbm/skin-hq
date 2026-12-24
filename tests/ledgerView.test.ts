@@ -2,7 +2,8 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { estimateEur, euroOrDash, hasNoFloat, ledgerBody, profitOf, switchCurrency, typedCents, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
+import { estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
+import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const row = (id: number, over: Partial<ViewRow>): ViewRow =>
   ({
@@ -111,5 +112,62 @@ describe('float missing', () => {
     ['Patch | Invented', false],
   ])('%s', (name, expected) => {
     expect(hasNoFloat(row(1, { name }))).toBe(expected)
+  })
+})
+
+describe('dates, day first', () => {
+  const today = '2026-12-24'
+  it.each(['27/11/2026', '27-11-2026', '27.11.2026', '27 11 2026', '27112026', '2026-11-27', ' 27/11/26 '])('reads %s', (text) => {
+    expect(parseDay(text, today)).toEqual({ iso: '2026-11-27' })
+  })
+
+  it('reads short days and months, and knows leap years', () => {
+    expect(parseDay('1/3/26', today)).toEqual({ iso: '2026-03-01' })
+    expect(parseDay('29/02/2024', today)).toEqual({ iso: '2024-02-29' })
+    expect(parseDay('29/02/2026', today)).toEqual({ error: 'That date does not exist.' })
+    expect(parseDay('24/12/2026', today)).toEqual({ iso: today })
+  })
+
+  it.each([
+    ['11/27/2026', 'There is no month 27. The day goes first: 27/11/2026.'],
+    ['31/02/2026', 'That date does not exist.'],
+    ['13/13/2026', 'That date does not exist.'],
+    ['25/12/2026', 'That day has not come yet.'],
+    ['27/11', 'Type a date as day/month/year, like 27/11/2026.'],
+    ['yesterday', 'Type a date as day/month/year, like 27/11/2026.'],
+  ])('refuses %s', (text, error) => {
+    expect(parseDay(text, today)).toEqual({ error })
+  })
+
+  it('shows them the same way in any locale', () => {
+    expect(parseDay(typedDay('2026-03-01'), today)).toEqual({ iso: '2026-03-01' })
+    expect(formatDay('2026-11-27')).toBe('27 Nov 2026')
+  })
+})
+
+describe('import groups and counts', () => {
+  const copy = (assetid: string, paid_cents?: number) => ({ assetid, name: 'Invented Knife', float_value: null, paid_cents })
+  const choice = (line: number, options: ReturnType<typeof copy>[]): PendingRow => ({ line, name: 'Invented Knife', copies: 1, options })
+  const choices = [choice(2, [copy('1'), copy('2', 100)]), choice(3, [copy('3')]), choice(4, [copy('1'), copy('2', 100)])]
+
+  it('puts lines with the same name and copies together, in file order', () => {
+    expect(groupChoices(choices).map((g) => g.map((c) => c.line))).toEqual([[2, 4], [3]])
+  })
+
+  it('counts what an import would add and update', () => {
+    const preview = { summary: { new: 2, update: 1, override: 0 }, choices } as unknown as ImportPreviewData
+    expect(importCounts(preview, {})).toEqual({ added: 2, updated: 1, skipped: 0, toWrite: 3 })
+    // A copy that already has a price is updated, a row of the list too; skip writes nothing.
+    expect(importCounts(preview, { 2: 'a:2', 3: 'skip', 4: 'r:9' })).toEqual({ added: 2, updated: 3, skipped: 1, toWrite: 5 })
+    expect(importCounts(preview, { 2: 'a:1', 3: 'used' })).toEqual({ added: 4, updated: 1, skipped: 0, toWrite: 5 })
+  })
+})
+
+describe('a refused import', () => {
+  it('names the lines whose choice is gone', () => {
+    const base = 'Changed. The preview was refreshed: check it and import again.'
+    expect(refreshedMessage('Changed.', [])).toBe(base)
+    expect(refreshedMessage('Changed.', [7])).toBe(`${base} Your choice for line 7 no longer applies.`)
+    expect(refreshedMessage('Changed.', [7, 8, 9])).toBe(`${base} Your choice for lines 7, 8 and 9 no longer applies.`)
   })
 })

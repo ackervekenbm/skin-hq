@@ -3,9 +3,9 @@
 
 import { useState } from 'react'
 import { postJson } from './api'
-import { CurrencySwitch, type Currency } from './Dialog'
+import { CurrencySwitch, type Currency } from './Fields'
 import { centsToEuros, formatEuro, formatPnl, formatUsd, paidToCents, type GridPrice } from './format'
-import { switchCurrency, typedCents } from './ledgerView'
+import { formatDay, switchCurrency, typedCents } from './ledgerView'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
@@ -16,9 +16,6 @@ export interface Purchase {
   paid_usd_cents?: number
   rate_source?: string | null
 }
-
-const formatDate = (iso: string): string =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 /** What you paid for one item, its P&L against the best venue, and a form to set or clear it. */
 export function PurchaseEditor({
@@ -96,7 +93,7 @@ export function PurchaseEditor({
               <>
                 {`Paid ${formatEuro(purchase.paid_cents)}`}
                 {purchase.paid_usd_cents != null && ` (${formatUsd(purchase.paid_usd_cents)})`}
-                {purchase.paid_at && ` · ${formatDate(purchase.paid_at)}`}
+                {purchase.paid_at && ` · ${formatDay(purchase.paid_at)}`}
                 {purchase.source && ` · ${purchase.source}`}
                 {best ? (
                   <>
