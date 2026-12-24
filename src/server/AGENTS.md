@@ -24,7 +24,7 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
 - `src/server/db.ts` — better-sqlite3 in `data/skin-hq.db` (`DATA_DIR` env).
   Tables: `sessions` (encrypted Steam cookies and refresh token), plus `items` /
   `price_snapshots` / `my_listings` / `pending_listings` / `ledger` / `deposits` / `strategies` /
-  `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
+  `gone_listings` / `cancelled_listings` (see `steamSales.ts`) / `sales` (CSFloat's individual sales, EUR, deduped on provider + sale id, at
   most 100 newest per item, 90 days by `sold_at`) / `sales_fetches` (when
   each item's sales were last asked for, also on an empty or failed answer) /
   `csfloat_listings` (one row per asset being listed, listed or sold on
@@ -210,6 +210,19 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   look-alike that can't take it is returned as a hint). No rate means no row; the next poll retries.
   `POST /api/ledger` updates carry the row's `updated_at` and get 409 when it
   moved on; the `ledger_touched` trigger makes every write change it.
+- `src/server/steamSales.ts` — possible Steam sales, confirm-only (Steam has no
+  sales history readable here). `replaceMyListings` remembers in `gone_listings`
+  each listing that is missing from a complete read of the same account
+  (`my_listings.steamid`, cleared on sign-out), except those in
+  `cancelled_listings` (noted by `cancel()` before Steam is asked, and dropped
+  again only when the listing still shows afterwards). `getInventory` marks a row
+  (`checked_at`) when a read of both contexts that started after `gone_at` lacks
+  the asset, and deletes it when it has it. Listed again, on CSFloat or already
+  sold on the ledger: deleted. `GET /api/ledger` returns the marked ones
+  (`steam_sales`); only `POST /api/ledger/steam-sale` writes the ledger. All of it
+  is best effort and caught: it must never fail a refresh, sell or cancel. A
+  confirmed row has `sold_on` Steam, no `sold_ref`; like a CSFloat one it can be
+  linked to its buy while `origin` is `auto` (`fromMarket`).
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`
   adds it as `portfolio`); a purchase without a price is cost, not P&L.

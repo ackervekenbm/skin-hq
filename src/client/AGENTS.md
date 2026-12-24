@@ -20,4 +20,5 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   and `acceptAll` are in `ledgerView.ts`). Below 720px the table's rows
   stack; it keeps explicit ARIA roles so it stays a table for screen readers. An
   unconfirmed CSFloat sale asks which sale it is in its own row (`link_ids`
-  from `GET /api/ledger` says which rows it may go onto).
+  from `GET /api/ledger` says which rows it may go onto). Possible Steam sales
+  (`steam_sales`) are asked above the table (`SteamSales`).

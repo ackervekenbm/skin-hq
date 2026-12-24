@@ -8,6 +8,7 @@ import * as steam from './steam'
 import {
   deleteDeposit,
   deleteLedger,
+  forgetListingsOwner,
   deletePurchase,
   getItem,
   getLedger,
@@ -24,7 +25,8 @@ import {
   type ItemRow,
 } from './db'
 import type { LedgerRow } from '../shared/ledger'
-import { linker, linkSale, nameKeys } from './csfloatSales'
+import { fromMarket, linker, linkSale, nameKeys } from './csfloatSales'
+import { answerSteamSale, steamSales } from './steamSales'
 import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
@@ -125,6 +127,7 @@ export function createApp(): Express {
   })
 
   app.post('/api/auth/logout', (_req, res) => {
+    forgetListingsOwner()
     res.json(steam.logout())
   })
 
@@ -344,6 +347,16 @@ export function createApp(): Express {
     res.json({ purchase: getPurchase(assetid) })
   })
 
+  // The list shows also when the Steam questions can't be worked out.
+  const suggestions = (rows: LedgerRow[], owned: ReadonlySet<string>) => {
+    try {
+      return steamSales(rows, owned)
+    } catch (err) {
+      console.warn('[ledger] could not list the possible Steam sales:', (err as Error).message)
+      return []
+    }
+  }
+
   app.get('/api/ledger', (_req, res) => {
     void eurUsdRate() // for the next load: the list never waits on the ECB
     const owned = new Set(listItems().map((i) => i.assetid))
@@ -364,16 +377,17 @@ export function createApp(): Express {
     }
     res.json({
       rows: rows.map((r) => {
-        const links = r.sold_ref ? linksOf(r) : undefined
+        const links = fromMarket(r) ? linksOf(r) : undefined
         return {
           ...r,
           status: statusOf(r, owned),
           link_options: linkOptions(r),
-          // The rows this CSFloat sale may be moved onto (/api/ledger/link), and those it looks like but can't take it.
+          // The rows this market sale may be moved onto (/api/ledger/link), and those it looks like but can't take it.
           link_ids: links?.targets.map((t) => t.id),
           hint_ids: links?.hints.map((t) => t.id),
         }
       }),
+      steam_sales: suggestions(rows, owned),
       totals: totalsOf(rows),
       deposits: listDeposits(),
       eur_usd: cachedEurUsd().rate,
@@ -489,6 +503,17 @@ export function createApp(): Express {
     }
     linkSale(sale, target)
     res.json({ id: target?.id ?? sale.id })
+  })
+
+  // Answers "Sold on Steam for €x?" (see steamSales.ts).
+  app.post('/api/ledger/steam-sale', (req, res) => {
+    const { assetid, action, to } = req.body as { assetid?: unknown; action?: unknown; to?: unknown }
+    if (!isSteamId(assetid) || (action !== 'confirm' && action !== 'dismiss') || (to !== undefined && to !== null && !isRowId(to))) {
+      res.status(400).json({ error: 'assetid and action (confirm or dismiss) are required, and to is a row id or null' })
+      return
+    }
+    const r = answerSteamSale(assetid, action, to)
+    res.status(r.status).json(r.error ? { error: r.error } : { ok: true })
   })
 
   app.post('/api/ledger/delete', (req, res) => {

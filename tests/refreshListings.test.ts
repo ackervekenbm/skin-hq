@@ -20,7 +20,7 @@ describe('refreshListings', () => {
   it('takes an empty answer as the truth: your last listing sold or was cancelled on Steam', async () => {
     steam.getMyListings.mockResolvedValueOnce({ total: 0, listings: [] })
     await expect(refreshListings()).resolves.toEqual({ ok: true, total: 0, confirmed: [] })
-    expect(db.replaceMyListings).toHaveBeenCalledWith([])
+    expect(db.replaceMyListings).toHaveBeenCalledWith([], null, true)
   })
 
   it('keeps the cached listings when the request fails', async () => {
@@ -43,7 +43,7 @@ describe('refreshListings', () => {
     await expect(running).resolves.toMatchObject({ ok: true, total: 1 })
     await expect(after).resolves.toMatchObject({ ok: true, total: 1 })
     expect(db.replaceMyListings).toHaveBeenCalledTimes(1)
-    expect(db.replaceMyListings).toHaveBeenCalledWith([expect.objectContaining({ listingid: 'L2' })])
+    expect(db.replaceMyListings).toHaveBeenCalledWith([expect.objectContaining({ listingid: 'L2' })], null, true)
     expect(db.deletePendingListings).toHaveBeenCalledTimes(1)
   })
 
@@ -57,7 +57,7 @@ describe('refreshListings', () => {
     answer({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'Skin', price_cents: 100 }] })
     await expect(checked).resolves.toMatchObject({ ok: true, total: 0 })
     await running
-    expect(db.replaceMyListings.mock.calls).toEqual([[[]]])
+    expect(db.replaceMyListings.mock.calls).toEqual([[[], null, true]])
     expect(db.deleteMyListing).not.toHaveBeenCalled()
   })
 })
