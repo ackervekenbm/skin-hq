@@ -53,6 +53,9 @@ beforeEach(() => {
 const post = (path: string, body: unknown) =>
   fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const buy = { kind: 'item', name: 'Invented Knife', qty: 1 }
+/** A save as the page sends it: with the row's updated_at. */
+const edit = (id: number, body: Record<string, unknown>) =>
+  post('/api/ledger', { ...buy, ...body, id, updated_at: db.getLedger(id)?.updated_at ?? '' })
 const add = async (over: Record<string, unknown> = {}): Promise<number> => {
   const res = await post('/api/ledger', { ...buy, ...over })
   expect(res.status).toBe(200)
@@ -127,10 +130,10 @@ describe('rate source order', () => {
     await post('/api/deposits/delete', { id: db.listDeposits()[0].id })
     expect(euros(row)).toEqual([900, 'deposit'])
     // Saving the row again with a note must not downgrade it to an estimate.
-    await post('/api/ledger', { ...buy, id: row, bought_usd_cents: 1000, bought_at: '2026-03-05', notes: 'note' })
+    await edit(row, { bought_usd_cents: 1000, bought_at: '2026-03-05', notes: 'note' })
     expect(euros(row)).toEqual([900, 'deposit'])
     // Other dollars are a new amount.
-    await post('/api/ledger', { ...buy, id: row, bought_usd_cents: 2000, bought_at: '2026-03-05' })
+    await edit(row, { bought_usd_cents: 2000, bought_at: '2026-03-05' })
     expect(euros(row)).toEqual([1000, 'estimate'])
   })
 })
@@ -250,15 +253,37 @@ describe('writes are validated', () => {
     expect((await post('/api/deposits/delete', { id: 99 })).status).toBe(404)
     expect((await post('/api/ledger/delete', { id: 'x' })).status).toBe(400)
     expect((await post('/api/ledger/delete', { id: 99 })).status).toBe(404)
-    expect((await post('/api/ledger', { ...buy, id: 99 })).status).toBe(404)
+    expect((await edit(99, {})).status).toBe(404)
   })
 
   it('keeps an inventory row at quantity 1', async () => {
     db.upsertItems([item('21')])
     await post('/api/purchase', { assetid: '21', paid_cents: 100 })
     const [{ id }] = db.listLedger()
-    expect((await post('/api/ledger', { ...buy, id, qty: 2 })).status).toBe(400)
+    expect((await edit(id, { qty: 2 })).status).toBe(400)
     expect(db.getLedger(id)).toMatchObject({ qty: 1, bought_cents: 100, assetid: '21' })
+  })
+
+  it('refuses a save over a row that changed since the page loaded it', async () => {
+    const id = await add({ bought_cents: 100 })
+    const loaded = db.getLedger(id)!.updated_at
+    db.db.prepare("UPDATE ledger SET sold_cents = 500, sold_state = 'done', sold_ref = 'T1' WHERE id = ?").run(id)
+    const save = (updated_at?: string) => post('/api/ledger', { ...buy, id, bought_cents: 100, updated_at })
+    const stale = await save(loaded)
+    expect([stale.status, await stale.json()]).toEqual([409, { error: 'this row changed meanwhile: close it and open it again' }])
+    expect((await save()).status).toBe(400)
+    expect(db.getLedger(id)).toMatchObject({ sold_cents: 500, sold_ref: 'T1' })
+    expect((await save(db.getLedger(id)!.updated_at)).status).toBe(200)
+  })
+
+  it('changes updated_at on every write, within one millisecond too', async () => {
+    const id = await add({ bought_usd_cents: 2, bought_cents: 2 })
+    const at = () => db.getLedger(id)!.updated_at
+    db.db.prepare("UPDATE ledger SET updated_at = '2999-01-01T00:00:00.999Z' WHERE id = ?").run(id)
+    db.setImportKey(id, 'k')
+    expect(at()).toBe('2999-01-01T00:00:01.000Z')
+    db.setBoughtEur(id, 1, 'manual')
+    expect(at() > '2000').toBe(true)
   })
 
   it('deletes a row, but not one with a CSFloat sale', async () => {
@@ -269,9 +294,9 @@ describe('writes are validated', () => {
     expect((await post('/api/ledger/delete', { id: plain })).status).toBe(200)
     expect(db.listLedger().map((r) => r.id)).toEqual([fromMarket])
     // Editing it keeps what the market said while the euros stay.
-    await post('/api/ledger', { ...buy, id: fromMarket, sold_cents: 100, notes: 'x' })
+    await edit(fromMarket, { sold_cents: 100, notes: 'x' })
     expect(db.getLedger(fromMarket)).toMatchObject({ sold_ref: 'T1', sold_usd_cents: 120, sold_state: 'open' })
-    await post('/api/ledger', { ...buy, id: fromMarket, sold_cents: 90 })
+    await edit(fromMarket, { sold_cents: 90 })
     expect(db.getLedger(fromMarket)).toMatchObject({ sold_usd_cents: null, sold_state: 'open' })
   })
 })
@@ -281,7 +306,7 @@ describe('regressions', () => {
     const today = new Date().toISOString().slice(0, 10)
     fx.history = { '2026-01-10': 1.25, [today]: 1.6 }
     const id = await add({ bought_usd_cents: 1000, bought_at: '2026-01-10' })
-    await post('/api/ledger', { ...buy, id, bought_usd_cents: 1000, bought_at: null })
+    await edit(id, { bought_usd_cents: 1000, bought_at: null })
     expect(euros(id)).toEqual([625, 'ecb'])
   })
 
@@ -289,7 +314,7 @@ describe('regressions', () => {
     db.upsertItems([item('31')])
     await post('/api/purchase', { assetid: '31', paid_cents: 100 })
     const [{ id }] = db.listLedger()
-    await post('/api/ledger', { ...buy, id, bought_at: '2026-01-10', source: 'Trade', notes: 'keep' })
+    await edit(id, { bought_at: '2026-01-10', source: 'Trade', notes: 'keep' })
     const grid = async () => ((await (await fetch(`${base}/api/grid`)).json()) as { items: object[] }).items[0]
     expect(await grid()).toMatchObject({ purchase: null, purchase_notes: 'keep' })
     fx.history = { '2026-01-10': 1.25 }
@@ -324,7 +349,7 @@ describe('regressions', () => {
   it('keeps an earlier estimate while there is still no real rate', async () => {
     const id = await add({ bought_usd_cents: 1000, bought_at: '2026-02-11' })
     fx.today = 4
-    await post('/api/ledger', { ...buy, id, bought_usd_cents: 1000, bought_at: '2026-02-11', notes: 'x' })
+    await edit(id, { bought_usd_cents: 1000, bought_at: '2026-02-11', notes: 'x' })
     expect(euros(id)).toEqual([500, 'estimate'])
   })
 })
@@ -381,7 +406,7 @@ describe('linking a row to the inventory', () => {
     const id = await add()
     const other = await add()
     expect(await options(id)).toEqual(['61', '62'])
-    const save = (rowId: number, over: Record<string, unknown>) => post('/api/ledger', { ...buy, id: rowId, ...over })
+    const save = edit
 
     expect((await save(id, { assetid: '999' })).status).toBe(400)
     expect((await save(id, { assetid: '61', used: true })).status).toBe(400)

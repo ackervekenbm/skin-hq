@@ -239,6 +239,11 @@ db.exec(`
     })()
   }
 
+// A save from the page names the row as it was (updated_at), so no write may
+// leave that unchanged, two within one millisecond included.
+db.exec(`CREATE TRIGGER IF NOT EXISTS ledger_touched AFTER UPDATE ON ledger WHEN NEW.updated_at <= OLD.updated_at
+  BEGIN UPDATE ledger SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds') WHERE id = NEW.id; END`)
+
 export interface StoredSession {
   accountName: string
   steamid: string
@@ -717,9 +722,9 @@ export function getLedger(id: number): LedgerRow | undefined {
   return db.prepare('SELECT * FROM ledger WHERE id = ?').get(id) as LedgerRow | undefined
 }
 
-/** The columns only an import sets; an update that leaves them out keeps them. */
-type LedgerIdentity = Partial<Pick<LedgerRow, 'assetid' | 'import_key'>>
-const columnsOf = (row: LedgerIdentity) => [...LEDGER_COLUMNS, ...(['assetid', 'import_key'] as const).filter((c) => c in row)]
+/** The columns only an import or a market sale sets; an update that leaves them out keeps them. */
+type LedgerIdentity = Partial<Pick<LedgerRow, 'assetid' | 'import_key' | 'sold_ref'>>
+const columnsOf = (row: LedgerIdentity) => [...LEDGER_COLUMNS, ...(['assetid', 'import_key', 'sold_ref'] as const).filter((c) => c in row)]
 
 export function insertLedger(row: LedgerInput & LedgerIdentity): number {
   const now = new Date().toISOString()
