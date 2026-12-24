@@ -2,10 +2,10 @@
 // All rights reserved.
 
 import { useState } from 'react'
-import type { ImportChoice, ImportCopy, ImportPreviewData, ImportResult, ImportStatus, PreviewRow } from '../shared/ledger'
+import type { ImportCopy, ImportListRow, ImportPreviewData, ImportResult, ImportStatus, PreviewRow } from '../shared/ledger'
 import { postJson } from './api'
 import { decodeText, formatEuro, formatFloat, formatUsd } from './format'
-import { acceptAll, type Picks } from './ledgerView'
+import { acceptAll, choiceOf, formatDay, isExclusive, STATUS_LABEL, type Picks } from './ledgerView'
 
 const LABEL: Record<ImportStatus, string> = {
   new: 'new',
@@ -18,22 +18,36 @@ const LABEL: Record<ImportStatus, string> = {
 }
 const MAX_BYTES = 1024 * 1024
 
-const choiceOf = (pick: string): ImportChoice => (pick.startsWith('a:') ? { assetid: pick.slice(2) } : (pick as 'used' | 'check' | 'skip'))
-
 /** Picks that a fresh preview still offers. */
 const stillValid = (picks: Picks, preview: ImportPreviewData): Picks =>
   Object.fromEntries(
     preview.choices.flatMap((c) => {
       const p = picks[c.line]
-      return p && (!p.startsWith('a:') || c.options.some((o) => `a:${o.assetid}` === p)) ? [[c.line, p]] : []
+      const offered = c.same
+        ? p === 'new' || c.same.some((r) => `r:${r.id}` === p)
+        : p === 'used' || p === 'check' || c.options.some((o) => `a:${o.assetid}` === p)
+      return p && (p === 'skip' || offered) ? [[c.line, p]] : []
     }),
   )
 
+// What matters most comes first: a select cuts a long option off.
 function copyLabel(o: ImportCopy): string {
   const wear = /\(([^)]*)\)$/.exec(o.name)?.[1]
   const which = o.float_value ? `float ${formatFloat(o.float_value)}` : `asset …${o.assetid.slice(-4)}`
-  const has = o.paid_cents == null ? '' : `, already has a price of ${formatEuro(o.paid_cents)}`
-  return `${wear ?? o.name}, ${which}${has}`
+  const has = o.paid_cents == null ? '' : `Has ${formatEuro(o.paid_cents)} · `
+  return `${has}${wear ?? o.name}, ${which}`
+}
+
+function rowLabel(r: ImportListRow): string {
+  return [
+    `Same as: ${STATUS_LABEL[r.status]}`,
+    r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
+    r.sold_cents != null && `sold ${formatEuro(r.sold_cents)}${r.sold_at ? ` on ${formatDay(r.sold_at)}` : ''}`,
+    r.float_value ? `float ${formatFloat(r.float_value)}` : null,
+    r.name,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function amounts(r: PreviewRow): string {
@@ -97,7 +111,9 @@ export function ImportPreview({
   return (
     <>
       <p className="ledger-totals">
-        <span>{totals.rows} rows in the file</span>
+        <span>
+          {totals.rows + preview.summary.invalid} rows read, {preview.summary.invalid} invalid
+        </span>
         <span>Spent {formatEuro(totals.spent_cents)}</span>
         <span>Received {formatEuro(totals.received_cents)}</span>
       </p>
@@ -129,20 +145,31 @@ export function ImportPreview({
                     </span>
                     <select value={picks[c.line] ?? ''} disabled={busy} onChange={(e) => onPick(c.line, e.target.value)}>
                       <option value="">Choose…</option>
-                      {c.options.map((o) => {
-                        const value = `a:${o.assetid}`
+                      {(c.same
+                        ? c.same.map((r) => ({ value: `r:${r.id}`, text: rowLabel(r) }))
+                        : c.options.map((o) => ({ value: `a:${o.assetid}`, text: copyLabel(o) }))
+                      ).map(({ value, text }) => {
                         const elsewhere = picks[c.line] !== value && taken.has(value)
                         return (
-                          <option key={o.assetid} value={value} disabled={elsewhere}>
-                            {copyLabel(o)}
+                          <option key={value} value={value} disabled={elsewhere}>
+                            {text}
                             {elsewhere && ' (chosen on another row)'}
                           </option>
                         )
                       })}
-                      {c.name && <option value="used">Used (traded up, opened)</option>}
-                      {c.name && <option value="check">To check later</option>}
+                      {c.same && <option value="new">Add as a new row</option>}
+                      {!c.same && c.name && <option value="used">Used (traded up, opened)</option>}
+                      {!c.same && c.name && <option value="check">To check later</option>}
                       <option value="skip">Skip</option>
                     </select>
+                    {/* The closed select cuts a long label off: the pick in full, under it. */}
+                    {picks[c.line] && isExclusive(picks[c.line]) && (
+                      <span>
+                        {c.same
+                          ? c.same.filter((r) => `r:${r.id}` === picks[c.line]).map(rowLabel)
+                          : c.options.filter((o) => `a:${o.assetid}` === picks[c.line]).map(copyLabel)}
+                      </span>
+                    )}
                   </label>
                 </li>
               )
@@ -211,28 +238,39 @@ export function PurchaseImport({ onImported, onBusy }: { onImported: () => void;
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  const load = async (text: string) => {
+    const r = await postJson<ImportResult>('/api/purchases/import', { csv: text })
+    setPreview(r)
+    setPicks((p) => stillValid(p, r))
+  }
+
   const run = async (text: string, commit: boolean) => {
     setBusy(true)
-    if (commit) onBusy(true)
+    onBusy(commit)
     setError(null)
     try {
+      if (!commit) return await load(text)
       const choices = Object.fromEntries(Object.entries(picks).map(([line, p]) => [line, choiceOf(p)]))
-      const r = await postJson<ImportResult>('/api/purchases/import', commit ? { csv: text, commit, expect: preview?.check, choices } : { csv: text })
-      if (commit) {
-        setPreview(null)
-        setCsv(null)
-        setSaved(r.saved)
-        onImported()
-      } else {
-        setPreview(r)
-        setPicks((p) => stillValid(p, r))
-      }
+      const r = await postJson<ImportResult>('/api/purchases/import', { csv: text, commit, expect: preview?.check, choices })
+      setPreview(null)
+      setCsv(null)
+      setSaved(r.saved)
+      onImported()
     } catch (err) {
       const msg = (err as Error).message
-      // A failed commit (usually 409: something changed) shows the fresh preview.
-      if (commit) await run(text, false)
-      else setPreview(null)
-      setError(msg)
+      if (!commit) {
+        setPreview(null)
+        setError(msg)
+        return
+      }
+      // A refused commit (usually 409: something changed) shows the fresh preview.
+      try {
+        await load(text)
+        setError(`${msg} The preview was refreshed: check it and import again.`)
+      } catch (again) {
+        setPreview(null)
+        setError((again as Error).message)
+      }
     } finally {
       setBusy(false)
       onBusy(false)
@@ -301,7 +339,7 @@ export function PurchaseImport({ onImported, onBusy }: { onImported: () => void;
           picks={picks}
           busy={busy}
           onPick={(line, value) => setPicks((p) => ({ ...p, [line]: value }))}
-          onAcceptAll={() => setPicks(acceptAll(preview))}
+          onAcceptAll={() => setPicks((p) => acceptAll(preview, p))}
           onImport={() => csv && void run(csv, true)}
           onCancel={() => {
             setPreview(null)

@@ -10,8 +10,8 @@ import { LedgerPage, LedgerTable, Totals } from '../src/client/LedgerPage'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/PurchaseImport'
-import { acceptAll, type Picks } from '../src/client/ledgerView'
-import type { ImportPreviewData } from '../src/shared/ledger'
+import { acceptAll, choiceOf, type Picks } from '../src/client/ledgerView'
+import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const noop = () => {}
 const row = (over: Partial<ViewRow>): ViewRow => ({
@@ -123,17 +123,75 @@ describe('import preview', () => {
 
   it('labels each choice, says how many are left and holds Import until then', () => {
     const html = render({})
-    for (const text of ['<label class="field">', 'Field-Tested, float 0.2500, already has a price of €3.00', 'Sync first', '2 rows still need a choice.']) {
+    for (const text of ['<label class="field">', 'Has €3.00 · Field-Tested, float 0.2500', 'Sync first', '2 rows still need a choice.']) {
       expect(html).toContain(text)
     }
     expect(html).toMatch(/disabled="">Import 1 row</)
   })
 
   it('takes a copy off the other rows once chosen, and accepts all suggestions', () => {
-    const picks = acceptAll(preview)
+    const picks = acceptAll(preview, {})
     expect(picks).toEqual({ 2: 'a:1234567', 3: 'check' })
     const html = render(picks)
-    expect(html.match(/disabled="">Field-Tested/g)).toHaveLength(1)
+    expect(html.match(/disabled="">Has €3.00/g)).toHaveLength(1)
     expect(html).toContain('class="btn btn-primary btn-sm">Import 3 rows')
+  })
+})
+
+describe('import choices', () => {
+  const choice = (line: number, over: Partial<PendingRow>): PendingRow => ({ line, name: 'Invented Knife', copies: 1, options: [], ...over })
+  const copy = (assetid: string) => ({ assetid, name: 'Invented Knife', float_value: null })
+  const preview: ImportPreviewData = {
+    summary: { new: 0, update: 0, override: 0, unchanged: 0, ambiguous: 4, unmatched: 0, invalid: 1 },
+    rows: [2, 3, 4, 5].map((line) => ({ line, name: 'Invented Knife', status: 'ambiguous' as const })),
+    choices: [
+      choice(2, { options: [copy('1'), copy('2')], suggest: { assetid: '1' } }),
+      choice(3, { options: [copy('1'), copy('2')], suggest: { assetid: '2' } }),
+      choice(4, { options: [copy('1'), copy('2')] }),
+      choice(5, {
+        same: [
+          { id: 7, name: 'Invented Knife', float_value: null, bought_cents: 500, bought_at: '2026-03-01', sold_cents: null, sold_at: null, status: 'check' },
+        ],
+        suggest: { row: 7 },
+      }),
+    ],
+    totals: { rows: 4, spent_cents: 0, received_cents: 0 },
+    missing: [],
+    synced: true,
+    links: 0,
+    check: 'x',
+  }
+
+  it('accepts suggestions without replacing your pick, repeating a copy or filling a guess', () => {
+    expect(acceptAll(preview, { 2: 'a:2' })).toEqual({ 2: 'a:2', 5: 'r:7' })
+    expect(acceptAll(preview, {})).toEqual({ 2: 'a:1', 3: 'a:2', 5: 'r:7' })
+    expect(choiceOf('r:7')).toEqual({ row: 7 })
+  })
+
+  it('offers the rows on your list, or a new one, and counts the rows read', () => {
+    const html = renderToStaticMarkup(
+      createElement(ImportPreview, { preview, picks: { 5: 'r:7' }, busy: false, onPick: noop, onAcceptAll: noop, onImport: noop, onCancel: noop }),
+    )
+    expect(html).toContain('Same as: To check · bought €5.00 on')
+    expect(html).toContain('Add as a new row')
+    expect(html).toContain('5 rows read, 1 invalid')
+    // The pick is repeated under the select, where nothing is cut off.
+    expect(html.match(/Same as: To check/g)).toHaveLength(2)
+  })
+})
+
+describe('linking a row to your inventory', () => {
+  const form = (over: Partial<ViewRow>) =>
+    renderToStaticMarkup(
+      createElement(LedgerForm, { row: row(over), deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
+    )
+
+  it('offers the free copies, not linked by default', () => {
+    const html = form({ link_options: [{ assetid: '41', name: 'Invented Knife', float_value: 0.5 }] })
+    expect(html).toContain('Item in your inventory')
+    expect(html).toContain('<option value="" selected="">Not linked</option>')
+    expect(html).toContain('float 0.5000 · Invented Knife')
+    expect(form({})).not.toContain('Item in your inventory')
+    expect(form({ qty: 3 })).toContain('lower the quantity to 1')
   })
 })

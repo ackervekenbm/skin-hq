@@ -369,3 +369,53 @@ describe('import route', () => {
     expect(db.listLedger()).toHaveLength(3)
   })
 })
+
+describe('linking a row to the inventory', () => {
+  type Listed = { rows: Array<{ id: number; link_options?: Array<{ assetid: string }> }> }
+  const options = async (id: number) =>
+    ((await (await fetch(`${base}/api/ledger`)).json()) as Listed).rows.find((r) => r.id === id)!.link_options?.map((o) => o.assetid)
+  const worn = (assetid: string, wear: string) => ({ ...item(assetid), market_hash_name: `Invented Knife (${wear})` })
+
+  it('offers free items of the name in any wear, links, refuses a taken one and unlinks', async () => {
+    db.upsertItems([worn('61', 'Field-Tested'), worn('62', 'Minimal Wear'), { ...item('63'), market_hash_name: 'Other Knife' }])
+    const id = await add()
+    const other = await add()
+    expect(await options(id)).toEqual(['61', '62'])
+    const save = (rowId: number, over: Record<string, unknown>) => post('/api/ledger', { ...buy, id: rowId, ...over })
+
+    expect((await save(id, { assetid: '999' })).status).toBe(400)
+    expect((await save(id, { assetid: '61', used: true })).status).toBe(400)
+    expect((await save(id, { assetid: '61', qty: 2 })).status).toBe(400)
+    expect((await post('/api/ledger', { ...buy, assetid: '61' })).status).toBe(400)
+    expect((await save(id, { assetid: '61' })).status).toBe(200)
+    expect(db.getLedger(id)).toMatchObject({ assetid: '61', name: 'Invented Knife (Field-Tested)', float_value: 0.5 })
+
+    const taken = await save(other, { assetid: '61' })
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 'another row on your list already has that item' }])
+    expect(await options(other)).toEqual(['62'])
+    expect(await options(id)).toEqual(['61', '62'])
+
+    // Saved without an assetid: the link stays.
+    await save(id, { notes: 'x' })
+    expect(db.getLedger(id)!.assetid).toBe('61')
+    await save(id, { assetid: null })
+    expect(db.getLedger(id)!.assetid).toBeNull()
+  })
+
+  it('offers nothing for a sold, used, consumable or quantity row', async () => {
+    db.upsertItems([item('64')])
+    for (const over of [{ sold_cents: 1 }, { used: true }, { kind: 'consumable' }, { qty: 2 }]) {
+      expect(await options(await add(over))).toBeUndefined()
+    }
+  })
+})
+
+describe('import rates', () => {
+  it('sees a deposit added while it was waiting on the rates', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    fx.history = { [today]: 1.25 }
+    fx.during = () => db.saveDeposit({ deposited_at: '2026-01-01', eur_cents: 900, usd_cents: 1000 })
+    const res = await post('/api/purchases/import', { csv: 'name,price,currency,sold\nInvented Knife,10.00,USD,1' })
+    expect(((await res.json()) as { totals: unknown }).totals).toMatchObject({ spent_cents: 900 })
+  })
+})

@@ -4,18 +4,13 @@
 // Buys & sales: derived status and totals, the euros of a dollar buy, and the
 // recompute after a deposit changes. The first half is pure; the rest does I/O.
 
-import { depositFor, eurAtDeposit, type Deposit, type LedgerRow, type LedgerStatus, type LedgerTotals, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type LedgerRow, type LedgerTotals, type RateSource } from '../shared/ledger'
 import { db, getLedger, insertLedger, listDeposits, listLedger, setBoughtEur, setImportKey, updateLedger } from './db'
 import { usdToEurCents } from './fees'
 import { eurUsdHistory, eurUsdRate } from './price'
 import type { CsvPurchase, ImportContext, ImportPlan, ImportWrite } from './purchaseCsv'
 
-export function statusOf(row: LedgerRow, inInventory: ReadonlySet<string>): LedgerStatus {
-  if (row.sold_cents != null) return 'sold'
-  if (row.used) return 'used'
-  if (row.kind === 'consumable') return 'consumable'
-  return row.assetid != null && inInventory.has(row.assetid) ? 'owned' : 'check'
-}
+export { statusOf } from '../shared/ledger'
 
 /** Unknown amounts count nowhere; a `probable` sale is not money received yet. */
 export function totalsOf(rows: LedgerRow[]): LedgerTotals {
@@ -82,13 +77,19 @@ function kept(usdCents: number, date: string, old?: LedgerRow): Euros | null {
 
 /** `dollarBuy` for a whole file: every date's rate is fetched once, up front, so planning needs no I/O. */
 export async function importEuros(rows: CsvPurchase[], today: string): Promise<ImportContext['euros']> {
-  const deposits = listDeposits()
   const dollars = rows.filter((r) => r.currency === 'USD')
-  const dates = dollars.length
-    ? [...dollars.map((r) => r.paid_at ?? today), ...listLedger().map(rateDate)].filter((d) => !depositFor(deposits, d))
-    : []
-  const ecb = dates.length ? await eurUsdHistory(dates) : new Map<string, number>()
+  const ecb = new Map<string, number>()
+  const asked = new Set<string>()
   const fallback = dollars.length ? await eurUsdRate() : 1
+  let deposits = listDeposits()
+  // Again after each lookup: a deposit or a buy may have changed meanwhile.
+  while (dollars.length) {
+    deposits = listDeposits()
+    const dates = [...dollars.map((r) => r.paid_at ?? today), ...listLedger().map(rateDate)].filter((d) => !asked.has(d) && !depositFor(deposits, d))
+    if (!dates.length) break
+    for (const d of dates) asked.add(d)
+    for (const [d, rate] of await eurUsdHistory(dates)) ecb.set(d, rate)
+  }
   return (usdCents, date, old) =>
     resolveUsd(usdCents, date, deposits, ecb.get(date) ?? null, null) ??
     kept(usdCents, date, old) ??
@@ -120,7 +121,8 @@ export function saveImport(writes: ImportWrite[], links: ImportPlan['links']): v
         sold_state: sold == null ? (old?.sold_state ?? null) : (old?.sold_state ?? 'done'),
         used: w.used ?? old?.used ?? 0,
         notes: w.notes,
-        origin: 'import' as const,
+        // Filling blanks leaves a row yours: a later import must know you touched it.
+        origin: w.origin ?? ('import' as const),
         import_key: w.import_key,
       }
       if (old) updateLedger(old.id, row)

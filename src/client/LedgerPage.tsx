@@ -261,8 +261,9 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           </p>
           {filter === 'check' && rows.length > 0 && (
             <p className="hint">
-              These are not in your inventory and not marked sold or used. Open one to say what happened; items in a storage unit show up
-              here too.
+              These are not in your inventory and not marked sold or used. Open one to say what happened, or to link it to an item you do
+              have (“Item in your inventory”; with a quantity above 1, lower it to 1 and add the rest as separate rows). Items in a storage
+              unit show up here too.
             </p>
           )}
           <LedgerTable rows={rows} sort={sort} onSort={setSort} onEdit={setEditing} />

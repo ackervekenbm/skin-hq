@@ -21,7 +21,9 @@ import {
   setStrategy,
   updateLedger,
   upsertPurchases,
+  type ItemRow,
 } from './db'
+import type { LedgerRow } from '../shared/ledger'
 import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
@@ -31,7 +33,7 @@ import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { soldReference } from './sold'
 import { cachedEurUsd, eurUsdRate, providers } from './price'
-import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
+import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, itemKey, planImport, readPurchaseRows, withoutWear } from './purchaseCsv'
 import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
@@ -345,8 +347,20 @@ export function createApp(): Express {
     void eurUsdRate() // for the next load: the list never waits on the ECB
     const owned = new Set(listItems().map((i) => i.assetid))
     const rows = listLedger()
+    const items = listItems()
+    const linked = new Set(rows.map((r) => r.assetid))
+    // What an unsold single item can be linked to: free copies of its name, any wear, and the one it has.
+    const linkOptions = (r: LedgerRow) => {
+      if (r.kind !== 'item' || r.qty !== 1 || r.sold_cents != null || r.used) return undefined
+      const name = withoutWear(itemKey(r.name))
+      const options = items
+        .filter((i) => i.assetid === r.assetid || (!linked.has(i.assetid) && withoutWear(itemKey(i.market_hash_name)) === name))
+        .map((i) => ({ assetid: i.assetid, name: i.market_hash_name, float_value: i.own_float }))
+      if (r.assetid && !owned.has(r.assetid)) options.push({ assetid: r.assetid, name: `${r.name}, not in your inventory now`, float_value: r.float_value })
+      return options.length ? options : undefined
+    }
     res.json({
-      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned) })),
+      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned), link_options: linkOptions(r) })),
       totals: totalsOf(rows),
       deposits: listDeposits(),
       eur_usd: cachedEurUsd().rate,
@@ -389,11 +403,26 @@ export function createApp(): Express {
       res.status(404).json({ error: 'this row no longer exists' })
       return
     }
-    if (old?.assetid && qty !== 1) return bad('this row is one item in your inventory: its quantity is 1')
+    // Left out: the row keeps what it is linked to.
+    const assetid = body.assetid === undefined ? (old?.assetid ?? null) : (body.assetid as string | null)
+    let item: ItemRow | undefined
+    if (assetid !== (old?.assetid ?? null)) {
+      if (!old || kind !== 'item' || sold !== null || used) return bad('only an item you have not sold or used can be linked')
+      if (assetid !== null) {
+        item = isSteamId(assetid) ? getItem(assetid) : undefined
+        if (!item) return bad('that item is not in your inventory')
+        if (listLedger().some((r) => r.id !== old.id && r.assetid === assetid)) {
+          res.status(409).json({ error: 'another row on your list already has that item' })
+          return
+        }
+      }
+    }
+    if (assetid && qty !== 1) return bad('this row is one item in your inventory: its quantity is 1')
     const row = {
+      assetid,
       kind,
-      name,
-      float_value: float as number | null,
+      name: item?.market_hash_name ?? name,
+      float_value: item?.own_float ?? (float as number | null),
       qty,
       bought_cents: paid?.cents ?? eur,
       bought_usd_cents: usd,
@@ -528,7 +557,7 @@ export function createApp(): Express {
     let written: typeof writes = []
     if (commit === true) {
       if (expect !== plan.check) {
-        res.status(409).json({ error: 'Your inventory or list changed since the preview. Preview the file again.' })
+        res.status(409).json({ error: 'Your inventory or list changed since the preview.' })
         return
       }
       const chosen = apply(choices as Record<string, unknown>)

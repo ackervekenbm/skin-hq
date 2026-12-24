@@ -55,13 +55,32 @@ export interface LedgerTotals {
   used_cents: number
 }
 
+export function statusOf(row: LedgerRow, inInventory: ReadonlySet<string>): LedgerStatus {
+  if (row.sold_cents != null) return 'sold'
+  if (row.used) return 'used'
+  if (row.kind === 'consumable') return 'consumable'
+  return row.assetid != null && inInventory.has(row.assetid) ? 'owned' : 'check'
+}
+
 // ---------- CSV import ----------
 
 export type ImportStatus = 'new' | 'update' | 'override' | 'unchanged' | 'ambiguous' | 'unmatched' | 'invalid'
 export type ImportSummary = Record<ImportStatus, number>
 
 /** What you pick for a row the import could not place. */
-export type ImportChoice = 'used' | 'check' | 'skip' | { assetid: string }
+export type ImportChoice = 'used' | 'check' | 'skip' | 'new' | { assetid: string } | { row: number }
+
+/** A row already on your list that a file line may be. */
+export interface ImportListRow {
+  id: number
+  name: string
+  float_value: number | null
+  bought_cents: number | null
+  bought_at: string | null
+  sold_cents: number | null
+  sold_at: string | null
+  status: LedgerStatus
+}
 
 export interface PreviewRow {
   line: number
@@ -94,9 +113,12 @@ export interface PendingRow {
   name: string
   /** How many of the row's copies the choice is for. */
   copies: number
-  /** Free copies it can go on; empty for more than one copy. */
+  /** Free copies it can go on; empty for more than one copy, and when `same` is set. */
   options: ImportCopy[]
-  suggest: ImportChoice
+  /** Rows of this name already on your list: then the choice is "same as one of these" or "new". */
+  same?: ImportListRow[]
+  /** Left out when any pick would be a guess. */
+  suggest?: ImportChoice
 }
 
 export interface ImportPreviewData {
