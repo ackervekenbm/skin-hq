@@ -448,14 +448,15 @@ describe('buys and sales rows', () => {
     expect(plan(`name,price\n${NAME},5`, copies(1)).writes).toMatchObject([{ assetid: '1', market_hash_name: SKIN }])
     expect(plan(`name,price\n${NAME},5\n${NAME},5\n${NAME},5`, copies(2)).writes.map((w) => w.assetid)).toEqual(['1', '2'])
     // Fewer rows than copies: which copy gets the price matters.
-    expect(plan(`name,price\n${NAME},5`, copies(2)).choices[0]).toMatchObject({ suggest: { assetid: '1' }, options: [{}, {}] })
+    const two = plan(`name,price\n${NAME},5`, copies(2)).choices[0]
+    expect([two.suggest, two.options.length]).toEqual([undefined, 2])
   })
 
   it('suggests "used" only after a full inventory read, and never while there is a copy', () => {
     const suggest = (synced: boolean, items: ItemRow[], line = 'Gone,1') => plan(`name,price\n${line}`, items, [], [], { synced }).choices[0].suggest
     expect([suggest(false, copies(1)), suggest(true, copies(1))]).toEqual(['check', 'used'])
     expect(suggest(true, copies(1), `${NAME},1\n${NAME},1`)).toBe('check') // the second row: the copy is taken
-    expect(plan(`name,float,price\n${NAME},0.9,1`, copies(1), [], [], { synced: true }).choices[0].suggest).toEqual({ assetid: '1' })
+    expect(plan(`name,float,price\n${NAME},0.9,1`, copies(1), [], [], { synced: true }).choices[0].suggest).toBe('check')
   })
 
   it('suggests nothing for several rows of several prices, and fills nothing that a waiting row may want', () => {
@@ -639,6 +640,56 @@ describe('buys and sales rows', () => {
     // A stored value the file does not touch.
     const list = imported(`${HEAD}Old,,,1,,,2`)
     expect(plan(`${HEAD}Old,,,1,,,2`, [], [], list).check).not.toBe(plan(`${HEAD}Old,,,1,,,2`, [], [], edit(list, 1, { sold_cents: 250 })).check)
+  })
+
+  it('suggests a copy only when it is the one possibility, and keeps a float it did not find', () => {
+    const alone = plan(`name,price\nAK | A,1`, [])
+    expect(alone.choices[0].suggest).toBe('check')
+    // One copy, two lines that could take it: neither is suggested.
+    const shared = plan(`name,price\n${NAME},5\n${NAME},6`, copies(1))
+    expect(shared.choices.map((c) => [c.options.length, c.suggest])).toEqual([[1, undefined], [1, undefined]])
+    const off = plan(`name,float,price\n${NAME},0.77,1`, copies(1), [], [], { synced: true })
+    expect(off.choices[0].suggest).toBe('check')
+    expect(off.apply({ 2: 'check' })).toMatchObject([{ assetid: null, float_value: 0.77 }])
+    expect(plan(`assetid,name,price\n99,${NAME},1`, copies(1)).choices[0].suggest).toBe('check')
+  })
+
+  it('offers "same as" only for a row of the same quantity, so a sale is never multiplied by another', () => {
+    const list = [listRow({ id: 1, name: BOX, qty: 3, bought_cents: 300 })]
+    const p = plan(`${HEAD}${BOX},,,1,,,2`, [], [], list)
+    expect(p.choices[0]).toMatchObject({ same: [] })
+    expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.rows[0].reason).toBe('on your list with another quantity: change that row, then skip')
+    expect(p.apply({ 2: { row: 1 } })).toMatch(/pick one of its rows/)
+    expect(p.apply({ 2: 'new' })).toMatchObject([{ sold_cents: 200 }])
+  })
+
+  it('does not pair by order a line and a row with different floats, unless they are the only two left', () => {
+    const list = imported(`${HEAD}${SKIN},,,1,,,,,,0.11\n${SKIN},,,1,,,,,,0.31`, [item('1', SKIN, 0.11), item('2', SKIN, 0.31)])
+    const p = plan(`${HEAD}${SKIN},,,1,,,,,1/2/2026,0.55\n${SKIN},,,1,,,,,1/2/2026,0.66`, [], [], list)
+    expect(p.writes).toEqual([])
+    expect(p.choices).toHaveLength(2)
+    const one = plan(`${HEAD}${SKIN},,,1,,,,,,0.11\n${SKIN},,,1,,,,,1/2/2026,0.55`, [], [], list)
+    expect(one.writes).toMatchObject([{ id: 2, float_value: 0.31 }])
+  })
+
+  it('gives a priced copy to the line with that price, and asks when none has it', () => {
+    const list = [listRow({ id: 1, assetid: '1', name: SKIN, bought_cents: 500 })]
+    const p = plan(`name,price\n${NAME},7\n${NAME},5`, copies(1), [], list)
+    expect([p.writes, p.links.map((l) => l.id)]).toEqual([[], [1]])
+    const none = plan(`name,price\n${NAME},7\n${NAME},8`, copies(1), [], list)
+    expect([none.writes, none.links, none.choices.length]).toEqual([[], [], 2])
+    // Interchangeable copies: each row keeps its own price, whatever the order of the lines.
+    const priced = [1, 2].map((id) => listRow({ id, assetid: String(id), name: BOX, bought_cents: id * 100 }))
+    expect(plan(`name,price\n${BOX},2\n${BOX},1`, boxes.slice(0, 2), [], priced).writes).toEqual([])
+  })
+
+  it('does not call copies of two wears interchangeable, though equal prices may fill them', () => {
+    const wears = [item('1', `${NAME} (Field-Tested)`), item('2', `${NAME} (Minimal Wear)`)]
+    const p = plan(`name,price\n${NAME},5\n${NAME},6`, wears)
+    expect([p.writes, p.choices.length]).toEqual([[], 2])
+    expect(plan(`name,price\n${NAME},5\n${NAME},5`, wears).writes).toHaveLength(2)
+    expect(plan(`name,price\n${NAME},5`, wears).choices).toHaveLength(1)
   })
 
   it('refuses a file too large without telling you to split it', () => {

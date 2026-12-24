@@ -195,6 +195,6 @@ describe('linking a row to your inventory', () => {
     expect(html).toContain('<option value="" selected="">Not linked</option>')
     expect(html).toContain('float 0.5000 · Invented Knife')
     expect(form({})).not.toContain('Item in your inventory')
-    expect(form({ qty: 3 })).toContain('lower the quantity to 1')
+    expect(form({ qty: 3 })).toContain('lower the quantity to 1 and the total to the price of one')
   })
 })

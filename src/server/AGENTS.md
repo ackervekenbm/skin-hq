@@ -160,18 +160,21 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   currency, amounts as typed, a number per such line, `#n` for the nth copy; no
   dates or float). Lines and rows of one key
   without the number are interchangeable and paired by asset id, float, then
-  order (unsold and owned rows first). Only an explicit "same as" moves a key
+  order (unsold and owned rows first; not across differing floats or asset ids
+  unless one line and one row are left). Only an explicit "same as" moves a key
   (`saveImport` clears the keys it writes first). (A) a paired row only has NULL fields
   filled, never amounts, sale or `used`; if you edited it, its line is done.
   (B) a line without a pair, while unpaired rows carry its name (any wear) and
-  type, needs a choice: same as one of them (fills NULLs, gives the row the
-  line's key), new, or skip; a qty line that is several rows offers only new or
-  skip. A sale is never suggested onto an item still in the inventory. Exception: an asset the line names without doubt (id,
+  type, needs a choice: same as one of them of the line's quantity (fills NULLs, gives the row the
+  line's key), new, or skip; other quantities leave only new or skip. A sale is never suggested onto an item still in the inventory. Exception: an asset the line names without doubt (id,
   float, only copy, or float-less copies) whose row has a price and no key is
-  updated as price imports always did. The rest match by asset id, float (at the
+  updated as price imports always did (the line with the stored price first;
+  more lines than copies at several prices need a choice). The rest match by asset id, float (at the
   typed precision), then name (with a wear, else any wear), by themselves only
-  when which copy gets which row makes no difference and no row with the exact
-  name still waits for one of them. Everything else becomes a `PendingRow`;
+  when which copy gets which row makes no difference (copies are alike only
+  without a float and under one name) and no row with the exact name still waits
+  for one of them. A copy is suggested only when it is the line's one option,
+  no other line has it, and the line's float or id agrees. Everything else becomes a `PendingRow`;
   `apply()` validates the choices sent with a commit and `used` is never written
   without one. Preview and commit of `/api/purchases/import` run the same plan;
   a commit carries `check` (a hash of everything it could write and the whole

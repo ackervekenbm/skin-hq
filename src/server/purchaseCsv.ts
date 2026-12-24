@@ -604,16 +604,25 @@ export function planImport(
     const rank = (rows: LedgerRow[]) => (rows.some((l) => l.sold_cents != null) ? 2 : 0) + (rows.some((l) => l.assetid && owned.has(l.assetid)) ? 0 : 1)
     const left = [...groups].sort(([a, x], [b, y]) => rank(x) - rank(y) || a.localeCompare(b, 'en', { numeric: true }))
     const lines = work.filter((w) => w.base === base)
-    const take = (fits: (r: CsvPurchase, l: LedgerRow) => boolean) => {
+    const take = (fits: (r: CsvPurchase, rows: LedgerRow[]) => boolean) => {
       for (const w of lines) {
         if (w.key) continue
-        const at = left.findIndex(([, rows]) => rows.some((l) => fits(w.r, l)))
+        const at = left.findIndex(([, rows]) => fits(w.r, rows))
         if (at >= 0) pair(w, ...left.splice(at, 1)[0])
       }
     }
-    take((r, l) => r.assetid != null && l.assetid === r.assetid)
-    take((r, l) => floatFits(l.float_value, r.float))
-    take(() => true)
+    const sameId = (r: CsvPurchase, rows: LedgerRow[]) => rows.some((l) => l.assetid === r.assetid)
+    const sameFloat = (r: CsvPurchase, rows: LedgerRow[]) => rows.some((l) => floatFits(l.float_value, r.float))
+    take((r, rows) => r.assetid != null && sameId(r, rows))
+    take(sameFloat)
+    // By order, but not a line and a row that say they are different copies...
+    take(
+      (r, rows) =>
+        !(r.assetid != null && rows.some((l) => l.assetid) && !sameId(r, rows)) &&
+        !(r.float != null && rows.some((l) => hasFloat(l.float_value)) && !sameFloat(r, rows)),
+    )
+    // ...unless they are the only two left.
+    if (left.length === 1 && lines.filter((w) => !w.key).length === 1) take(() => true)
   }
   for (const w of work) {
     if (!w.key) {
@@ -686,18 +695,39 @@ export function planImport(
     const old = byAsset.get(c.assetid)
     return !claimedBy.has(c.assetid) && old?.bought_cents != null && !old.import_key
   }
-  const unsold = work.filter((w) => !w.r.kind && w.r.sold_cents == null)
+  /** Copies it makes no difference between: no float, and one and the same name. */
+  const alike = (copies: ItemRow[]) => copies.every((c) => !hasFloat(c.own_float)) && new Set(copies.map((c) => c.market_hash_name)).size <= 1
+  const priceOf = (r: CsvPurchase) => `${r.currency} ${r.paid_cents ?? r.total_cents! / r.qty}`
+  /** The priced rows' assets a line could mean. */
+  const reach = (r: CsvPurchase): ItemRow[] => {
+    const only = exact(r)
+    if (only && legacy(only)) return [only]
+    const cands = r.assetid || r.float ? [] : candidates(r.key)
+    return alike(cands) ? cands.filter(legacy) : []
+  }
+  const samePrice = (r: CsvPurchase, c: ItemRow) => {
+    const old = byAsset.get(c.assetid)!
+    const stored = r.currency === 'USD' ? old.bought_usd_cents : old.bought_cents
+    return stored != null && Math.abs(stored - (r.paid_cents ?? r.total_cents! / r.qty)) < 1
+  }
   // Asset ids before floats before names, so a name never takes what another line points at.
-  for (const w of [...unsold].sort((a, b) => Number(!a.r.assetid) - Number(!b.r.assetid) || Number(!a.r.float) - Number(!b.r.float))) {
-    const only = exact(w.r)
-    // Copies without a float are interchangeable: the old import filled them in asset id order.
-    const cands = w.r.assetid || w.r.float ? [] : candidates(w.r.key)
-    const alike = cands.every((c) => !hasFloat(c.own_float))
-    while (w.open.length) {
-      const next = only && legacy(only) ? only : alike ? cands.find(legacy) : undefined
-      if (!next) break
-      assign(w, next)
-    }
+  const unsold = work
+    .filter((w) => !w.r.kind && w.r.sold_cents == null)
+    .sort((a, b) => Number(!a.r.assetid) - Number(!b.r.assetid) || Number(!a.r.float) - Number(!b.r.float))
+  // The line with the stored price goes first: it is that row, whatever else competes for the copy.
+  for (const w of unsold) {
+    for (let next; w.open.length && (next = reach(w.r).find((c) => samePrice(w.r, c))); ) assign(w, next)
+  }
+  const pools = new Map(unsold.filter((w) => w.open.length).map((w) => [w, reach(w.r)]))
+  /** More lines than copies and several prices: none of them may overwrite a stored price by coming first. */
+  const contested = [...pools].filter(([, pool]) => {
+    const rivals = [...pools].filter(([, other]) => other.some((c) => pool.includes(c)))
+    const copies = new Set(rivals.flatMap(([, other]) => other))
+    return rivals.reduce((sum, [w]) => sum + w.open.length, 0) > copies.size && new Set(rivals.map(([w]) => priceOf(w.r))).size > 1
+  })
+  const blocked = new Set(contested.map(([w]) => w))
+  for (const w of pools.keys()) {
+    for (let next; !blocked.has(w) && w.open.length && (next = reach(w.r)[0]); ) assign(w, next)
   }
 
   // ----- Lines whose name is on the list already: you say which row, or that it is new -----
@@ -711,11 +741,15 @@ export function planImport(
         (r.key ? nameOf(l.name) === withoutWear(r.key) : l.assetid === r.assetid),
     )
 
-  /** Several copies that are separate rows on the list: one choice can't fill them all, so none of them is offered. */
-  const separate = (copies: number, same: LedgerRow[]): string | null =>
-    copies > 1 && same.length > 1 && !same.some((l) => l.qty === copies)
-      ? `it is on your list as ${same.length} separate rows: enter the sales there and choose Skip`
-      : null
+  /** Only a row of the line's own quantity can be the same: a sale is per copy, and is multiplied by the row's. */
+  const fitting = (copies: number, named: LedgerRow[]) => named.filter((l) => l.qty === copies)
+  const whyAsk = (copies: number, named: LedgerRow[]): string => {
+    if (fitting(copies, named).length) return 'a row with this name is on your list already'
+    if (copies > 1 && named.length > 1 && named.every((l) => l.qty === 1)) {
+      return `it is on your list as ${named.length} separate rows: enter the sales there and choose Skip`
+    }
+    return 'on your list with another quantity: change that row, then skip'
+  }
 
   const pending: Array<{ w: Work; nrs: number[]; cands: ItemRow[]; same: LedgerRow[] }> = []
   const leave = (w: Work, cands: ItemRow[], status: ImportStatus, reason: string, same: LedgerRow[] = []) => {
@@ -726,7 +760,7 @@ export function planImport(
   for (const w of work) {
     if (!w.open.length) continue
     const same = rowsFor(w.r)
-    if (same.length) leave(w, [], 'ambiguous', separate(w.open.length, same) ?? 'a row with this name is on your list already', same)
+    if (same.length) leave(w, [], 'ambiguous', whyAsk(w.open.length, same), same)
     // Sold and consumable rows are no item in your inventory: one list row, as is.
     else if (w.r.kind || w.r.sold_cents != null) {
       put(w, build(w, w.open, null, undefined), undefined)
@@ -768,22 +802,19 @@ export function planImport(
     else ask(w, cands, 'unmatched', cands.length ? `no copy with float ${float.value}` : `no item called "${key}"`)
   }
 
-  /** Lines whose pick would be a guess: several of them, several prices. */
-  const guess = new Set<Work>()
   // Exact names first, so a name without a wear only gets what they leave.
   for (const [key, rows] of [...groups].sort((a, b) => Number(!byKey.has(a[0])) - Number(!byKey.has(b[0])))) {
     const cands = candidates(key)
     const copies = cands.filter(free)
-    const prices = new Set(rows.map((w) => `${w.r.currency} ${w.r.paid_cents ?? w.r.total_cents! / w.r.qty}`))
+    const prices = new Set(rows.map((w) => priceOf(w.r)))
     const wanted = rows.reduce((sum, w) => sum + w.open.length, 0)
     // Which copy gets which row only matters when the copies and the prices differ.
     const fill =
-      copies.every((c) => !hasFloat(c.own_float)) ||
+      alike(copies) ||
       (!copies.some((c) => waiting.has(c.assetid)) &&
         ((rows.length === 1 && copies.length === 1) || (prices.size === 1 && wanted >= copies.length)))
     for (const w of rows) {
       if (copies.length && !fill) {
-        if (rows.length > 1 && prices.size > 1) guess.add(w)
         ask(w, cands, 'ambiguous', copies.length === 1 ? 'one copy, pick the row it is' : `${copies.length} copies, add the float`)
         continue
       }
@@ -809,55 +840,63 @@ export function planImport(
     sold_at: l.sold_at,
     status: statusOf(l, owned),
   })
-  /** An amount both know and that differs, or a row of another quantity. */
+  /** An amount both know and that differs. */
   const conflicts = (w: Work, nrs: number[], l: LedgerRow): boolean => {
     const amount = amountOf(w.r, nrs)
     const usd = w.r.currency === 'USD' && l.bought_usd_cents != null
     const bought = amount == null ? null : usd || w.r.currency !== 'USD' ? amount : ctx.euros(amount, w.r.paid_at ?? today).cents
     const stored = usd ? l.bought_usd_cents : l.bought_cents
     return (
-      l.qty !== nrs.length ||
       (bought != null && stored != null && bought !== stored) ||
       (w.r.sold_cents != null && l.sold_cents != null && w.r.sold_cents * nrs.length !== l.sold_cents)
     )
   }
 
-  const suggested = new Set<string>()
-  const open = pending.map(({ w, nrs, cands, same: named }) => {
+  // A new row still goes on the asset the line names without doubt, when your list has nothing on it.
+  const newRows = new Map<Work, ImportWrite>()
+  for (const { w, nrs, same } of pending) {
+    if (!same.length) continue
+    const item = w.r.kind || w.r.sold_cents != null || nrs.length > 1 ? undefined : exact(w.r)
+    const linked = item && !claimedBy.has(item.assetid) && !byAsset.has(item.assetid) ? item : null
+    if (linked) claimedBy.set(linked.assetid, w.r.line)
+    newRows.set(w, build(w, nrs, linked, undefined))
+  }
+  const offers = pending.map(({ nrs, cands }): ImportCopy[] =>
+    nrs.length === 1
+      ? cands.filter(free).map((c) => ({
+          assetid: c.assetid,
+          name: c.market_hash_name,
+          float_value: c.own_float,
+          paid_cents: byAsset.get(c.assetid)?.bought_cents ?? undefined,
+        }))
+      : [],
+  )
+
+  /** A copy only when nothing else it could be, and no other line could take it: a wrong price is worse than a question. */
+  const suggestCopy = (r: CsvPurchase, cands: ItemRow[], options: ImportCopy[]): ImportChoice | undefined => {
+    if (!r.name) return 'skip'
+    const missing = r.assetid ? !byId.has(r.assetid) : r.float != null && !cands.some((c) => floatFits(c.own_float, r.float))
+    if (missing) return 'check'
+    // "Used" only when the inventory was read and holds no copy at all.
+    if (!options.length) return ctx.synced && !cands.length ? 'used' : 'check'
+    const [only] = options
+    const fits = (!r.assetid || only.assetid === r.assetid) && (!r.float || floatFits(only.float_value, r.float))
+    const rivals = offers.filter((o) => o.some((c) => c.assetid === only.assetid)).length
+    return options.length === 1 && rivals === 1 && fits ? { assetid: only.assetid } : undefined
+  }
+
+  const open = pending.map(({ w, nrs, cands, same: named }, at) => {
     const { r } = w
-    const same = separate(nrs.length, named) ? [] : named
-    const copies = cands.filter(free)
-    const options: ImportCopy[] =
-      nrs.length === 1
-        ? copies.map((c) => ({
-            assetid: c.assetid,
-            name: c.market_hash_name,
-            float_value: c.own_float,
-            paid_cents: byAsset.get(c.assetid)?.bought_cents ?? undefined,
-          }))
-        : []
+    const same = fitting(nrs.length, named)
+    const options = offers[at]
     let suggest: ImportChoice | undefined
-    let add: ImportWrite
     if (named.length) {
       const alone = pending.filter((p) => p.same.length && p.w.r.kind === r.kind && withoutWear(p.w.r.key ?? '') === withoutWear(r.key ?? ''))
       // A sale is never suggested onto an item you still have.
       const kept = r.sold_cents != null && same[0]?.assetid != null && owned.has(same[0].assetid)
       if (same.length === 1 && alone.length === 1 && !kept && !conflicts(w, nrs, same[0])) suggest = { row: same[0].id }
-      // A new row still goes on the asset the line names without doubt, when your list has nothing on it.
-      const item = r.kind || r.sold_cents != null || nrs.length > 1 ? undefined : exact(r)
-      const linked = item && !claimedBy.has(item.assetid) && !byAsset.has(item.assetid) ? item : null
-      if (linked) claimedBy.set(linked.assetid, r.line)
-      add = build(w, nrs, linked, undefined)
-    } else {
-      const copy = options.find((o) => !suggested.has(o.assetid))
-      if (!r.name) suggest = 'skip'
-      else if (!guess.has(w)) {
-        if (copy) suggested.add(copy.assetid)
-        // "Used" only when the inventory was read and holds no copy at all.
-        suggest = copy ? { assetid: copy.assetid } : ctx.synced && !cands.length ? 'used' : 'check'
-      }
-      add = build(w, nrs, null, undefined)
-    }
+    } else suggest = suggestCopy(r, cands, options)
+    const add = newRows.get(w) ?? build(w, nrs, null, undefined)
     w.spent = plus(w.spent, add.paid_cents)
     w.sold = plus(w.sold, add.sold_cents)
     const row: PendingRow = {

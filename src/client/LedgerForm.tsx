@@ -126,7 +126,7 @@ export function LedgerForm({
           </label>
         )}
         {f.kind === 'item' && row && row.assetid == null && row.sold_cents == null && Number(f.qty) > 1 && (
-          <p className="hint">To link these to items in your inventory, lower the quantity to 1 and add the rest as separate rows.</p>
+          <p className="hint">To link these to items in your inventory, lower the quantity to 1 and the total to the price of one, and add the rest as separate rows.</p>
         )}
 
         <fieldset>
