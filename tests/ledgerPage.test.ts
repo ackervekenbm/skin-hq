@@ -10,7 +10,7 @@ import { LedgerPage, Totals } from '../src/client/LedgerPage'
 import { LedgerTable } from '../src/client/LedgerTable'
 import { SalesToConfirm } from '../src/client/SalesToConfirm'
 import type { ViewRow } from '../src/client/ledgerView'
-import { PurchaseEditor } from '../src/client/PurchaseEditor'
+import { PurchaseEditor, type Purchase } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/ImportPreview'
 import { acceptAll, choiceOf, linkLabel, questionsOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
 import { MATCHED_BY_PRICE, type ImportPreviewData, type PendingRow, type SteamSale } from '../src/shared/ledger'
@@ -105,8 +105,33 @@ describe('Buys & sales page', () => {
     const form = renderToStaticMarkup(
       createElement(LedgerForm, { row: rows[1], buys: [rows[2]], deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
     )
-    expect(form).toContain('Move the sale to that buy')
+    expect(form).toContain('Move the sale to it')
     expect(form).toContain('bought €0.50')
+  })
+
+  it('opens a price of 0 as not bought, and an empty price as unknown', () => {
+    const form = (r: ViewRow) => renderToStaticMarkup(createElement(LedgerForm, { row: r, deposits: [], eurUsd: 2, onDone: noop, onClose: noop }))
+    const free = form(row({ bought_cents: 0, source: 'Case', bought_at: '2026-05-12' }))
+    expect(free).toContain('aria-pressed="true">Didn&#x27;t buy it')
+    expect(free).toContain('aria-pressed="true">Case')
+    expect(free).toContain('aria-label="Date you got it"')
+    expect(free).not.toContain('Total paid')
+    expect(free).not.toContain('type="date"')
+    expect(form(row({ bought_cents: null }))).toContain('aria-pressed="true">Bought it')
+    // A consumable at 0 is a price like any other.
+    const used = form(row({ kind: 'consumable', bought_cents: 0 }))
+    expect(used).not.toContain('How you got it')
+    expect(used).toContain('value="0.00"')
+  })
+
+  it('shows the price in the item detail, a 0 as not bought', () => {
+    const box = (purchase: Purchase | null) =>
+      renderToStaticMarkup(createElement(PurchaseEditor, { item: { assetid: '1', prices: {}, purchase }, onSaved: noop }))
+    const paid = { paid_cents: 4218, paid_usd_cents: 4820, paid_at: '2026-05-12', source: 'CSFloat', notes: null }
+    expect(box(paid)).toContain('Paid €42.18 ($48.20)')
+    expect(box(paid)).toContain('12 May 2026, from CSFloat')
+    expect(box({ ...paid, paid_cents: 0, paid_usd_cents: undefined, source: 'Armory Pass' })).toContain('Not bought, from Armory Pass')
+    expect(box(null)).toContain('Add buy price')
   })
 
   it('keeps all seven totals, signed', () => {
@@ -120,7 +145,7 @@ describe('Buys & sales page', () => {
   it('opens a dollar row in dollars, with euros only when they were typed', () => {
     const form = (r: ViewRow | null) => renderToStaticMarkup(createElement(LedgerForm, { row: r, deposits: [], eurUsd: 2, onDone: noop, onClose: noop }))
     const converted = form(row({ bought_cents: 900, bought_usd_cents: 1000, bought_rate_source: 'deposit' }))
-    expect(converted).toContain('Total paid in $')
+    expect(converted).toContain('aria-label="Total paid, in dollars"')
     expect(converted).toContain('value="10.00"')
     expect(converted).toContain('About €5.00')
     expect(converted).not.toContain('value="9.00"')

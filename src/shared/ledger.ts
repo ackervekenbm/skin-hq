@@ -163,6 +163,9 @@ export interface ImportResult extends ImportPreviewData {
   committed: number
 }
 
+/** Where an item you didn't buy came from: its buy price is 0 and this is its source. */
+export const NOT_BOUGHT = ['Armory Pass', 'Case', 'Trade-up', 'Drop']
+
 /** The last deposit on or before `date`; the newest entry wins on the same day. */
 export function depositFor(deposits: Deposit[], date: string): Deposit | null {
   let best: Deposit | null = null

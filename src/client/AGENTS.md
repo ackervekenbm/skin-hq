@@ -37,6 +37,8 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
 - Footer order: destructive action or summary left, Cancel, then the one filled button. One filled button per view.
 - "One of several" (filters, views, currency) is `.seg` with `aria-pressed`, never a filled button.
 - Fields come from `Fields.tsx`: visible label above, 38px box, currency inside the box. No placeholder as a label.
+  `.form-grid` (six columns: `half`, `full`, `sixth`, `money`, `phone-full`) lays forms out. A form is `noValidate`: `firstInvalid` and `ledgerBody` name the field, which is focused and marked, with the message above the buttons.
+- A price of 0 on an item is "not bought" (`gotOf`/`gotSource`, `HowYouGotIt` and `CameFrom`, `NOT_BOUGHT`): the typed price stays in state, the save sends 0 euros and no dollars. An empty price is unknown, never 0.
 - Dates: show with `formatDay`, type with `DateField`. Never `type="date"` or `toLocaleDateString([])`.
 - Amounts and floats in tables: right-aligned, tabular figures, no wrapping; unknown is a muted dash.
 - Up to about eight answers: show them as options, not in a select. Say why an option is disabled.

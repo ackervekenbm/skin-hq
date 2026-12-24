@@ -1,11 +1,12 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // All rights reserved.
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { postJson } from './api'
-import { CurrencySwitch, type Currency } from './Fields'
+import { CameFrom, DateField, Field, HowYouGotIt, MoneyField, type Currency } from './Fields'
 import { centsToEuros, formatEuro, formatPnl, formatUsd, paidToCents, type GridPrice } from './format'
-import { formatDay, switchCurrency, typedCents } from './ledgerView'
+import { firstInvalid, formatDay, gotOf, gotSource, NOT_BOUGHT_HINT, switchCurrency, typedCents } from './ledgerView'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 
 export interface Purchase {
@@ -33,8 +34,22 @@ export function PurchaseEditor({
   const [date, setDate] = useState('')
   const [source, setSource] = useState('')
   const [notes, setNotes] = useState('')
+  const [got, setGot] = useState(() => gotOf())
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null)
+  const errorId = useId()
+  const bad = (field: string) => (problem?.field === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})
+  // Closing the form drops the focus: give it back to the button that opened it.
+  const [closed, setClosed] = useState(false)
+  const backHere = (button: HTMLButtonElement | null) => {
+    if (!button || !closed) return
+    setClosed(false)
+    button.focus()
+  }
+  const close = () => {
+    setEditing(false)
+    setClosed(true)
+  }
 
   const best = bestFromPrices(item.prices)
 
@@ -47,139 +62,171 @@ export function PurchaseEditor({
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
     setNotes(purchase?.notes ?? item.purchase_notes ?? '')
-    setError(null)
+    setGot(gotOf(purchase?.paid_cents, paidUsd, purchase?.source))
+    setProblem(null)
     setEditing(true)
   }
 
   const send = async (body: Record<string, unknown>) => {
+    const pressed = document.activeElement as HTMLElement | null
     setBusy(true)
-    setError(null)
+    setProblem(null)
     try {
       await postJson('/api/purchase', { assetid: item.assetid, ...body })
-      setEditing(false)
+      setBusy(false)
+      close()
       onSaved()
     } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
+      flushSync(() => {
+        setProblem({ text: (err as Error).message })
+        setBusy(false)
+      })
+      pressed?.focus()
     }
   }
 
-  const save = () => {
+  const save = (form: HTMLFormElement) => {
+    const refuse = (field: string, text: string) => {
+      flushSync(() => setProblem({ text, field }))
+      ;(form.elements.namedItem(field) as HTMLElement | null)?.focus()
+    }
+    const invalid = firstInvalid(form)
+    if (invalid) return refuse(invalid.field.name, invalid.text)
     const rest = { paid_at: date || null, source, notes }
+    if (got.notBought) return void send({ ...rest, paid_cents: 0, source: gotSource(got) })
     const cents = paidToCents(price)
     if (currency === 'usd') {
       const dollars = typedCents(usd)
       if (dollars == null || (price.trim() && cents == null)) {
-        setError('Type the price you paid in dollars, like 12.50. Euros are optional.')
-        return
+        return refuse(dollars == null ? 'usd' : 'eur', 'Type the price you paid in dollars, like 12.50. Euros are optional.')
       }
-      void send({ paid_usd_cents: dollars, paid_cents: cents ?? undefined, ...rest })
-      return
+      return void send({ paid_usd_cents: dollars, paid_cents: cents ?? undefined, ...rest })
     }
-    if (cents == null) {
-      setError('Type the price you paid in euros, like 12,50.')
-      return
-    }
+    if (cents == null) return refuse('eur', 'Type the price you paid in euros, like 12,50.')
     void send({ paid_cents: cents, ...rest })
   }
 
   if (!editing) {
+    const shownNotes = purchase?.notes ?? item.purchase_notes
+    const notBought = purchase?.paid_cents === 0
+    const paidAt = purchase?.paid_at ? formatDay(purchase.paid_at) : null
+    const from = !notBought && purchase?.source ? `from ${purchase.source}` : null
     return (
       <div className="purchase">
-        <div className="detail-refresh">
-          <span className="muted">
-            {purchase ? (
-              <>
-                {purchase.paid_cents === 0
-                  ? `Not bought${purchase.source ? `, from ${purchase.source}` : ''}`
-                  : `Paid ${formatEuro(purchase.paid_cents)}`}
-                {purchase.paid_cents !== 0 && purchase.paid_usd_cents != null && ` (${formatUsd(purchase.paid_usd_cents)})`}
-                {purchase.paid_at && ` · ${formatDay(purchase.paid_at)}`}
-                {purchase.paid_cents !== 0 && purchase.source && ` · ${purchase.source}`}
+        <div className="purchase-line">
+          {purchase ? (
+            <>
+              <div>
+                <strong>
+                  {notBought
+                    ? `Not bought${purchase.source ? `, from ${purchase.source}` : ''}`
+                    : `Paid ${formatEuro(purchase.paid_cents)}${purchase.paid_usd_cents != null ? ` (${formatUsd(purchase.paid_usd_cents)})` : ''}`}
+                </strong>
+                <span className="ledger-sub">{[paidAt, from].filter(Boolean).join(', ')}</span>
+              </div>
+              <div className="pnl">
                 {best ? (
                   <>
-                    {' — P&L '}
-                    <span className={best.net_cents < purchase.paid_cents ? 'pnl-neg' : 'pnl-pos'} title="What the best venue nets after its seller fee, minus what you paid">
+                    <strong className={best.net_cents < purchase.paid_cents ? 'pnl-neg' : 'pnl-pos'} title="What the best venue nets after its seller fee, minus what you paid">
                       {formatPnl(best.net_cents - purchase.paid_cents, purchase.paid_cents)}
-                    </span>
-                    {` vs ${VENUE_LABEL[best.venue]}`}
+                    </strong>
+                    <span className="ledger-sub">if sold on {VENUE_LABEL[best.venue]}</span>
                   </>
                 ) : (
-                  ' — no price yet'
+                  <span className="ledger-sub">no price yet</span>
                 )}
-              </>
-            ) : (
-              'No purchase price'
-            )}
-          </span>
-          <button className="btn btn-ghost btn-sm" onClick={open}>
-            {purchase ? 'Edit' : 'Add purchase price'}
+              </div>
+            </>
+          ) : (
+            <span className="muted">No buy price yet</span>
+          )}
+          <button type="button" ref={backHere} className="btn btn-ghost btn-sm" aria-label={purchase ? 'Edit the buy price' : undefined} onClick={open}>
+            {purchase ? 'Edit' : 'Add buy price'}
           </button>
         </div>
-        {(purchase?.notes ?? item.purchase_notes) && <p className="muted purchase-notes">{purchase?.notes ?? item.purchase_notes}</p>}
+        {shownNotes && <p className="purchase-note">{shownNotes}</p>}
       </div>
     )
   }
 
+  const half = currency === 'usd' && !got.notBought ? 'half' : ''
   return (
     <form
-      className="purchase purchase-form"
+      className="purchase"
+      noValidate
+      onChange={() => setProblem(null)}
       onSubmit={(e) => {
         e.preventDefault()
-        save()
+        save(e.currentTarget)
       }}
     >
-      <CurrencySwitch
-        value={currency}
-        onChange={(to) => {
-          const next = switchCurrency({ currency, usd, eur: price }, to)
-          setCurrency(next.currency)
-          setUsd(next.usd)
-          setPrice(next.eur)
-        }}
-      />
-      {currency === 'usd' && (
-        <div className="sell-row">
-          <input value={usd} onChange={(e) => setUsd(e.target.value)} placeholder="Paid in $" inputMode="decimal" aria-label="Price you paid in dollars" />
-        </div>
-      )}
-      <div className="sell-row">
-        <input
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          placeholder={currency === 'usd' ? 'In € (optional)' : 'Paid in €'}
-          inputMode="decimal"
-          aria-label={currency === 'usd' ? 'What that was in euros, if you know it' : 'Price you paid in euros'}
-          autoFocus
+      <div className="form-grid">
+        <HowYouGotIt notBought={got.notBought} onNotBought={(notBought) => setGot({ ...got, notBought })} />
+        {got.notBought ? (
+          <CameFrom got={got.got} other={got.other} onChange={(patch) => setGot({ ...got, ...patch })} />
+        ) : (
+          <>
+            <MoneyField
+              label="Paid"
+              cls={`${half} money`}
+              name={currency === 'usd' ? 'usd' : 'eur'}
+              autoFocus
+              currency={currency}
+              onCurrency={(to) => {
+                const next = switchCurrency({ currency, usd, eur: price }, to)
+                setCurrency(next.currency)
+                setUsd(next.usd)
+                setPrice(next.eur)
+              }}
+              value={currency === 'usd' ? usd : price}
+              onText={currency === 'usd' ? setUsd : setPrice}
+              {...bad(currency)}
+            />
+            {currency === 'usd' && (
+              <Field label="In euros, only if you know it" cls="half money" name="eur" prefix="€" placeholder="0,00" inputMode="decimal" value={price} onText={setPrice} {...bad('eur')} />
+            )}
+          </>
+        )}
+        <DateField
+          key="date"
+          label={got.notBought ? 'Date you got it' : 'Date'}
+          aria-label={got.notBought ? 'Date you got it' : 'Date bought'}
+          cls={half}
+          name="date"
+          value={date}
+          onValue={setDate}
+          invalid={problem?.field === 'date'}
+          errorId={problem?.field === 'date' ? errorId : undefined}
         />
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date bought" />
+        {!got.notBought && <Field label="From" aria-label="From, where you bought it" cls={half} maxLength={100} value={source} onText={setSource} />}
+        {got.notBought && <p className="hint full">{NOT_BOUGHT_HINT}</p>}
+        <Field label="Notes" cls="full" maxLength={500} value={notes} onText={setNotes} />
       </div>
-      <div className="sell-row">
-        <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Source (Skinport, trade, drop…)" maxLength={100} aria-label="Source" />
-      </div>
-      <div className="sell-row">
-        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" maxLength={500} aria-label="Notes" />
-      </div>
-      {error && <p className="hint hint-err">{error}</p>}
-      <div className="sell-row">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-          Save
-        </button>
-        {purchase && (
+      {problem && (
+        <p id={errorId} className="form-line form-line-err" role="alert">
+          {problem.text}
+        </p>
+      )}
+      <div className="dlg-actions">
+        {purchase ? (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-danger"
             disabled={busy}
             onClick={() => {
               if (window.confirm('Clear the purchase price of this item?')) void send({ paid_cents: null })
             }}
           >
-            Clear
+            Clear price
           </button>
+        ) : (
+          <span />
         )}
-        <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setEditing(false)}>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={close}>
           Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>

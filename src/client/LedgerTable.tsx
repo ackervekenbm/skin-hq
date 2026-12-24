@@ -33,7 +33,7 @@ const COLUMNS: Array<{ key: SortKey; label: string; num?: boolean }> = [
 /** A cell's class: figures to the right, and a dash (or nothing on a phone) when it is empty. */
 const cell = (empty: boolean, num = false) => [num && 'num', empty && 'ledger-empty'].filter(Boolean).join(' ') || undefined
 
-function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; onEdit: () => void; onConfirm: (id: number) => void }) {
+function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; onEdit: (toBought?: boolean) => void; onConfirm: (id: number) => void }) {
   const probable = isUnconfirmed(row)
   const notBought = isNotBought(row)
   const addBuy = row.bought_cents == null && row.sold_cents != null && !probable
@@ -44,7 +44,7 @@ function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; on
   return (
     <tr role="row">
       <td role="cell" className="ledger-item">
-        <button type="button" className="ledger-name" onClick={onEdit}>
+        <button type="button" className="ledger-name" onClick={() => onEdit()}>
           {row.name}
         </button>
         <span className={row.status === 'check' ? 'ledger-sub todo' : 'ledger-sub'}>
@@ -57,7 +57,7 @@ function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; on
       </td>
       <td role="cell" data-label="Bought" className={cell(row.bought_cents == null && !addBuy, true)}>
         {addBuy ? (
-          <button type="button" className="link-btn" aria-label={`Add the buy of ${row.name}`} onClick={onEdit}>
+          <button type="button" className="link-btn" aria-label={`Add the buy of ${row.name}`} onClick={() => onEdit(true)}>
             {linkRows(row, all, false).length ? 'Add or link buy' : 'Add buy price'}
           </button>
         ) : notBought ? (
@@ -99,7 +99,7 @@ function Row({ row, all, onEdit, onConfirm }: { row: ViewRow; all: ViewRow[]; on
         </div>
       </td>
       <td role="cell" className="acts">
-        <button type="button" className="btn btn-icon icon-btn" title="Edit" aria-label={`Edit ${row.name}`} onClick={onEdit}>
+        <button type="button" className="btn btn-icon icon-btn" title="Edit" aria-label={`Edit ${row.name}`} onClick={() => onEdit()}>
           <PencilIcon />
         </button>
       </td>
@@ -120,7 +120,8 @@ export function LedgerTable({
   all?: ViewRow[]
   sort: Sort
   onSort: (s: Sort) => void
-  onEdit: (row: ViewRow) => void
+  /** `toBought`: opened from "Add buy price". */
+  onEdit: (row: ViewRow, toBought?: boolean) => void
   onConfirm: (id: number) => void
 }) {
   return (
@@ -152,7 +153,7 @@ export function LedgerTable({
         </thead>
         <tbody role="rowgroup">
           {rows.map((r) => (
-            <Row key={r.id} row={r} all={all} onEdit={() => onEdit(r)} onConfirm={onConfirm} />
+            <Row key={r.id} row={r} all={all} onEdit={(toBought) => onEdit(r, toBought)} onConfirm={onConfirm} />
           ))}
         </tbody>
       </table>

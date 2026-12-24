@@ -2,7 +2,7 @@
 // All rights reserved.
 
 import { describe, expect, it } from 'vitest'
-import { estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
+import { gotOf, estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'
 import type { ImportPreviewData, PendingRow } from '../src/shared/ledger'
 
 const row = (id: number, over: Partial<ViewRow>): ViewRow =>
@@ -88,7 +88,7 @@ describe('the form', () => {
 
   it('refuses to save a dollar row switched to euro without an amount', () => {
     const dollarRow = row(1, { bought_usd_cents: 1000 })
-    expect(ledgerBody(fields, dollarRow)).toEqual({ error: 'Type the euro amount, or switch back to dollar.' })
+    expect(ledgerBody(fields, dollarRow)).toEqual({ error: 'Type the euro amount, or switch back to dollar.', field: 'eur' })
     expect(ledgerBody({ ...fields, eur: '9' }, dollarRow)).toMatchObject({ body: { bought_cents: 900, bought_usd_cents: null } })
     expect(ledgerBody(fields, null)).toMatchObject({ body: { bought_cents: null } })
   })
@@ -169,5 +169,33 @@ describe('a refused import', () => {
     expect(refreshedMessage('Changed.', [])).toBe(base)
     expect(refreshedMessage('Changed.', [7])).toBe(`${base} Your choice for line 7 no longer applies.`)
     expect(refreshedMessage('Changed.', [7, 8, 9])).toBe(`${base} Your choice for lines 7, 8 and 9 no longer applies.`)
+  })
+})
+
+describe('items you did not buy', () => {
+  const typed = { name: 'Invented Knife', kind: 'item' as const, qty: '1', float: '', currency: 'usd' as const, usd: '12.50', eur: '', boughtAt: '2026-05-01', source: 'Skinport', sold: '', soldAt: '', soldOn: '', used: false, notes: '' }
+
+  it('opens a price of 0 as not bought, and an empty or dollar price as bought', () => {
+    expect(gotOf(0, null, 'Case')).toEqual({ notBought: true, got: 'Case', other: '' })
+    expect(gotOf(0, null, 'A gift')).toEqual({ notBought: true, got: 'Other', other: 'A gift' })
+    expect(gotOf(null, null, null).notBought).toBe(false)
+    expect(gotOf(0, 500, null).notBought).toBe(false)
+  })
+
+  it('sends 0 euros, no dollars and the choice as source, and leaves what was typed', () => {
+    const free = { ...typed, notBought: true, got: 'Armory Pass', other: '' }
+    const result = ledgerBody(free, null)
+    expect(result).toMatchObject({ body: { bought_cents: 0, bought_usd_cents: null, source: 'Armory Pass' } })
+    expect(free).toMatchObject({ usd: '12.50', source: 'Skinport' })
+    expect(ledgerBody({ ...free, got: 'Other', other: 'A gift' }, null)).toMatchObject({ body: { source: 'A gift' } })
+    // Switched back, or a consumable: the typed price again.
+    expect(ledgerBody({ ...free, notBought: false }, null)).toMatchObject({ body: { bought_usd_cents: 1250, source: 'Skinport' } })
+    expect(ledgerBody({ ...free, kind: 'consumable' }, null)).toMatchObject({ body: { bought_usd_cents: 1250 } })
+  })
+
+  it('names the field an amount error is about', () => {
+    expect(ledgerBody({ ...typed, usd: 'x' }, null)).toMatchObject({ field: 'usd' })
+    expect(ledgerBody({ ...typed, sold: 'x' }, null)).toMatchObject({ field: 'sold' })
+    expect(ledgerBody({ ...typed, float: '2' }, null)).toMatchObject({ field: 'float' })
   })
 })

@@ -4,7 +4,7 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource, type SteamSale } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource, type SteamSale, NOT_BOUGHT } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Fields'
 import { formatEuro, formatFloat, formatPnl, paidToCents } from './format'
@@ -272,10 +272,26 @@ export interface LedgerFields {
   notes: string
   /** '' is not linked. */
   assetid?: string
+  /** "Didn't buy it": `got` (with 'Other': `other`) is then where it came from. The price fields keep what was typed. */
+  notBought?: boolean
+  got?: string
+  other?: string
 }
 
+/** How the form opens: a price of 0 without dollars is an item you didn't buy. */
+export function gotOf(cents?: number | null, usdCents?: number | null, source?: string | null): { notBought: boolean; got: string; other: string } {
+  const notBought = cents === 0 && !usdCents
+  const known = NOT_BOUGHT.includes(source ?? '')
+  return { notBought, got: known ? source! : 'Other', other: notBought && !known ? (source ?? '') : '' }
+}
+
+export const NOT_BOUGHT_HINT = 'Costs €0 here: a pass, a case or traded-up skins are on your list as their own spending.'
+
+export const gotSource = (f: { got?: string; other?: string }): string => (f.got === 'Other' ? f.other : f.got) ?? ''
+
 /** The body POST /api/ledger gets for what the form holds, or what is wrong with it. */
-export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: string } | { body: Record<string, unknown> } {
+export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: string; field: string } | { body: Record<string, unknown> } {
+  if (f.kind === 'item' && f.notBought) f = { ...f, currency: 'eur', eur: '0', source: gotSource(f) }
   // '' is "unknown" (null); anything else has to be an amount.
   const read = (text: string) => (text.trim() ? typedCents(text) : null)
   const bought = read(f.eur)
@@ -283,14 +299,15 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
   const sold = read(f.sold)
   const float = f.float.trim() ? Number(f.float.trim().replace(',', '.')) : null
   if ((f.eur.trim() && bought == null) || (f.sold.trim() && sold == null) || (f.currency === 'usd' && f.usd.trim() && dollars == null)) {
-    return { error: 'Type amounts like 12,50.' }
+    const field = f.eur.trim() && bought == null ? 'eur' : f.sold.trim() && sold == null ? 'sold' : 'usd'
+    return { error: 'Type amounts like 12,50.', field }
   }
-  if (f.currency === 'usd' && dollars == null && bought != null) return { error: 'Fill in the dollar amount, or switch to euro.' }
+  if (f.currency === 'usd' && dollars == null && bought != null) return { error: 'Fill in the dollar amount, or switch to euro.', field: 'usd' }
   // Saving this would silently drop the price of a dollar buy.
   if (f.currency === 'eur' && bought == null && row?.bought_usd_cents != null) {
-    return { error: 'Type the euro amount, or switch back to dollar.' }
+    return { error: 'Type the euro amount, or switch back to dollar.', field: 'eur' }
   }
-  if (float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.' }
+  if (float != null && !(float >= 0 && float <= 1)) return { error: 'A float is a number between 0 and 1, like 0,1534.', field: 'float' }
   return {
     body: {
       id: row?.id,
@@ -374,4 +391,10 @@ export function refreshedMessage(reason: string, lost: number[] = []): string {
   if (!lost.length) return message
   const lines = lost.length === 1 ? `line ${lost[0]}` : `lines ${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}`
   return `${message} Your choice for ${lines} no longer applies.`
+}
+
+/** The first field the browser would refuse, and what to say about it. */
+export function firstInvalid(form: HTMLFormElement): { field: HTMLInputElement; text: string } | null {
+  const field = form.querySelector<HTMLInputElement>('input:invalid:not(.date-native), select:invalid')
+  return field && { field, text: `${field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent}: ${field.validationMessage}` }
 }

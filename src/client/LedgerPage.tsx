@@ -65,6 +65,8 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   const [sort, setSort] = useState<Sort>({ key: 'date', desc: true })
   // The row being edited, 'new' for the add form, null when no dialog is open.
   const [editing, setEditing] = useState<ViewRow | 'new' | null>(null)
+  // The dialog was opened to add a buy price: it starts at Bought.
+  const [atBought, setAtBought] = useState(false)
   const [depositsOpen, setDepositsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
 
@@ -275,7 +277,11 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
               </button>
             </div>
           ) : (
-            <LedgerTable rows={rows} all={data.rows} sort={sort} onSort={setSort} onEdit={setEditing} onConfirm={toQuestion} />
+            <LedgerTable rows={rows} all={data.rows} sort={sort} onSort={setSort} onEdit={(row, toBought) => {
+              // With buys to link, the question about them comes first.
+              setAtBought(!!toBought && !linkRows(row, data.rows, false).length)
+              setEditing(row)
+            }} onConfirm={toQuestion} />
           )}
         </>
       )}
@@ -290,6 +296,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           buys={editing === 'new' ? [] : linkRows(editing, data.rows, false)}
           deposits={data.deposits}
           eurUsd={data.eur_usd}
+          atBought={atBought}
           onDone={() => {
             setEditing(null)
             reload()
