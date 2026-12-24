@@ -582,11 +582,11 @@ describe('buys and sales rows', () => {
     expect(p.apply({ 2: { row: 1 } })).toMatchObject([{ id: 1, sold_cents: 300 }])
   })
 
-  it('suggests no sold row for a buy while a copy of that name is free in your inventory', () => {
+  it('puts an unsold buy on the copy you still have, not on a sold row', () => {
     const list = [listRow({ name: SKIN, sold_cents: 700, sold_ref: 'T1', origin: 'auto' })]
     const p = plan(`name,price\n${NAME},5`, copies(1), [], list)
-    expect(p.choices[0]).toMatchObject({ same: [{ id: 1 }] })
-    expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.choices).toEqual([])
+    expect(p.writes).toMatchObject([{ assetid: '1', paid_cents: 500 }])
     // Without a copy left, that sale is what the buy belongs to.
     expect(plan(`name,price\n${NAME},5`, [], [], list).choices[0].suggest).toEqual({ row: 1 })
   })
@@ -717,15 +717,15 @@ describe('as many buys as copies of one skin', () => {
   const lines = (...prices: string[]) => `name,price,currency,qty\n${prices.map((p) => `${SKIN},${p}`).join('\n')}`
   const matched = (p: ReturnType<typeof plan>) => p.writes.map((w) => [w.assetid, w.paid_cents]).sort()
 
-  it('gives the highest price to the highest float, and so on down', () => {
+  it('gives the highest price to the lowest float, and so on', () => {
     const p = plan(lines('7', '19', '8'), copies(3))
     expect(p.choices).toEqual([])
-    expect(matched(p)).toEqual([['1', 700], ['2', 800], ['3', 1900]])
+    expect(matched(p)).toEqual([['1', 1900], ['2', 800], ['3', 700]])
     expect(p.rows[0].reason).toBe('matched by price and float')
   })
 
   it('compares dollars in euros and counts a quantity as copies', () => {
-    expect(matched(plan(lines('10,USD', '6,EUR,2'), copies(3)))).toEqual([['1', 500], ['2', 600], ['3', 600]])
+    expect(matched(plan(lines('10,USD', '6,EUR,2'), copies(3)))).toEqual([['1', 600], ['2', 600], ['3', 500]])
   })
 
   it('still asks with another number of copies, or one without a float', () => {
@@ -741,10 +741,19 @@ describe('as many buys as copies of one skin', () => {
     it('counts it as one of the copies and gives it a buy price', () => {
       const p = plan(lines('7', '19', '8'), copies(2), [], [sale()])
       expect(p.choices).toEqual([])
-      expect(matched(p)).toEqual([['1', 700], ['2', 1900], ['9', 800]])
+      expect(matched(p)).toEqual([['1', 1900], ['2', 700], ['9', 800]])
       expect(p.writes.find((w) => w.assetid === '9')).toMatchObject({ id: 9, origin: 'auto' })
       const again = plan(lines('7', '19', '8'), copies(2), [], saved(p, [sale()]))
       expect([again.writes, again.choices]).toEqual([[], []])
+    })
+
+    it('leaves a sold copy you never bought alone when the buys fit the copies you still have', () => {
+      for (const l of [sale(), sale({ bought_cents: 0, origin: 'manual' })]) {
+        const p = plan(lines('7', '19'), copies(2), [], [l])
+        expect(p.choices).toEqual([])
+        expect(matched(p)).toEqual([['1', 1900], ['2', 700]])
+      }
+      expect(matched(plan(lines('7'), copies(1), [], [sale()]))).toEqual([['1', 700]])
     })
 
     it('asks when the file may hold that sale, when it is unconfirmed or priced, or the count differs', () => {
@@ -753,7 +762,7 @@ describe('as many buys as copies of one skin', () => {
       expect(asked(`${csv}\n${SKIN},5,29`, sale())).toBe(4)
       expect(asked(csv, sale({ sold_state: 'probable' }))).toBe(3)
       expect(asked(csv, sale({ bought_cents: 500 }))).toBe(3)
-      expect(asked(csv, sale(), 3)).toBe(3)
+      expect(asked(csv, sale(), 4)).toBe(3)
     })
   })
 
@@ -762,5 +771,39 @@ describe('as many buys as copies of one skin', () => {
     const again = plan(lines('7', '19', '8'), copies(3), [], list)
     expect(again.writes).toEqual([])
     expect(again.choices).toEqual([])
+  })
+})
+
+describe('a sheet that is wrong about StatTrak', () => {
+  const PLAIN = 'Testgun | Invented Finish'
+  const ST = `StatTrak™ ${PLAIN} (Field-Tested)`
+  const ctx = { synced: true }
+
+  it('offers the StatTrak copy, never by itself and not as used', () => {
+    const p = plan(`name,price\n${PLAIN},5`, [item('1', ST, 0.2)], [], [], ctx)
+    expect(p.writes).toEqual([])
+    expect(p.rows[0]).toMatchObject({ status: 'unmatched', reason: 'you only have it as StatTrak™' })
+    expect(p.choices[0].options).toMatchObject([{ assetid: '1', name: ST }])
+    expect(p.choices[0].suggest).toBeUndefined()
+    expect(p.apply({ 2: { assetid: '1' } })).toMatchObject([{ assetid: '1', market_hash_name: ST, paid_cents: 500 }])
+  })
+
+  it('offers the plain copy for a StatTrak line', () => {
+    const p = plan(`name,price\nStatTrak ${PLAIN},5`, [item('1', `${PLAIN} (Field-Tested)`, 0.2)], [], [], ctx)
+    expect(p.rows[0].reason).toBe('you only have it without StatTrak™')
+    expect(p.choices[0].options).toHaveLength(1)
+    expect(p.choices[0].suggest).toBeUndefined()
+  })
+
+  it('leaves a copy another line names exactly to that line', () => {
+    const p = plan(`name,price\n${PLAIN},5\nStatTrak ${PLAIN},7`, [item('1', ST, 0.2)], [], [], ctx)
+    expect(p.writes).toMatchObject([{ assetid: '1', paid_cents: 700 }])
+    expect(p.choices).toMatchObject([{ line: 2, options: [], suggest: 'used' }])
+  })
+
+  it('offers both versions when the exact ones run short', () => {
+    const p = plan(`name,price\n${PLAIN},5\n${PLAIN},6`, [item('1', `${PLAIN} (Field-Tested)`, 0.1), item('2', ST, 0.2)], [], [], ctx)
+    expect(p.choices.map((c) => c.options.map((o) => o.assetid))).toEqual([['1', '2'], ['1', '2']])
+    expect(p.choices.every((c) => c.suggest === undefined)).toBe(true)
   })
 })

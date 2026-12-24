@@ -473,6 +473,9 @@ export function planImport(
   }
   /** Today's exact match first; a name without a wear then takes any wear. */
   const candidates = (key: string | null): ItemRow[] => (key == null ? [] : (byKey.get(key) ?? byWearless.get(key) ?? []))
+  /** The same skin with or without StatTrak: sheets get that wrong, so it is offered, never matched. */
+  const otherVersion = (key: string | null): ItemRow[] =>
+    key == null ? [] : candidates(key.startsWith('stattrak ') ? key.slice('stattrak '.length) : `stattrak ${key}`)
   const byAsset = new Map(ledger.flatMap((l) => (l.assetid ? [[l.assetid, l] as const] : [])))
   const isSold = (assetid: string) => byAsset.get(assetid)?.sold_cents != null
   const owned = new Set(byId.keys())
@@ -762,9 +765,9 @@ export function planImport(
     pending.push({ w, nrs: w.open, cands, same })
     w.open = []
   }
-  /** One buy per copy: the highest price goes to the highest float, and so on down. */
+  /** One buy per copy: the highest price goes to the lowest float (the least worn), and so on. */
   const byPrice = (lines: Work[], slots: Array<{ float: number; take: (w: Work) => void }>) => {
-    slots.sort((a, b) => b.float - a.float)
+    slots.sort((a, b) => a.float - b.float)
     for (const w of [...lines].sort((a, b) => euroPrice(b.r) - euroPrice(a.r))) {
       while (w.open.length) slots.shift()!.take(w)
       for (const c of w.copies) c.reason ??= 'matched by price and float'
@@ -773,24 +776,29 @@ export function planImport(
   const itemSlot = (c: ItemRow) => ({ float: c.own_float!, take: (w: Work) => assign(w, c) })
   const copiesOf = (lines: Work[]) => lines.reduce((sum, w) => sum + w.open.length, 0)
 
-  // A copy a market sold for you, still without a buy price, is one of the copies the file's buys are for.
+  // Market sales of the same skin: the file's buys are for the copies you still have, or for those and the sold ones without a buy price.
   for (const key of new Set(unsold.filter((w) => w.open.length).map((w) => w.r.key))) {
     if (!key) continue
-    const lines = unsold.filter((w) => w.open.length && w.r.key && withoutWear(w.r.key) === withoutWear(key))
+    const ofSkin = (w: Work) => w.open.length > 0 && w.r.key != null && withoutWear(w.r.key) === withoutWear(key)
+    const lines = unsold.filter(ofSkin)
     if (!lines.length || lines.some((w) => w.r.key !== key || w.r.assetid || w.r.float)) continue
     const sales = rowsFor(lines[0].r)
     const items = candidates(key).filter(free)
-    const plain = (l: LedgerRow) =>
-      l.origin === 'auto' && l.qty === 1 && l.bought_cents == null && l.sold_cents != null && l.sold_state !== 'probable' && hasFloat(l.float_value) &&
-      // Not when the file has what may be this very sale.
-      !work.some(
-        (w) => w.open.length && w.r.sold_cents != null && w.r.key && withoutWear(w.r.key) === withoutWear(key) && Math.abs(w.r.sold_cents - l.sold_cents!) <= Math.max(l.sold_cents! * 0.1, 2),
-      )
-    if (!sales.length || !sales.every(plain) || copiesOf(lines) !== items.length + sales.length) continue
-    if (items.some((c) => !hasFloat(c.own_float) || byAsset.has(c.assetid))) continue
+    if (!sales.length || !sales.every((l) => l.sold_cents != null && l.sold_state !== 'probable' && (l.sold_ref != null || l.origin === 'auto'))) continue
+    if ((items.length > 1 && !items.every((c) => hasFloat(c.own_float))) || items.some((c) => byAsset.has(c.assetid))) continue
+    if (copiesOf(lines) === items.length) {
+      byPrice(lines, items.map(itemSlot))
+      continue
+    }
+    const unpriced = sales.filter((l) => l.bought_cents == null)
+    /** The file has what may be this very sale. */
+    const inFile = (l: LedgerRow) =>
+      work.some((w) => ofSkin(w) && w.r.sold_cents != null && Math.abs(w.r.sold_cents - l.sold_cents!) <= Math.max(l.sold_cents! * 0.1, 2))
+    if (copiesOf(lines) !== items.length + unpriced.length || !items.every((c) => hasFloat(c.own_float))) continue
+    if (unpriced.some((l) => l.qty !== 1 || !hasFloat(l.float_value) || inFile(l))) continue
     byPrice(lines, [
       ...items.map(itemSlot),
-      ...sales.map((l) => ({
+      ...unpriced.map((l) => ({
         float: l.float_value!,
         take: (w: Work) => {
           paired.add(l.id)
@@ -822,6 +830,8 @@ export function planImport(
     for (const c of cands) if (free(c)) waiting.add(c.assetid)
     leave(w, cands, status, reason)
   }
+  const noItem = (key: string | null) =>
+    otherVersion(key).some(free) ? `you only have it ${key!.startsWith('stattrak ') ? 'without' : 'as'} StatTrak™` : `no item called "${key}"`
   const one = (w: Work, item: ItemRow, cands: ItemRow[]) => {
     const dup = claimedBy.get(item.assetid)
     if (dup == null) assign(w, item)
@@ -845,7 +855,7 @@ export function planImport(
     const hits = cands.filter((c) => !isSold(c.assetid) && floatFits(c.own_float, float))
     if (hits.length === 1) one(w, hits[0], cands)
     else if (hits.length) ask(w, cands, 'ambiguous', `floats ${hits.map((h) => h.own_float).join(', ')} all match, add more decimals`)
-    else ask(w, cands, 'unmatched', cands.length ? `no copy with float ${float.value}` : `no item called "${key}"`)
+    else ask(w, cands, 'unmatched', cands.length ? `no copy with float ${float.value}` : noItem(key))
   }
 
   // Exact names first, so a name without a wear only gets what they leave.
@@ -872,7 +882,7 @@ export function planImport(
       if (!w.open.length) continue
       const dup = !copies.length && cands.length === 1 ? claimedBy.get(cands[0].assetid) : undefined
       if (dup != null) ask(w, cands, 'ambiguous', `same item as line ${dup}`)
-      else if (!cands.length) ask(w, cands, 'unmatched', `no item called "${key}"`)
+      else if (!cands.length) ask(w, cands, 'unmatched', noItem(key))
       else ask(w, cands, 'unmatched', cands.every((c) => isSold(c.assetid)) ? 'already sold on your list' : 'more rows than copies')
     }
   }
@@ -911,9 +921,9 @@ export function planImport(
     if (linked) claimedBy.set(linked.assetid, w.r.line)
     newRows.set(w, build(w, nrs, linked, undefined))
   }
-  const offers = pending.map(({ nrs, cands }): ImportCopy[] =>
-    nrs.length === 1
-      ? cands.filter(free).map((c) => ({
+  const offers = pending.map(({ w, nrs, cands, same }): ImportCopy[] =>
+    nrs.length === 1 && !same.length
+      ? [...new Set([...cands, ...otherVersion(w.r.key)])].filter(free).map((c) => ({
           assetid: c.assetid,
           name: c.market_hash_name,
           float_value: c.own_float,
@@ -927,6 +937,8 @@ export function planImport(
     if (!r.name) return 'skip'
     const missing = r.assetid ? !byId.has(r.assetid) : r.float != null && !cands.some((c) => floatFits(c.own_float, r.float))
     if (missing) return 'check'
+    // Only the other StatTrak version is left: used, or a slip in the sheet?
+    if (options.length && !options.some((o) => cands.some((c) => c.assetid === o.assetid))) return undefined
     // "Used" only when the inventory was read and holds no copy at all.
     if (!options.length) return ctx.synced && !cands.length ? 'used' : 'check'
     const [only] = options
