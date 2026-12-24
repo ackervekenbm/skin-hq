@@ -1,0 +1,270 @@
+// Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
+// All rights reserved.
+
+import { rmSync } from 'node:fs'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LedgerRow } from '../src/shared/ledger'
+
+// The ledger routes on the real app and database; only the exchange rates are made up.
+const dir = vi.hoisted(
+  () => `${process.env.TMPDIR?.replace(/\/$/, '') ?? '/tmp'}/skinhq-ledger-${process.pid}-${Math.random().toString(36).slice(2)}`,
+)
+process.env.DATA_DIR = dir
+process.env.SKINHQ_SESSION_KEY = 'test-key-for-ledger-tests'
+
+// USD per EUR by date; a date that is not listed has no rate (the ECB is unreachable).
+const fx = vi.hoisted(() => ({ history: {} as Record<string, number>, today: 2 }))
+vi.mock('../src/server/price', async (original) => ({
+  ...(await original<typeof import('../src/server/price')>()),
+  eurUsdRate: async () => fx.today,
+  eurUsdHistory: async (dates: string[]) => new Map(dates.filter((d) => fx.history[d]).map((d) => [d, fx.history[d]])),
+}))
+
+const { createApp } = await import('../src/server/app')
+const db = await import('../src/server/db')
+const { resolveUsd, statusOf, totalsOf } = await import('../src/server/ledger')
+
+let server: Server
+let base: string
+beforeAll(async () => {
+  server = createApp().listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+afterAll(() => {
+  server.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+beforeEach(() => {
+  db.db.exec('DELETE FROM ledger; DELETE FROM deposits; DELETE FROM items')
+  fx.history = {}
+  fx.today = 2
+})
+
+const post = (path: string, body: unknown) =>
+  fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const buy = { kind: 'item', name: 'Invented Knife', qty: 1 }
+const add = async (over: Record<string, unknown> = {}): Promise<number> => {
+  const res = await post('/api/ledger', { ...buy, ...over })
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { id: number }).id
+}
+const deposit = (deposited_at: string, eur_cents: number, usd_cents: number, id?: number) =>
+  post('/api/deposits', { id, deposited_at, eur_cents, usd_cents })
+const euros = (id: number) => {
+  const r = db.getLedger(id)!
+  return [r.bought_cents, r.bought_rate_source]
+}
+const item = (assetid: string) => ({
+  assetid, appid: 730, contextid: '2', market_hash_name: 'Invented Knife', name: 'Invented Knife', type: null, icon_url: null,
+  tradable: 1, marketable: 1, raw: '{}', own_float: 0.5, own_seed: null, own_stickers: null, updated_at: '2026-12-01T00:00:00Z',
+})
+
+describe('rate source order', () => {
+  const dep = { id: 1, deposited_at: '2026-03-01', eur_cents: 900, usd_cents: 1000 }
+
+  it('takes the deposit, else the ECB, else today', () => {
+    expect(resolveUsd(1000, '2026-03-02', [dep], 1.25, 2)).toEqual({ cents: 900, source: 'deposit' })
+    expect(resolveUsd(1000, '2026-02-28', [dep], 1.25, 2)).toEqual({ cents: 800, source: 'ecb' })
+    expect(resolveUsd(1000, '2026-02-28', [dep], null, 2)).toEqual({ cents: 500, source: 'estimate' })
+    expect(resolveUsd(1000, '2026-02-28', [dep], null, null)).toBeNull()
+  })
+
+  it('stores typed euros first, then follows the same order over the routes', async () => {
+    fx.history = { '2026-02-10': 1.25 }
+    await deposit('2026-03-01', 900, 1000)
+    const typed = await add({ bought_usd_cents: 1000, bought_cents: 950, bought_at: '2026-03-05' })
+    const byDeposit = await add({ bought_usd_cents: 1000, bought_at: '2026-03-05' })
+    const byEcb = await add({ bought_usd_cents: 1000, bought_at: '2026-02-10' })
+    const estimated = await add({ bought_usd_cents: 1000, bought_at: '2026-02-11' })
+    expect([euros(typed), euros(byDeposit), euros(byEcb), euros(estimated)]).toEqual([
+      [950, 'manual'],
+      [900, 'deposit'],
+      [800, 'ecb'],
+      [500, 'estimate'],
+    ])
+  })
+
+  it('dates an undated buy by the day it was entered, and a later deposit leaves older buys alone', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    fx.history = { '2026-01-10': 1.25, [today]: 1.6 }
+    const older = await add({ bought_usd_cents: 1000, bought_at: '2026-01-10' })
+    const undated = await add({ bought_usd_cents: 1000 })
+    expect(euros(undated)).toEqual([625, 'ecb'])
+    await deposit('2026-02-01', 900, 1000)
+    expect(euros(older)).toEqual([800, 'ecb'])
+    expect(euros(undated)).toEqual([900, 'deposit'])
+    // A past deposit entered late does reprice.
+    await deposit('2026-01-01', 700, 1000)
+    expect(euros(older)).toEqual([700, 'deposit'])
+  })
+
+  it('recomputes on edit and delete of a deposit, never over typed euros', async () => {
+    fx.history = { '2026-03-05': 1.25 }
+    const auto = await add({ bought_usd_cents: 1000, bought_at: '2026-03-05' })
+    const typed = await add({ bought_usd_cents: 1000, bought_cents: 950, bought_at: '2026-03-05' })
+    await deposit('2026-03-01', 900, 1000)
+    const [{ id }] = db.listDeposits()
+    await deposit('2026-03-01', 850, 1000, id)
+    expect(euros(auto)).toEqual([850, 'deposit'])
+    expect((await post('/api/deposits/delete', { id })).status).toBe(200)
+    expect(euros(auto)).toEqual([800, 'ecb'])
+    expect(euros(typed)).toEqual([950, 'manual'])
+  })
+
+  it('keeps the stored euros when the lookup fails', async () => {
+    await deposit('2026-03-01', 900, 1000)
+    const row = await add({ bought_usd_cents: 1000, bought_at: '2026-03-05' })
+    await post('/api/deposits/delete', { id: db.listDeposits()[0].id })
+    expect(euros(row)).toEqual([900, 'deposit'])
+    // Saving the row again with a note must not downgrade it to an estimate.
+    await post('/api/ledger', { ...buy, id: row, bought_usd_cents: 1000, bought_at: '2026-03-05', notes: 'note' })
+    expect(euros(row)).toEqual([900, 'deposit'])
+    // Other dollars are a new amount.
+    await post('/api/ledger', { ...buy, id: row, bought_usd_cents: 2000, bought_at: '2026-03-05' })
+    expect(euros(row)).toEqual([1000, 'estimate'])
+  })
+})
+
+describe('/api/purchase in dollars', () => {
+  it('keeps the dollars when a note is edited, drops them when the euros change', async () => {
+    db.upsertItems([item('11')])
+    await deposit('2026-03-01', 900, 1000)
+    const save = async (body: Record<string, unknown>) =>
+      ((await (await post('/api/purchase', { assetid: '11', paid_at: '2026-03-05', ...body })).json()) as { purchase: object }).purchase
+    expect(await save({ paid_usd_cents: 1000 })).toMatchObject({ paid_cents: 900, paid_usd_cents: 1000, rate_source: 'deposit', float_value: 0.5 })
+    expect(await save({ paid_cents: 900, notes: 'edited' })).toMatchObject({ paid_usd_cents: 1000, rate_source: 'deposit', notes: 'edited' })
+    const grid = (await (await fetch(`${base}/api/grid`)).json()) as { items: Array<{ purchase: object }> }
+    expect(grid.items[0].purchase).toMatchObject({ paid_usd_cents: 1000, rate_source: 'deposit' })
+    expect(await save({ paid_usd_cents: 1000, paid_cents: 910 })).toMatchObject({ paid_cents: 910, rate_source: 'manual' })
+    expect(await save({ paid_cents: 500 })).toMatchObject({ paid_cents: 500, paid_usd_cents: null, rate_source: null })
+    expect((await post('/api/purchase', { assetid: '11', paid_usd_cents: 1.5 })).status).toBe(400)
+    expect((await post('/api/purchase', { assetid: '11' })).status).toBe(400)
+  })
+
+  it('clearing keeps a row that still has a sale or notes', async () => {
+    db.upsertItems([item('12'), item('13')])
+    await post('/api/purchase', { assetid: '12', paid_cents: 100 })
+    await post('/api/purchase', { assetid: '13', paid_cents: 100, notes: 'keep' })
+    db.db.prepare("UPDATE ledger SET sold_cents = 200 WHERE assetid = '12'").run()
+    for (const assetid of ['12', '13']) await post('/api/purchase', { assetid, paid_cents: null })
+    expect(db.listPurchases()).toEqual([])
+    expect(db.listLedger()).toMatchObject([
+      { assetid: '12', bought_cents: null, sold_cents: 200 },
+      { assetid: '13', bought_cents: null, notes: 'keep' },
+    ])
+  })
+})
+
+describe('list, status and totals', () => {
+  const row = (over: Partial<LedgerRow>): LedgerRow =>
+    ({ kind: 'item', assetid: null, bought_cents: null, sold_cents: null, sold_state: null, used: 0, ...over }) as LedgerRow
+
+  it('leaves probable sales and unknown buys out', () => {
+    const t = totalsOf([
+      row({ bought_cents: 100, sold_cents: 150, sold_state: 'done' }),
+      row({ sold_cents: 40, sold_state: 'open' }),
+      row({ sold_cents: 999, sold_state: 'probable' }),
+      row({ bought_cents: 30, kind: 'consumable' }),
+      row({ bought_cents: 20, used: 1 }),
+    ])
+    expect(t).toEqual({
+      spent_cents: 150,
+      received_cents: 190,
+      net_cents: 40,
+      profit_cents: 50,
+      unpriced_received_cents: 40,
+      consumables_cents: 30,
+      used_cents: 20,
+    })
+  })
+
+  it('derives the status', () => {
+    const owned = new Set(['1'])
+    expect(
+      [
+        row({ sold_cents: 0, assetid: '1' }),
+        row({ used: 1, kind: 'consumable' }),
+        row({ kind: 'consumable' }),
+        row({ assetid: '1' }),
+        row({ assetid: '2' }),
+      ].map((r) => statusOf(r, owned)),
+    ).toEqual(['sold', 'used', 'consumable', 'owned', 'check'])
+  })
+
+  it('answers rows, totals, deposits and the rate', async () => {
+    await add({ bought_cents: 100, sold_cents: 250, sold_at: '2026-03-05', sold_on: 'Market' })
+    await deposit('2026-03-01', 900, 1000)
+    expect(await (await fetch(`${base}/api/ledger`)).json()).toMatchObject({
+      rows: [{ name: 'Invented Knife', status: 'sold', sold_state: 'done', origin: 'manual' }],
+      totals: { profit_cents: 150 },
+      deposits: [{ deposited_at: '2026-03-01' }],
+      eur_usd: 2,
+    })
+  })
+})
+
+describe('writes are validated', () => {
+  it.each([
+    [{ id: 0 }],
+    [{ id: 'x' }],
+    [{ kind: 'gift' }],
+    [{ name: '  ' }],
+    [{ name: 'n'.repeat(201) }],
+    [{ qty: 0 }],
+    [{ qty: 1.5 }],
+    [{ float_value: 2 }],
+    [{ float_value: '0.1' }],
+    [{ used: 1 }],
+    [{ bought_cents: -1 }],
+    [{ bought_usd_cents: 10_000_001 }],
+    [{ sold_cents: 1.5 }],
+    [{ bought_at: '2026-02-30' }],
+    [{ sold_at: '2999-01-01', sold_cents: 1 }],
+    [{ sold_at: '2026-01-01' }],
+    [{ sold_on: 'Market' }],
+    [{ sold_cents: 1, used: true }],
+    [{ source: 'n'.repeat(101) }],
+    [{ notes: 5 }],
+  ])('refuses %j without writing', async (over) => {
+    expect((await post('/api/ledger', { ...buy, ...over })).status).toBe(400)
+    expect(db.listLedger()).toEqual([])
+  })
+
+  it('refuses bad deposits and ids without writing', async () => {
+    for (const body of [{ eur_cents: 0 }, { usd_cents: 1.5 }, { deposited_at: '2999-01-01' }, { deposited_at: undefined }, { id: -1 }]) {
+      expect((await post('/api/deposits', { deposited_at: '2026-01-01', eur_cents: 1, usd_cents: 1, ...body })).status).toBe(400)
+    }
+    expect(db.listDeposits()).toEqual([])
+    expect((await deposit('2026-01-01', 1, 1, 99)).status).toBe(404)
+    expect((await post('/api/deposits/delete', { id: 'x' })).status).toBe(400)
+    expect((await post('/api/deposits/delete', { id: 99 })).status).toBe(404)
+    expect((await post('/api/ledger/delete', { id: 'x' })).status).toBe(400)
+    expect((await post('/api/ledger/delete', { id: 99 })).status).toBe(404)
+    expect((await post('/api/ledger', { ...buy, id: 99 })).status).toBe(404)
+  })
+
+  it('keeps an inventory row at quantity 1', async () => {
+    db.upsertItems([item('21')])
+    await post('/api/purchase', { assetid: '21', paid_cents: 100 })
+    const [{ id }] = db.listLedger()
+    expect((await post('/api/ledger', { ...buy, id, qty: 2 })).status).toBe(400)
+    expect(db.getLedger(id)).toMatchObject({ qty: 1, bought_cents: 100, assetid: '21' })
+  })
+
+  it('deletes a row, but not one with a CSFloat sale', async () => {
+    const plain = await add()
+    const fromMarket = await add({ sold_cents: 100 })
+    db.db.prepare("UPDATE ledger SET sold_ref = 'T1', sold_usd_cents = 120, sold_state = 'open' WHERE id = ?").run(fromMarket)
+    expect((await post('/api/ledger/delete', { id: fromMarket })).status).toBe(409)
+    expect((await post('/api/ledger/delete', { id: plain })).status).toBe(200)
+    expect(db.listLedger().map((r) => r.id)).toEqual([fromMarket])
+    // Editing it keeps what the market said while the euros stay.
+    await post('/api/ledger', { ...buy, id: fromMarket, sold_cents: 100, notes: 'x' })
+    expect(db.getLedger(fromMarket)).toMatchObject({ sold_ref: 'T1', sold_usd_cents: 120, sold_state: 'open' })
+    await post('/api/ledger', { ...buy, id: fromMarket, sold_cents: 90 })
+    expect(db.getLedger(fromMarket)).toMatchObject({ sold_usd_cents: null, sold_state: 'open' })
+  })
+})

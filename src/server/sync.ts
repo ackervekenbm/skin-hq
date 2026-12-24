@@ -15,6 +15,7 @@ import {
   storeSales,
   type PriceSnapshotRow,
 } from './db'
+import type { RateSource } from '../shared/ledger'
 import { pendingByAssetId, pendingDeadlines, refreshListings } from './listings'
 import type { ItemPrice, PriceOptions, PriceProvider, SalesResult } from './price'
 import { providers, registeredSnapshots } from './price'
@@ -66,7 +67,15 @@ export interface GridItem {
   pending: PendingView | null
   pricesSyncedAt: string | null
   /** What you paid (EUR cents); null without a purchase price. */
-  purchase: { paid_cents: number; paid_at: string | null; source: string | null; notes: string | null } | null
+  purchase: {
+    paid_cents: number
+    paid_at: string | null
+    source: string | null
+    notes: string | null
+    /** Only for a purchase in US dollars. */
+    paid_usd_cents?: number
+    rate_source?: RateSource | null
+  } | null
   /** What it recently sold for (SoldView.primary); null unless CSFloat has sales for it. */
   sold: SoldReference | null
   /** This asset on CSFloat (prices in USD cents, what the buyer pays); null when it isn't. */
@@ -743,7 +752,15 @@ export function buildGrid(): GridResponse {
         listing: listing ? { listingid: listing.listingid, price_cents: listing.price_cents } : null,
         pending,
         pricesSyncedAt,
-        purchase: bought ? { paid_cents: bought.paid_cents, paid_at: bought.paid_at, source: bought.source, notes: bought.notes } : null,
+        purchase: bought
+          ? {
+              paid_cents: bought.paid_cents,
+              paid_at: bought.paid_at,
+              source: bought.source,
+              notes: bought.notes,
+              ...(bought.paid_usd_cents != null && { paid_usd_cents: bought.paid_usd_cents, rate_source: bought.rate_source }),
+            }
+          : null,
         // Steam's 24 h median is already on the card; a sold line only with CSFloat sales.
         sold: sold.get(i.assetid)?.csfloat ? (sold.get(i.assetid)?.primary ?? null) : null,
         csfloat: csf ? { state: csf.state, price_usd_cents: csf.price_usd_cents, listing_id: csf.listing_id, external: csf.external === 1 } : null,

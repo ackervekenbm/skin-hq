@@ -5,7 +5,25 @@ import express, { type Express } from 'express'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import * as steam from './steam'
-import { deletePurchase, getItem, getPurchase, listItems, listPurchases, listStrategies, setStrategy, upsertPurchases } from './db'
+import {
+  deleteDeposit,
+  deleteLedger,
+  deletePurchase,
+  getItem,
+  getLedger,
+  getPurchase,
+  insertLedger,
+  listDeposits,
+  listItems,
+  listLedger,
+  listPurchases,
+  listStrategies,
+  saveDeposit,
+  setStrategy,
+  updateLedger,
+  upsertPurchases,
+} from './db'
+import { changeDeposits, dollarBuy, rateDate, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
 import { cancel, refreshContexts, relist, sellAndTrack } from './selling'
@@ -13,10 +31,20 @@ import { dump, dumpRunning, parseDumpBody, quote } from './dump'
 import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { soldReference } from './sold'
-import { providers } from './price'
-import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NOTES, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
+import { eurUsdRate, providers } from './price'
+import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
 import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
+
+// Body fields: each answers the value to store (null when left out), or false when it isn't one.
+const text = (v: unknown, max: number): string | null | false =>
+  v == null ? null : typeof v === 'string' && v.trim().length <= max ? v.trim() || null : false
+const cents = (v: unknown, min = 0): number | null | false =>
+  v == null ? null : typeof v === 'number' && Number.isInteger(v) && v >= min && v <= MAX_PAID_CENTS ? v : false
+const pastDate = (v: unknown): string | null | false => (v == null ? null : typeof v === 'string' && isIsoDate(v) && isNotFuture(v) ? v : false)
+const isRowId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+const DATE_RULE = 'a YYYY-MM-DD date that is not in the future'
+const today = () => new Date().toISOString().slice(0, 10)
 
 // Everything but the listener and the auto-sync timer, so tests can serve the
 // routes on a random port (tests/app.test.ts).
@@ -255,9 +283,10 @@ export function createApp(): Express {
     res.status(r.status).json(r.body)
   })
 
-  // Set or clear (paid_cents: null) what you paid for one item.
-  app.post('/api/purchase', (req, res) => {
-    const { assetid, paid_cents, paid_at, source, notes } = req.body as Record<string, unknown>
+  // Set or clear (paid_cents: null) what you paid for one item. With
+  // paid_usd_cents, paid_cents is optional: left out, the euros are worked out.
+  app.post('/api/purchase', async (req, res) => {
+    const { assetid, paid_cents, paid_usd_cents, paid_at, source, notes } = req.body as Record<string, unknown>
     if (!isSteamId(assetid)) {
       res.status(400).json({ error: 'a numeric assetid is required' })
       return
@@ -267,40 +296,179 @@ export function createApp(): Express {
       res.status(404).json({ error: 'not in your inventory' })
       return
     }
-    if (paid_cents === null) {
+    if (paid_cents === null && paid_usd_cents == null) {
       deletePurchase(assetid)
       res.json({ purchase: null })
       return
     }
-    const text = (v: unknown, max: number): string | null | false =>
-      v == null ? null : typeof v === 'string' && v.trim().length <= max ? v.trim() || null : false
+    const eur = cents(paid_cents)
+    const usd = cents(paid_usd_cents)
+    const date = pastDate(paid_at)
     const src = text(source, MAX_SOURCE)
     const note = text(notes, MAX_NOTES)
-    if (typeof paid_cents !== 'number' || !Number.isInteger(paid_cents) || paid_cents < 0 || paid_cents > MAX_PAID_CENTS) {
-      res.status(400).json({ error: 'paid_cents must be whole cents from 0 to 10000000, or null to clear' })
+    if (eur === false || usd === false || (eur === null && usd === null)) {
+      res.status(400).json({ error: 'paid_cents (or paid_usd_cents) must be whole cents from 0 to 10000000; paid_cents null clears' })
       return
     }
-    if (paid_at != null && (typeof paid_at !== 'string' || !isIsoDate(paid_at) || !isNotFuture(paid_at))) {
-      res.status(400).json({ error: 'paid_at must be a YYYY-MM-DD date that is not in the future' })
+    if (date === false) {
+      res.status(400).json({ error: `paid_at must be ${DATE_RULE}` })
       return
     }
     if (src === false || note === false) {
       res.status(400).json({ error: `source is at most ${MAX_SOURCE} characters and notes at most ${MAX_NOTES}` })
       return
     }
+    let paid: Euros | null = null
+    if (usd !== null) {
+      const old = listLedger().find((r) => r.assetid === assetid)
+      paid = await dollarBuy(usd, date ?? old?.created_at.slice(0, 10) ?? today(), eur, old)
+    }
     upsertPurchases([
       {
         assetid,
         market_hash_name: item.market_hash_name,
         float_value: item.own_float,
-        paid_cents,
-        paid_at: (paid_at as string | null | undefined) ?? null,
+        paid_cents: paid?.cents ?? eur!,
+        paid_usd_cents: usd,
+        rate_source: paid?.source,
+        paid_at: date,
         source: src,
         notes: note,
         origin: 'manual',
       },
     ])
     res.json({ purchase: getPurchase(assetid) })
+  })
+
+  app.get('/api/ledger', async (_req, res) => {
+    const eur_usd = await eurUsdRate()
+    const owned = new Set(listItems().map((i) => i.assetid))
+    const rows = listLedger()
+    res.json({
+      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned) })),
+      totals: totalsOf(rows),
+      deposits: listDeposits(),
+      eur_usd,
+    })
+  })
+
+  // Add a row, or (with id) replace everything the page can edit on it.
+  app.post('/api/ledger', async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const { id, kind, qty, float_value: float = null, used = false } = body
+    const bad = (error: string) => void res.status(400).json({ error })
+    const name = text(body.name, MAX_NAME)
+    const source = text(body.source, MAX_SOURCE)
+    const soldOn = text(body.sold_on, MAX_SOURCE)
+    const notes = text(body.notes, MAX_NOTES)
+    const eur = cents(body.bought_cents)
+    const usd = cents(body.bought_usd_cents)
+    const sold = cents(body.sold_cents)
+    const boughtAt = pastDate(body.bought_at)
+    const soldAt = pastDate(body.sold_at)
+    if (id !== undefined && !isRowId(id)) return bad('id must be a positive whole number')
+    if (kind !== 'item' && kind !== 'consumable') return bad('kind must be item or consumable')
+    if (!name) return bad(`a name of at most ${MAX_NAME} characters is required`)
+    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return bad(`quantity must be 1 to ${MAX_QTY}`)
+    if (float !== null && !(typeof float === 'number' && float >= 0 && float <= 1)) return bad('float must be a number from 0 to 1')
+    if (typeof used !== 'boolean') return bad('used must be true or false')
+    if (eur === false || usd === false || sold === false) return bad('amounts must be whole cents from 0 to 10000000')
+    if (boughtAt === false || soldAt === false) return bad(`dates must be ${DATE_RULE}`)
+    if (source === false || soldOn === false || notes === false) {
+      return bad(`bought from and sold on are at most ${MAX_SOURCE} characters and notes at most ${MAX_NOTES}`)
+    }
+    if (sold === null && (soldAt || soldOn)) return bad('fill in what you got for it, or clear the date sold and sold on')
+    if (sold !== null && used) return bad('an item is either sold or used, not both')
+
+    const stored = id === undefined ? undefined : getLedger(id)
+    const paid = usd === null ? null : await dollarBuy(usd, boughtAt ?? (stored ? rateDate(stored) : today()), eur, stored)
+    // Read again: the rate lookup takes a while.
+    const old = id === undefined ? undefined : getLedger(id)
+    if (id !== undefined && !old) {
+      res.status(404).json({ error: 'this row no longer exists' })
+      return
+    }
+    if (old?.assetid && qty !== 1) return bad('this row is one item in your inventory: its quantity is 1')
+    const row = {
+      kind,
+      name,
+      float_value: float as number | null,
+      qty,
+      bought_cents: paid?.cents ?? eur,
+      bought_usd_cents: usd,
+      bought_rate_source: paid?.source ?? null,
+      bought_at: boughtAt,
+      source,
+      sold_cents: sold,
+      // Dollars of an automatic sale stay while its euros do.
+      sold_usd_cents: old && old.sold_cents === sold ? old.sold_usd_cents : null,
+      sold_at: soldAt,
+      sold_on: soldOn,
+      // A sale typed here is finished; one from a market keeps its own state.
+      sold_state: sold === null && !old?.sold_ref ? null : (old?.sold_state ?? 'done'),
+      used: used ? 1 : 0,
+      notes,
+      origin: 'manual',
+    } as const
+    if (id === undefined) res.json({ id: insertLedger(row) })
+    else {
+      updateLedger(id, row)
+      res.json({ id })
+    }
+  })
+
+  app.post('/api/ledger/delete', (req, res) => {
+    const { id } = req.body as { id?: unknown }
+    if (!isRowId(id)) {
+      res.status(400).json({ error: 'id must be a positive whole number' })
+      return
+    }
+    const row = getLedger(id)
+    if (!row) {
+      res.status(404).json({ error: 'this row no longer exists' })
+      return
+    }
+    if (row.sold_ref) {
+      res.status(409).json({ error: 'this sale comes from CSFloat; edit it instead' })
+      return
+    }
+    deleteLedger(id)
+    res.json({ deleted: true })
+  })
+
+  app.post('/api/deposits', async (req, res) => {
+    const { id, deposited_at, eur_cents, usd_cents } = req.body as Record<string, unknown>
+    const date = pastDate(deposited_at)
+    const eur = cents(eur_cents, 1)
+    const usd = cents(usd_cents, 1)
+    if (id !== undefined && !isRowId(id)) {
+      res.status(400).json({ error: 'id must be a positive whole number' })
+      return
+    }
+    if (!date || !eur || !usd) {
+      res.status(400).json({ error: `deposited_at must be ${DATE_RULE}; eur_cents and usd_cents whole cents from 1 to 10000000` })
+      return
+    }
+    if (id !== undefined && !listDeposits().some((d) => d.id === id)) {
+      res.status(404).json({ error: 'this deposit no longer exists' })
+      return
+    }
+    await changeDeposits(() => saveDeposit({ id, deposited_at: date, eur_cents: eur, usd_cents: usd }))
+    res.json({ saved: true })
+  })
+
+  app.post('/api/deposits/delete', async (req, res) => {
+    const { id } = req.body as { id?: unknown }
+    if (!isRowId(id)) {
+      res.status(400).json({ error: 'id must be a positive whole number' })
+      return
+    }
+    if (!listDeposits().some((d) => d.id === id)) {
+      res.status(404).json({ error: 'this deposit no longer exists' })
+      return
+    }
+    await changeDeposits(() => deleteDeposit(id))
+    res.json({ deleted: true })
   })
 
   // Pick a strategy for one copy, or (all_copies) for every copy of the skin; null clears it.

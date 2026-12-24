@@ -28,6 +28,7 @@ without that step.) No automated 2FA, no maFile.
 - 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
 - 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side, and what similar floats actually sold for.
 - 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
+- 🧾 **Buys & sales.** One list of what you bought and sold, in euros, with dollar buys converted, and what you spent, received and made.
 - 🏷️ **Listing manager.** Sell, cancel and relist at a new price, or **Dump** into the highest buy order, then approve it in Steam Mobile.
 - 🧭 **Strategies.** Mark a skin (or one copy) as Dump, Premium or Trader, filter on it, and get a Trader price that never goes under what you paid.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
@@ -86,7 +87,20 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 - Under the counts, one line shows your inventory's **value** (net after fees: on Steam, and at each item's best market), what it **cost** you, and your **profit or loss** (P&L) on the items that have both a price and a purchase price. Steam wallet money counts the same as cash. Items without a price are counted, never guessed.
 - In an item's detail view you see what you paid, when and where, and its P&L against the market that nets the most. **Edit** sets the price (€0 is fine for drops), date, source and notes; **Clear** removes it.
 - **Settings → Purchase prices** imports a CSV export of your spreadsheet (see [the CSV template](#purchase-price-csv)). You first see what each row would do (new, update, overrides a manual edit, unchanged, ambiguous, not matched or invalid, with the dates as read) and only then import. Importing the same file again changes nothing, and an import never deletes.
-- When you sell or trade an item away its purchase price is kept, so a later version can show the profit you made.
+- **Edit** also takes a price in **US dollars**: SkinHQ keeps the dollars and works out the euros (see below).
+- When you sell or trade an item away its purchase price stays on the [Buys & sales](#features-in-detail) page.
+
+</details>
+
+<details>
+<summary><strong>Buys & sales</strong></summary>
+
+- The **Buys & sales** page (top bar) lists every buy, with its sale on the same row: float, what you paid, what you got after fees, the profit, the date and where. Purchases of items in your inventory are on it already. It works without signing in to Steam.
+- **Add** a buy or a sale by hand, also of things that are gone or were never in your inventory: passes, keys and other **consumables**, or items you used up (opened, applied or traded up). Amounts are totals for the quantity on the row. A price you don't know stays empty and shows as **–**; 0 means free.
+- Filter on owned, sold, consumables, used, **to check** (not sold, not used, not found in your inventory) or **float missing**, search, and sort on any column.
+- The totals line shows what you spent and received, the net, and the profit on sales where both prices are known.
+- **Dollars:** everything is shown in euros, with the dollars underneath. The euros are the ones you typed; else the rate of your last **deposit** on or before the buy date; else the European Central Bank's rate of that date; else today's rate, marked **estimate**. A buy without a date uses the day you added it.
+- **Deposits** (bottom of the page): what you sent to CSFloat in euros and got in dollars. Adding, changing or deleting one works out the dollar buys again, except where you typed the euros. Deposits are not counted as spending.
 
 </details>
 
@@ -168,8 +182,12 @@ Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encodi
 
 Everything is in one SQLite file, `skin-hq.db` in the data folder
 (`/app/data` in the container, `data/` when you run it from a checkout): your
-Steam session, your purchase prices, the strategy you pick per skin or per
-copy, and the inventory, price and listings cache. The browser keeps only your UI style.
+Steam session, your buys, sales and deposits, the strategy you pick per skin or per
+copy, and the inventory, price and listings cache. The browser keeps only your UI style and which page you were on.
+
+For dollar amounts SkinHQ reads exchange rates from the European Central Bank
+(today's rate, and the rate of the dates you bought on). Only dates are sent,
+no amounts.
 
 - **Your credentials go only to Steam** (its login service, then `steamcommunity.com`). Your password and session are never logged, and nothing is sent anywhere else. The password is never stored, only the resulting session (cookies and refresh token).
 - **The session is encrypted** with the key you supply in `SKINHQ_SESSION_KEY`. The key lives in your `.env` (or your container settings) only, never in the repo. When you run it from a checkout without `SKINHQ_SESSION_KEY`, the app makes a key for you and keeps it in `data/.dev-session-key`.
@@ -259,6 +277,7 @@ each pull request.
     │   ├── compare.ts / fees.ts   # Steam vs. CSFloat vs. Skinport, net after fees, best net
     │   ├── purchaseCsv.ts         # purchase-price CSV import and matching
     │   ├── portfolio.ts           # inventory value, cost, profit/loss
+    │   ├── ledger.ts              # buys & sales: status, totals, dollar rates
     │   ├── listings.ts / selling.ts   # your listings, sell, cancel, relist
     │   ├── dump.ts                # Dump: sell into the highest buy orders
     │   ├── csfloat.ts             # CSFloat requests: retries, one shared rate-limit pause

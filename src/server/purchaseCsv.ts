@@ -14,7 +14,8 @@ export const MAX_ROWS = 5000
 export const MAX_PAID_CENTS = 10_000_000 // €100 000
 export const MAX_SOURCE = 100
 export const MAX_NOTES = 500
-const MAX_QTY = 1000
+export const MAX_QTY = 1000
+export const MAX_NAME = 200
 
 /** A float of 0 is "no float": charms and vanilla knives decode to 0 (floats.ts). */
 export const hasFloat = (f: number | null | undefined): f is number => f != null && f > 0
