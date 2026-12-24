@@ -9,6 +9,9 @@ import { LedgerForm } from '../src/client/LedgerForm'
 import { LedgerPage, LedgerTable, Totals } from '../src/client/LedgerPage'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
+import { ImportPreview } from '../src/client/PurchaseImport'
+import { acceptAll, type Picks } from '../src/client/ledgerView'
+import type { ImportPreviewData } from '../src/shared/ledger'
 
 const noop = () => {}
 const row = (over: Partial<ViewRow>): ViewRow => ({
@@ -43,7 +46,7 @@ const table = (rows: ViewRow[]) =>
 
 describe('Buys & sales page', () => {
   it('starts loading, with nothing to add to yet', () => {
-    const html = renderToStaticMarkup(createElement(LedgerPage, { rev: 0, onChanged: noop }))
+    const html = renderToStaticMarkup(createElement(LedgerPage, { onChanged: noop }))
     expect(html).toContain('Loading…')
     expect(html).toContain('disabled=""')
   })
@@ -89,5 +92,48 @@ describe('Buys & sales page', () => {
   it('shows the dollars of a purchase in the detail view', () => {
     const item = { assetid: '1', prices: {}, purchase: { paid_cents: 900, paid_usd_cents: 1000, paid_at: null, source: null, notes: null } }
     expect(renderToStaticMarkup(createElement(PurchaseEditor, { item, onSaved: noop }))).toContain('Paid €9.00 ($10.00)')
+  })
+})
+
+describe('import preview', () => {
+  const preview: ImportPreviewData = {
+    summary: { new: 1, update: 0, override: 0, unchanged: 0, ambiguous: 2, unmatched: 0, invalid: 0 },
+    rows: [
+      { line: 2, name: 'Invented Knife', status: 'ambiguous', spent_cents: 500 },
+      { line: 3, name: 'Invented Knife', status: 'ambiguous', spent_cents: 600 },
+      { line: 4, name: 'Invented Pass', status: 'new', kind: 'consumable', spent_cents: 700 },
+    ],
+    choices: [2, 3].map((line) => ({
+      line,
+      name: 'Invented Knife',
+      copies: 1,
+      options: [{ assetid: '1234567', name: 'Invented Knife (Field-Tested)', float_value: 0.25, paid_cents: 300 }],
+      suggest: line === 2 ? { assetid: '1234567' } : 'check',
+    })),
+    totals: { rows: 3, spent_cents: 1800, received_cents: 0 },
+    missing: [],
+    synced: false,
+    links: 0,
+    check: 'x',
+  }
+  const render = (picks: Picks) =>
+    renderToStaticMarkup(
+      createElement(ImportPreview, { preview, picks, busy: false, onPick: noop, onAcceptAll: noop, onImport: noop, onCancel: noop }),
+    )
+
+  it('labels each choice, says how many are left and holds Import until then', () => {
+    const html = render({})
+    for (const text of ['<label class="field">', 'Field-Tested, float 0.2500, already has a price of €3.00', 'Sync first', '2 rows still need a choice.']) {
+      expect(html).toContain(text)
+    }
+    expect(html).toMatch(/disabled="">Import 1 row</)
+  })
+
+  it('takes a copy off the other rows once chosen, and accepts all suggestions', () => {
+    const picks = acceptAll(preview)
+    expect(picks).toEqual({ 2: 'a:1234567', 3: 'check' })
+    const html = render(picks)
+    expect(html.match(/disabled="">Field-Tested/g)).toHaveLength(1)
+    expect(html).toContain('class="btn btn-primary btn-sm">Import 3 rows')
   })
 })

@@ -328,3 +328,44 @@ describe('regressions', () => {
     expect(euros(id)).toEqual([500, 'estimate'])
   })
 })
+
+describe('import route', () => {
+  const csv = 'name,type,qty,price,total,currency,sold\nInvented Knife,item,1,10.00,,USD,\nInvented Pass,consumable,2,,5.00,EUR,\nGone Skin,item,1,1.00,,,'
+  const send = (body: Record<string, unknown>) => post('/api/purchases/import', body)
+  type Preview = { check: string; choices: Array<{ line: number }>; totals: unknown; committed: number; saved: unknown[] }
+
+  it('previews dollars in euros, writes the choices in one go and adds nothing twice', async () => {
+    fx.history = { [new Date().toISOString().slice(0, 10)]: 1.25 }
+    db.upsertItems([item('41')])
+    const preview = (await (await send({ csv })).json()) as Preview
+    expect(preview.totals).toEqual({ rows: 3, spent_cents: 1400, received_cents: 0 })
+    expect(preview.choices.map((c) => c.line)).toEqual([4])
+
+    for (const [body, status] of [
+      [{ choices: { 4: { assetid: '41' } }, expect: preview.check }, 400],
+      [{ choices: { 9: 'used' }, expect: preview.check }, 400],
+      [{ choices: ['used'], expect: preview.check }, 400],
+      [{ choices: { 4: 'used' }, expect: 'stale' }, 409],
+    ] as const) {
+      expect((await send({ csv, commit: true, ...body })).status).toBe(status)
+    }
+    expect(db.listLedger()).toEqual([])
+
+    const done = (await (await send({ csv, commit: true, expect: preview.check, choices: { 4: 'used' } })).json()) as Preview
+    expect(done.committed).toBe(3)
+    expect(done.saved).toContainEqual({ name: 'Gone Skin', updated: false })
+    expect(db.listLedger()).toMatchObject([
+      { kind: 'consumable', qty: 2, bought_cents: 500, assetid: null },
+      { assetid: '41', bought_cents: 800, bought_usd_cents: 1000, bought_rate_source: 'ecb', origin: 'import' },
+      { name: 'Gone Skin', used: 1, bought_cents: 100, sold_state: null },
+    ])
+
+    // Another day's rate leaves the stored euros of the same dollars alone.
+    fx.history = {}
+    fx.today = 4
+    const again = (await (await send({ csv })).json()) as Preview
+    expect(again.choices).toEqual([])
+    expect(((await (await send({ csv, commit: true, expect: again.check })).json()) as Preview).committed).toBe(0)
+    expect(db.listLedger()).toHaveLength(3)
+  })
+})

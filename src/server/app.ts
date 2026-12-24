@@ -16,14 +16,13 @@ import {
   listDeposits,
   listItems,
   listLedger,
-  listPurchases,
   listStrategies,
   saveDeposit,
   setStrategy,
   updateLedger,
   upsertPurchases,
 } from './db'
-import { changeDeposits, dollarBuy, statusOf, totalsOf, type Euros } from './ledger'
+import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
 import { cancel, refreshContexts, relist, sellAndTrack } from './selling'
@@ -498,11 +497,11 @@ export function createApp(): Express {
     res.json(resolveStrategy(strategyIndex(listStrategies()), hash, assetid))
   })
 
-  // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the
-  // same plan; a commit carries the preview's check and gets 409 when the
-  // inventory changed in between.
-  app.post('/api/purchases/import', (req, res) => {
-    const { csv, commit, expect } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown }
+  // Preview a CSV of buys and sales, or (commit: true) apply it. Both run the
+  // same plan; a commit carries the preview's check and gets 409 when the plan
+  // is no longer the same, and its choices for the rows the plan can't place.
+  app.post('/api/purchases/import', async (req, res) => {
+    const { csv, commit, expect, choices = {} } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown; choices?: unknown }
     if (typeof csv !== 'string') {
       res.status(400).json({ error: 'csv must be the file as text' })
       return
@@ -511,20 +510,37 @@ export function createApp(): Express {
       res.status(413).json({ error: 'The file is larger than 1 MB.' })
       return
     }
+    if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) {
+      res.status(400).json({ error: 'choices must map line numbers to a choice' })
+      return
+    }
     const read = readPurchaseRows(csv)
     if ('error' in read) {
       res.status(400).json({ error: read.error })
       return
     }
-    const plan = planImport(read, listItems(), new Map(listPurchases().map((p) => [p.assetid, p])))
+    const day = today()
+    // Rates first: everything after this runs without a pause, so nothing changes under the plan.
+    const euros = await importEuros(read.rows, day)
+    const items = listItems()
+    const synced = steam.lastFullInventoryRead() != null && items.length > 0
+    const { writes, links, apply, ...plan } = planImport(read, items, listLedger(), { euros, synced, today: day })
+    let written: typeof writes = []
     if (commit === true) {
       if (expect !== plan.check) {
-        res.status(409).json({ error: 'Your inventory changed since the preview. Preview the file again.' })
+        res.status(409).json({ error: 'Your inventory or list changed since the preview. Preview the file again.' })
         return
       }
-      upsertPurchases(plan.writes.map((w) => ({ ...w, origin: 'import' as const })))
+      const chosen = apply(choices as Record<string, unknown>)
+      if (typeof chosen === 'string') {
+        res.status(400).json({ error: chosen })
+        return
+      }
+      written = [...writes, ...chosen]
+      saveImport(written, links)
     }
-    res.json({ summary: plan.summary, rows: plan.rows, check: plan.check, committed: commit === true ? plan.writes.length : 0 })
+    const saved = written.map((w) => ({ name: w.market_hash_name, updated: w.id != null }))
+    res.json({ ...plan, links: links.length, saved, committed: written.length })
   })
 
   const distDir = path.resolve(process.cwd(), 'dist')

@@ -8,6 +8,7 @@ import { Deposits } from './Deposits'
 import { Dialog } from './Dialog'
 import { formatEuro, formatFloat, formatUsd } from './format'
 import { LedgerForm } from './LedgerForm'
+import { PurchaseImport } from './PurchaseImport'
 import {
   dateOf,
   euroOrDash,
@@ -161,8 +162,8 @@ export function LedgerTable({
   )
 }
 
-/** The Buys & sales page. `rev` changes when something else (an import) wrote to the list. */
-export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => void }) {
+/** The Buys & sales page. */
+export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   const [data, setData] = useState<LedgerData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<LedgerFilter>('all')
@@ -171,6 +172,8 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
   // The row being edited, 'new' for the add form, null when no dialog is open.
   const [editing, setEditing] = useState<ViewRow | 'new' | null>(null)
   const [depositsOpen, setDepositsOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importing, setImporting] = useState(false)
 
   const load = useCallback(
     () =>
@@ -185,7 +188,7 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
   )
   useEffect(() => {
     void load()
-  }, [load, rev])
+  }, [load])
 
   const reload = () => {
     void load()
@@ -202,6 +205,9 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
           {data && <Totals t={data.totals} />}
         </div>
         <div className="ledger-head-actions">
+          <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setImportOpen(true)}>
+            Import
+          </button>
           <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setDepositsOpen(true)}>
             Deposits
           </button>
@@ -222,7 +228,7 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
       {!data && !error && <p className="muted">Loading…</p>}
 
       {data && data.rows.length === 0 && (
-        <p className="muted">Nothing here yet. Add a buy, or sign in to Steam and import your spreadsheet under Settings → Purchase prices.</p>
+        <p className="muted">Nothing here yet. Add a buy, or import your spreadsheet.</p>
       )}
 
       {data && data.rows.length > 0 && (
@@ -261,6 +267,12 @@ export function LedgerPage({ rev, onChanged }: { rev: number; onChanged: () => v
           )}
           <LedgerTable rows={rows} sort={sort} onSort={setSort} onEdit={setEditing} />
         </>
+      )}
+
+      {importOpen && (
+        <Dialog label="Import" locked={importing} onClose={() => setImportOpen(false)}>
+          <PurchaseImport onImported={reload} onBusy={setImporting} />
+        </Dialog>
       )}
 
       {data && depositsOpen && (

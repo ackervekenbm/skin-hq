@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ItemRow, PurchaseRow } from '../src/server/db'
+import type { LedgerRow } from '../src/shared/ledger'
 import {
   hasFloat,
   isIsoDate,
@@ -14,6 +15,7 @@ import {
   planImport,
   readPurchaseRows,
   type CsvPurchase,
+  type ImportContext,
 } from '../src/server/purchaseCsv'
 
 const NOW = new Date('2026-12-08T12:00:00Z')
@@ -241,10 +243,22 @@ const purchase = (assetid: string, over: Partial<PurchaseRow> = {}): PurchaseRow
   ...over,
 })
 
-function plan(csv: string, items: ItemRow[], purchases: PurchaseRow[] = []) {
+const listRow = (over: Partial<LedgerRow>): LedgerRow => ({
+  id: 1, kind: 'item', name: 'x', assetid: null, float_value: null, qty: 1,
+  bought_cents: null, bought_usd_cents: null, bought_rate_source: null, bought_at: null, source: null,
+  sold_cents: null, sold_usd_cents: null, sold_at: null, sold_on: null, sold_ref: null, sold_state: null,
+  used: 0, notes: null, origin: 'import', import_key: null, created_at: '2026-01-01T00:00:00Z', updated_at: 'T',
+  ...over,
+})
+const fromPurchase = ({ market_hash_name, paid_cents, paid_at, ...p }: PurchaseRow, i: number) =>
+  listRow({ ...p, id: i + 1, name: market_hash_name, bought_cents: paid_cents, bought_at: paid_at })
+/** A dollar is half a euro. */
+const CTX: ImportContext = { euros: (usd) => ({ cents: Math.round(usd / 2), source: 'ecb' }), synced: false, today: '2026-12-08' }
+
+function plan(csv: string, items: ItemRow[], purchases: PurchaseRow[] = [], list = purchases.map(fromPurchase), ctx: Partial<ImportContext> = {}) {
   const read = readPurchaseRows(csv, NOW)
   if ('error' in read) throw new Error(read.error)
-  return planImport(read, items, new Map(purchases.map((p) => [p.assetid, p])))
+  return planImport(read, items, list, { ...CTX, ...ctx })
 }
 
 const REDLINE = 'AK-47 | Redline (Field-Tested)'
@@ -257,7 +271,9 @@ describe('planImport', () => {
       ['new', '11', undefined],
       ['unmatched', undefined, 'not in your inventory'],
     ])
-    expect(p.writes).toEqual([{ assetid: '11', market_hash_name: REDLINE, float_value: 0.2, paid_cents: 500, paid_at: null, source: null, notes: null }])
+    expect(p.writes).toEqual([
+      { assetid: '11', market_hash_name: REDLINE, float_value: 0.2, paid_cents: 500, paid_at: null, source: null, notes: null, import_key: expect.any(String) },
+    ])
   })
 
   it('matches a unique name through the normalised key, and reports a missing one', () => {
@@ -295,7 +311,7 @@ describe('planImport', () => {
     const cases = [item('1', CASE), item('2', CASE), item('3', CASE)]
     const p = plan(`name,price,qty\n${CASE},0.5,5`, cases)
     expect(p.summary).toMatchObject({ new: 3, unmatched: 2 })
-    expect(p.rows).toEqual([{ line: 2, name: CASE, status: 'unmatched', reason: '3 of 5 copies matched, more rows than copies', paid_cents: 50, assetid: undefined, previous_paid_cents: undefined, paid_at: undefined }])
+    expect(p.rows).toEqual([{ line: 2, name: CASE, status: 'unmatched', reason: '3 of 5 copies matched, more rows than copies', paid_cents: 50, qty: 5, spent_cents: 250, assetid: undefined, previous_paid_cents: undefined, paid_at: undefined }])
     expect(p.writes.map((w) => [w.assetid, w.paid_cents])).toEqual([['1', 50], ['2', 50], ['3', 50]])
   })
 
@@ -330,7 +346,7 @@ describe('planImport', () => {
     const items = [item('1', CASE), item('2', CASE), item('3', REDLINE, 0.2)]
     const csv = `name,price,float,date\n${CASE},1,,1/2/2026\n${CASE},2,,\n${REDLINE},3,0.2,`
     const first = plan(csv, items)
-    const stored = first.writes.map((w) => purchase(w.assetid, { ...w, origin: 'import' }))
+    const stored = first.writes.map((w) => purchase(w.assetid!, { ...(w as Partial<PurchaseRow>), origin: 'import' }))
     expect(plan(csv, items, stored).summary).toMatchObject({ unchanged: 3, new: 0, update: 0 })
   })
 
@@ -342,6 +358,158 @@ describe('planImport', () => {
 
   it('uses a typed shape for rows', () => {
     const r: CsvPurchase = { line: 1, name: 'A', key: 'a', assetid: null, float: null, paid_cents: 0, qty: 1 }
-    expect(planImport({ rows: [r], invalid: [] }, [item('1', 'A')], new Map()).summary.new).toBe(1)
+    expect(planImport({ rows: [r], invalid: [] }, [item('1', 'A')], [], CTX).summary.new).toBe(1)
+  })
+})
+
+// ---------- Buys and sales (step 2) ----------
+
+const SLATE = 'AK-47 | Slate (Field-Tested)'
+const HEAD = 'name,type,qty,price,total,currency,sold,sold date,date,float\n'
+const copies = (n: number) => Array.from({ length: n }, (_, i) => item(String(i + 1), SLATE, (i + 1) / 10))
+
+/** The list after a commit of this plan. */
+function saved(p: ReturnType<typeof plan>, list: LedgerRow[] = [], extra: ReturnType<typeof plan>['writes'] = []): LedgerRow[] {
+  const out = list.map((l) => ({ ...l, import_key: p.links.find((x) => x.id === l.id)?.import_key ?? l.import_key }))
+  for (const w of [...p.writes, ...extra]) {
+    const at = out.findIndex((l) => l.id === w.id)
+    const old = out[at] ?? listRow({ id: Math.max(0, ...out.map((l) => l.id)) + 1 })
+    const next: LedgerRow = {
+      ...old,
+      assetid: w.assetid, name: w.market_hash_name, float_value: w.float_value, bought_cents: w.paid_cents,
+      bought_at: w.paid_at, source: w.source, notes: w.notes, import_key: w.import_key,
+      kind: w.kind ?? old.kind, qty: w.qty ?? old.qty, used: w.used ?? old.used,
+      sold_cents: w.sold_cents ?? old.sold_cents, sold_at: w.sold_at ?? old.sold_at,
+      bought_usd_cents: w.paid_usd_cents === undefined ? old.bought_usd_cents : w.paid_usd_cents,
+      bought_rate_source: w.rate_source === undefined ? old.bought_rate_source : w.rate_source,
+    }
+    if (at < 0) out.push(next)
+    else out[at] = next
+  }
+  return out
+}
+
+describe('buys and sales rows', () => {
+  it('takes a blank price only with a sale, and keeps 0 as free', () => {
+    const p = plan(`${HEAD}A,,,,,,3\nB,,,0,,,\nC,,,,,,\nD,,,1,,,,1/2/2026`, [])
+    expect(p.writes).toMatchObject([{ market_hash_name: 'A', paid_cents: null, sold_cents: 300, assetid: null }])
+    expect(p.choices.map((c) => c.name)).toEqual(['B'])
+    expect(p.rows.map((r) => [r.line, r.status, r.reason])).toEqual([
+      [2, 'new', undefined],
+      [3, 'unmatched', 'no item called "b"'],
+      [4, 'invalid', 'no price'],
+      [5, 'invalid', 'a date sold needs a sold amount'],
+    ])
+    expect(p.apply({ 3: 'check' })).toMatchObject([{ paid_cents: 0 }])
+  })
+
+  it('reads dollars with a decimal comma, for the price only', () => {
+    const p = plan(`${HEAD}Knife,,,"$10,50",,USD,4`, [])
+    expect(p.writes[0]).toMatchObject({ paid_cents: 525, paid_usd_cents: 1050, rate_source: 'ecb', sold_cents: 400 })
+    expect(p.totals).toEqual({ rows: 1, spent_cents: 525, received_cents: 400 })
+    expect(p.rows[0]).toMatchObject({ usd_cents: 1050, spent_cents: 525 })
+  })
+
+  it('stores price x quantity or the total on a row without an asset, and refuses both', () => {
+    const p = plan(`${HEAD}Pass,consumable,3,0.50,,,\nKey,consumable,6,,9.99,,\nX,,1,1,1,,\nCharm,,7,,,,0.13\nPass,consumable,1,1,,GBP,\nY,weapon,1,1,,,`, [])
+    expect(p.writes.map((w) => [w.kind, w.qty, w.paid_cents, w.sold_cents])).toEqual([
+      ['consumable', 3, 150, undefined],
+      ['consumable', 6, 999, undefined],
+      [undefined, 7, null, 91],
+    ])
+    expect(p.rows.filter((r) => r.status === 'invalid').map((r) => r.reason)).toEqual([
+      'give a price or a total, not both',
+      expect.stringMatching(/currency/),
+      expect.stringMatching(/type/),
+    ])
+    expect(p.totals).toEqual({ rows: 3, spent_cents: 1149, received_cents: 91 })
+    expect(p.rows.filter((r) => r.status === 'new').map((r) => r.reason)).toEqual([undefined, undefined, undefined])
+  })
+
+  it('splits a total over matched copies to the cent', () => {
+    const p = plan(`${HEAD}Kilowatt Case,,3,,1.00,,`, [item('1', CASE), item('2', CASE), item('3', CASE)])
+    expect(p.writes.map((w) => w.paid_cents)).toEqual([34, 33, 33])
+    expect(new Set(p.writes.map((w) => w.import_key)).size).toBe(3)
+    expect(plan(`${HEAD}Kilowatt Case,,3,,1.00,,`, [item('1', CASE), item('2', CASE), item('3', CASE)], [], saved(p)).writes).toEqual([])
+  })
+
+  it('matches a name without a wear: one copy by itself, equal prices too, else a choice', () => {
+    expect(plan('name,price\nAK-47 | Slate,5', copies(1)).writes).toMatchObject([{ assetid: '1', market_hash_name: SLATE }])
+    expect(plan('name,price\nAK-47 | Slate,5\nAK-47 | Slate,5\nAK-47 | Slate,5', copies(2)).writes.map((w) => w.assetid)).toEqual(['1', '2'])
+    const p = plan('name,price\nAK-47 | Slate,5\nAK-47 | Slate,6', copies(2))
+    expect(p.writes).toEqual([])
+    expect(p.choices.map((c) => c.suggest)).toEqual([{ assetid: '1' }, { assetid: '2' }])
+    // Fewer rows than copies: which copy gets the price matters.
+    expect(plan('name,price\nAK-47 | Slate,5', copies(2)).choices[0].options).toHaveLength(2)
+    // One copy, several prices: you say which row it is.
+    expect(plan('name,price\nAK-47 | Slate,5\nAK-47 | Slate,6', copies(1)).choices).toHaveLength(2)
+  })
+
+  it('suggests "used" only after a full inventory read', () => {
+    const suggest = (synced: boolean, items: ItemRow[]) => plan('name,price\nGone,1', items, [], [], { synced }).choices[0].suggest
+    expect([suggest(false, copies(1)), suggest(true, copies(1))]).toEqual(['check', 'used'])
+  })
+
+  it('checks every choice and writes nothing when one is wrong', () => {
+    const list = [listRow({ id: 9, assetid: '3', name: SLATE, sold_cents: 100 })]
+    const items = [...copies(3), item('7', CASE)]
+    const p = plan('name,price,qty\nAK-47 | Slate,5,\nAK-47 | Slate,6,\nGone,1,3', items, [], list)
+    expect(p.choices[0].options.map((o) => o.assetid)).toEqual(['1', '2'])
+    expect(p.choices[2]).toMatchObject({ copies: 3, options: [] })
+    expect(p.apply({ 99: 'used' })).toMatch(/needs no choice/)
+    expect(p.apply({ 2: { assetid: '7' } })).toMatch(/not a free copy/) // another name
+    expect(p.apply({ 2: { assetid: '3' } })).toMatch(/not a free copy/) // sold
+    expect(p.apply({ 2: { assetid: '1' }, 3: { assetid: '1' } })).toMatch(/chosen on another line/)
+    expect(p.apply({ 2: 'nope' })).toMatch(/not a free copy/)
+    expect(p.apply({ 2: { assetid: '2' }, 3: 'skip', 4: 'used' })).toMatchObject([
+      { assetid: '2', paid_cents: 500 },
+      { assetid: null, qty: 3, paid_cents: 300, used: 1 },
+    ])
+    expect(p.apply({})).toEqual([])
+  })
+
+  it('adds nothing on a second import, choices included, and ties unchanged rows to the file', () => {
+    const csv = `${HEAD}AK-47 | Slate,,,5,,,\nAK-47 | Slate,,,6,,,\nGone,,,1,,,\nGone,,,1,,,\nOld,,,,,,2\nPass,consumable,2,,3,,`
+    const first = plan(csv, copies(2))
+    const chosen = first.apply({ 2: { assetid: '2' }, 3: { assetid: '1' }, 4: 'used', 5: 'check' })
+    const list = saved(first, [], chosen as ReturnType<typeof plan>['writes'])
+    const again = plan(csv, copies(2), [], list)
+    expect([again.writes, again.links, again.choices, again.missing]).toEqual([[], [], [], []])
+    expect(again.summary).toMatchObject({ unchanged: 6, new: 0 })
+    // A purchase from before keys existed gets one, so it is still known after the item is gone.
+    const legacy = plan('name,price\nKilowatt Case,1', [item('7', CASE)], [purchase('7', { paid_cents: 100 })])
+    expect(legacy.writes).toEqual([])
+    expect(plan('name,price\nKilowatt Case,1', [], [], saved(legacy, [listRow({ assetid: '7', name: CASE, bought_cents: 100 })])).choices).toEqual([])
+  })
+
+  it('fills a date, sold date or float added later instead of adding a row', () => {
+    const list = saved(plan(`${HEAD}Old,,,1,,,2,,,`, []))
+    const p = plan(`${HEAD}Old,,,1,,,2,2/2/2026,1/2/2026,0.25`, [], [], list)
+    expect(p.writes).toMatchObject([{ id: list[0].id, paid_at: '2026-02-01', sold_at: '2026-02-02', float_value: 0.25 }])
+    // A blank never takes back what the list has, such as a float typed in the app.
+    expect(plan(`${HEAD}Old,,,1,,,2,,,`, [], [], saved(p, list)).writes).toEqual([])
+  })
+
+  it('fills the sale on the row an earlier import made, once the file has one', () => {
+    const list = saved(plan(`${HEAD}Kilowatt Case,,,1,,,\nKilowatt Case,,,1,,,`, [item('1', CASE), item('2', CASE)]))
+    const csv = `${HEAD}Kilowatt Case,,,1,,,3\nKilowatt Case,,,1,,,`
+    const p = plan(csv, [item('1', CASE)], [], list)
+    expect(p.writes).toMatchObject([{ id: 2, sold_cents: 300 }])
+    expect(p.missing).toEqual([])
+    expect(plan(csv, [item('1', CASE)], [], saved(p, list)).writes).toEqual([])
+  })
+
+  it('lists a row of an earlier import that the file no longer has', () => {
+    const list = saved(plan(`${HEAD}Old,,,1,,,2\nOther,,,1,,,2`, []))
+    expect(plan(`${HEAD}Old,,,1,,,2`, [], [], list).missing).toEqual([{ id: 2, name: 'Other', bought_cents: 100, sold_cents: 200 }])
+  })
+
+  it('changes the check when any written field changes', () => {
+    const base = 'name,price,date,source,notes,sold\nA,1,1/2/2026,s,n,2'
+    const checks = [base, base.replace('1/2', '2/2'), base.replace(',s,', ',t,'), base.replace(',n,', ',m,'), base.replace(/2$/, '3')].map((c) => plan(c, []).check)
+    expect(new Set(checks).size).toBe(5)
+    // Also a field of a row that still waits for a choice, and the copies on offer.
+    const pending = (price: number, items: ItemRow[]) => plan(`name,price\nAK-47 | Slate,${price}`, items).check
+    expect(new Set([pending(1, copies(2)), pending(2, copies(2)), pending(1, copies(3))]).size).toBe(3)
   })
 })

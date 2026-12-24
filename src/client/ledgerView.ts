@@ -4,7 +4,7 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Dialog'
 import { formatEuro, formatPnl, paidToCents } from './format'
@@ -162,3 +162,10 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
     },
   }
 }
+
+/** The import's select values per line: 'used', 'check', 'skip' or 'a:<assetid>'. */
+export type Picks = Record<number, string>
+
+const pickOf = (c: ImportChoice): string => (typeof c === 'string' ? c : `a:${c.assetid}`)
+
+export const acceptAll = (preview: ImportPreviewData): Picks => Object.fromEntries(preview.choices.map((c) => [c.line, pickOf(c.suggest)]))

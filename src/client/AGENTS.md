@@ -15,5 +15,6 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   `LedgerPage.tsx` needs no Steam session; its filters, order and wording are
   the pure `ledgerView.ts`, which also turns the form into the request body. Forms open in `Dialog.tsx`, a native modal
   `<dialog>` (focus trap and Escape come with it; `locked` holds it open while
-  a save is on its way). Below 720px the table's rows
+  a save is on its way). `PurchaseImport.tsx` is the page's Import dialog: the
+  server's preview plus a select per row it couldn't place. Below 720px the table's rows
   stack; it keeps explicit ARIA roles so it stays a table for screen readers.

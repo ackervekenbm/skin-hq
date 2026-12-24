@@ -151,15 +151,23 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   medians of 7 days (all floats). `soldReference(assetid)` gives both per venue
   for price suggestions (#15); `primary` is only the card's pick. `src/shared/sold.ts`
   holds `wearOf`/`wearBand` and the types.
-- `src/server/purchaseCsv.ts` — pure purchase-price import: an RFC 4180
-  reader (BOM, `sep=`, `,`/`;`/tab), cell parsers (EUR only, ambiguous
-  `1,234` refused, day-first dates, month-first files refused), `itemKey()`
-  (the normalised name used for matching) and `planImport()` (asset id, else
-  name + float at the typed precision, else float-less copies in asset id
-  order; `hasFloat` treats 0 as none). Preview and commit of
-  `/api/purchases/import` run the same plan; a commit carries the preview's
-  summary and asset targets (`check`) and gets 409 when they no longer match. Columns missing from the
-  file or empty cells keep the stored value; an import never deletes.
+- `src/server/purchaseCsv.ts` — pure buy-and-sale import: an RFC 4180
+  reader (BOM, `sep=`, `,`/`;`/tab), cell parsers (ambiguous `1,234` refused,
+  day-first dates, month-first files refused), `itemKey()` (the normalised name
+  used for matching) and `planImport()`. CSV `price`/`sold` are per copy; a row
+  without an asset stores the total for its `qty`. Each list row gets an
+  `import_key` (name, type, qty, currency, amounts as typed, occurrence in the
+  file, `#n` for the nth copy; no dates or float, so those fill blanks later),
+  looked up before matching. Sold and consumable rows take no asset; the rest
+  match by asset id, float (at the typed precision), then name (with a wear,
+  else any wear), by themselves only when which copy gets which row makes no
+  difference. Everything else becomes a `PendingRow`; `apply()` validates the
+  choices sent with a commit and `used` is never written without one. Preview
+  and commit of `/api/purchases/import` run the same plan; a commit carries
+  `check` (a hash of everything it could write) and gets 409 when it no longer
+  matches. Rates are fetched first (`importEuros`), then plan and write run
+  without a pause, the writes in one transaction (`saveImport`). An empty cell
+  keeps the stored value; an import never deletes.
 - `src/server/ledger.ts` — buys & sales. Status is derived, never stored (sold,
   used, consumable, owned, else "check"); totals skip unknown amounts and
   `probable` sales. A dollar buy's euros come from, in order: typed (`manual`),
