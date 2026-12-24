@@ -151,15 +151,37 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   medians of 7 days (all floats). `soldReference(assetid)` gives both per venue
   for price suggestions (#15); `primary` is only the card's pick. `src/shared/sold.ts`
   holds `wearOf`/`wearBand` and the types.
-- `src/server/purchaseCsv.ts` — pure purchase-price import: an RFC 4180
-  reader (BOM, `sep=`, `,`/`;`/tab), cell parsers (EUR only, ambiguous
-  `1,234` refused, day-first dates, month-first files refused), `itemKey()`
-  (the normalised name used for matching) and `planImport()` (asset id, else
-  name + float at the typed precision, else float-less copies in asset id
-  order; `hasFloat` treats 0 as none). Preview and commit of
-  `/api/purchases/import` run the same plan; a commit carries the preview's
-  summary and asset targets (`check`) and gets 409 when they no longer match. Columns missing from the
-  file or empty cells keep the stored value; an import never deletes.
+- `src/server/purchaseCsv.ts` — pure buy-and-sale import: an RFC 4180
+  reader (BOM, `sep=`, `,`/`;`/tab), cell parsers (ambiguous `1,234` refused,
+  day-first dates, month-first files refused), `itemKey()` (the normalised name
+  used for matching) and `planImport()`. CSV `price`/`sold` are per copy; a row
+  without an asset stores the total for its `qty`. After an import the list is
+  the source of truth. Each list row gets an `import_key` (name, type, qty,
+  currency, amounts as typed, a number per such line, `#n` for the nth copy; no
+  dates or float). Lines and rows of one key
+  without the number are interchangeable and paired by asset id, float, then
+  order (unsold and owned rows first; not across differing floats or asset ids
+  unless one line and one row are left). Only an explicit "same as" moves a key
+  (`saveImport` clears the keys it writes first). (A) a paired row only has NULL fields
+  filled, never amounts, sale or `used`; if you edited it, its line is done.
+  (B) a line without a pair, while unpaired rows carry its name (any wear) and
+  type, needs a choice: same as one of them of the line's quantity (fills NULLs, gives the row the
+  line's key), new, or skip; other quantities leave only new or skip. A sale is never suggested onto an item still in the inventory. Exception: an asset the line names without doubt (id,
+  float, only copy, or float-less copies) whose row has a price and no key is
+  updated as price imports always did (the line with the stored price first;
+  more lines than copies at several prices need a choice). The rest match by asset id, float (at the
+  typed precision), then name (with a wear, else any wear), by themselves only
+  when which copy gets which row makes no difference (copies are alike only
+  without a float and under one name) and no row with the exact name still waits
+  for one of them. A copy is suggested only when it is the line's one option,
+  no other line has it, and the line's float or id agrees. Everything else becomes a `PendingRow`;
+  `apply()` validates the choices sent with a commit and `used` is never written
+  without one. Preview and commit of `/api/purchases/import` run the same plan;
+  a commit carries `check` (a hash of everything it could write and the whole
+  list) and gets 409 when it no longer matches. Rates are fetched first
+  (`importEuros`), then plan and write run without a pause, the writes in one
+  transaction (`saveImport`). An import never deletes. `POST /api/ledger` links
+  an unsold single item row to a free inventory item (`assetid`, null unlinks).
 - `src/server/ledger.ts` — buys & sales. Status is derived, never stored (sold,
   used, consumable, owned, else "check"); totals skip unknown amounts and
   `probable` sales. A dollar buy's euros come from, in order: typed (`manual`),

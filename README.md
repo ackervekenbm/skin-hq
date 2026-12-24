@@ -28,7 +28,7 @@ without that step.) No automated 2FA, no maFile.
 - 🔎 **Search and filters.** Search by name, wear (also FN/MW/FT/WW/BS), rarity or attached sticker/charm, and show only sellable, listed, awaiting or locked items.
 - 💶 **Price comparison.** Steam lowest price and volume, buy-order depth, and third-party listings net after fees, side by side, and what similar floats actually sold for.
 - 📈 **Purchase prices and profit.** Import what you paid from your spreadsheet (CSV) or type it per item, and see your inventory's value, cost and profit or loss.
-- 🧾 **Buys & sales.** One list of what you bought and sold, in euros, with dollar buys converted, and what you spent, received and made.
+- 🧾 **Buys & sales.** One list of what you bought and sold, in euros, with dollar buys converted, and what you spent, received and made. Import your spreadsheet into it from a CSV.
 - 🏷️ **Listing manager.** Sell, cancel and relist at a new price, or **Dump** into the highest buy order, then approve it in Steam Mobile.
 - 🧭 **Strategies.** Mark a skin (or one copy) as Dump, Premium or Trader, filter on it, and get a Trader price that never goes under what you paid.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
@@ -86,7 +86,7 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - Under the counts, one line shows your inventory's **value** (net after fees: on Steam, and at each item's best market), what it **cost** you, and your **profit or loss** (P&L) on the items that have both a price and a purchase price. Steam wallet money counts the same as cash. Items without a price are counted, never guessed.
 - In an item's detail view you see what you paid, when and where, and its P&L against the market that nets the most. **Edit** sets the price (€0 is fine for drops), date, source and notes; **Clear** removes it.
-- **Settings → Purchase prices** imports a CSV export of your spreadsheet (see [the CSV template](#purchase-price-csv)). You first see what each row would do (new, update, overrides a manual edit, unchanged, ambiguous, not matched or invalid, with the dates as read) and only then import. Importing the same file again changes nothing, and an import never deletes.
+- **Buys & sales → Import** reads a CSV export of your spreadsheet (see [the CSV template](#purchase-price-csv)).
 - **Edit** also takes a price in **US dollars**: SkinHQ keeps the dollars and works out the euros (see below).
 - When you sell or trade an item away its purchase price stays on the [Buys & sales](#features-in-detail) page.
 
@@ -97,9 +97,15 @@ container needs the same key to use it. For Compose, OpenMediaVault and other se
 
 - The **Buys & sales** page (top bar) lists every buy, with its sale on the same row: float, what you paid, what you got after fees, the profit, the date and where. Purchases of items in your inventory are on it already. It works without signing in to Steam.
 - **Add** a buy or a sale by hand, also of things that are gone or were never in your inventory: passes, keys and other **consumables**, or items you used up (opened, applied or traded up). Amounts are totals for the quantity on the row. A price you don't know stays empty and shows as **–**; 0 means free.
+- An unsold item without a link to your inventory can be linked when you edit it (**Item in your inventory**: free copies of that name, any wear), and unlinked the same way. For a row with a quantity above 1, lower it to 1 and the total to the price of one, and add the rest as separate rows.
 - Filter on owned, sold, consumables, used, **to check** (not sold, not used, not found in your inventory) or **float missing** (skins without one; cases, stickers, charms and the like are left out), search, and sort on any column.
 - The totals line shows what you spent and received, the net, and the profit on sales where both prices are known.
 - **Dollars:** everything is shown in euros, with the dollars underneath. The euros are the ones you typed; else the rate of your last **deposit** on or before the buy date; else the European Central Bank's rate of that date; else today's rate, marked **estimate**. A buy without a date uses the day you added it.
+- **Import** (button next to **Add**) reads a CSV export of your spreadsheet: buys, sales and consumables (see [the CSV template](#purchase-price-csv)). You first see the file's totals, to compare with your sheet, and what each row would do, and only then import.
+  - **Always import the whole sheet**, not the new lines only. After an import your list is what counts: importing again only fills in what a row leaves empty (date, date sold, float, source, notes) and never changes a price or a sale you have on the list.
+  - A row SkinHQ can't place on one item asks you to choose: one of your copies (wear and float), **used** (traded up, opened), **to check later** or skip. **Accept all suggestions** fills in the ones it can suggest and leaves your picks alone; **used** is only suggested after your inventory has been read since SkinHQ started, so sync first. Items in a storage unit are not in your inventory.
+  - A new or changed line with the name of a row already on your list asks whether it is the **same as** that row (which then gets what it was missing, such as the sale), a **new** row, or to be skipped. A changed amount is never written over a stored one: edit the row for that. Picking **same as** ties the row to that line, so the next import does not ask again; a skipped line asks again every time. Only a row with the line's quantity can be the same: otherwise change the rows on your list and skip the line.
+  - Price files from before still update the price of items you have, as they did. Rows of an earlier import that the file no longer has are listed and kept: an import never deletes.
 - **Deposits** (button next to **Add**): what you sent to CSFloat in euros and got in dollars. Adding, changing or deleting one works out the dollar buys again, except where you typed the euros. Deposits are not counted as spending.
 
 </details>
@@ -160,10 +166,15 @@ The first row holds the column names, in any order and any case. Other columns a
 
 | Column | Also accepted | Needed | What goes in it |
 |---|---|---|---|
-| `name` | `market_hash_name`, `item`, `naam` | name or assetid | The item, e.g. `AK-47 \| Redline (Field-Tested)`. Case, spacing, `★`, `StatTrak™`/`ST` and FN/MW/FT/WW/BS are all understood. |
+| `name` | `market_hash_name`, `item`, `naam` | name or assetid | The item, e.g. `Testgun \| Invented Finish (Field-Tested)`. Case, spacing, `★`, `StatTrak™`/`ST` and FN/MW/FT/WW/BS are all understood. The wear may be left out. |
 | `wear` | `exterior`, `conditie` | no | `Field-Tested` or `FT`, when the name has no wear in brackets. |
 | `float` | `float value`, `fv` | no | `0.1534` or `0,1534`. Needed to tell apart copies of a skin; matched at the decimals you typed. |
-| `price` | `paid`, `cost`, `prijs`, `aankoopprijs` | yes | What you paid **per copy**, in euros: `12,50`, `12.50`, `€ 12,50`, `1.234,56`. Other currencies are refused, and so is `1,234` or `12.345` (write `1234` or `1.234,00`). |
+| `price` | `paid`, `cost`, `prijs`, `aankoopprijs` | price, total or sold | What you paid **per copy**, in euros (or dollars, see `currency`): `12,50`, `12.50`, `€ 12,50`, `1.234,56`. `0` is free. `1,234` and `12.345` are refused (write `1234` or `1.234,00`). May be empty on a row with `sold`. |
+| `total` | | no | What you paid for the whole row, instead of `price` (both only when it is `price` × `qty`). Not with an `assetid`. |
+| `currency` | | no | `EUR` (the default) or `USD`, for `price` and `total`. Dollars are [converted](#features-in-detail) like a dollar buy you type. |
+| `sold` | | no | What you got **per copy**, in euros, after fees. |
+| `sold date` | `sold at` | no | When you sold it; needs `sold`. |
+| `type` | | no | `item` (the default) or `consumable` (passes, keys: bought, never in your inventory). |
 | `date` | `bought`, `datum` | no | `2026-03-04` or day first: `4/3/2026`, `4-3-2026`, `4.3.2026`. A file with month-first dates is refused. |
 | `source` | `bron`, `platform` | no | Where you bought it, up to 100 characters. |
 | `notes` | `note`, `opmerking` | no | Up to 500 characters. |
@@ -171,12 +182,14 @@ The first row holds the column names, in any order and any case. Other columns a
 | `assetid` | `asset id`, `asset` | name or assetid | Steam's asset id, the surest match. |
 
 ```csv
-name,float,price,date,source
-AK-47 | Redline (Field-Tested),0.2725,"12,50",4/3/2026,Skinport
-Kilowatt Case,,"0,80",,Steam
+name,type,qty,price,total,currency,sold,float,date,source
+Testgun | Invented Finish (Field-Tested),,,"11,11",,,,0.2111,4/3/2026,Market
+Invented Box,,,"0,70",,,"1,30",,,Steam
+Invented Knife | Example (Minimal Wear),,,44.00,,USD,,,,CSFloat
+Invented Pass,consumable,4,,"22,00",,,,,Steam
 ```
 
-Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encoding; up to 1 MB and 5000 rows. In a comma file, amounts like 12,50 need quotes (Google Sheets adds them); a row with more cells than the header is refused. An empty cell keeps what is stored. A row with only a name fills copies without a float one by one; if your copies have floats, add the float. Rows that match nothing are listed in the preview.
+Commas, semicolons (Excel) and tabs all work, in UTF-8 or Excel's Windows encoding; up to 1 MB and 5000 rows. In a comma file, amounts like 12,50 need quotes (Google Sheets adds them); a row with more cells than the header is refused. Other columns are ignored, but note that `type`, `total`, `currency` and `sold` now mean the above. An empty cell keeps what is stored, and 5000 rows is a limit of one import, not something to split the sheet for. Sold and consumable rows go on your list without an inventory item. Other rows are matched by asset id, else by name and float. Without a float, copies are filled by themselves only when it makes no difference which gets which (no floats and one name, one row and one copy, or equal prices for at least as many rows as copies); otherwise you choose in the preview, where a copy is only suggested when it is the one possibility.
 
 ## Where your data lives
 

@@ -717,9 +717,13 @@ export function getLedger(id: number): LedgerRow | undefined {
   return db.prepare('SELECT * FROM ledger WHERE id = ?').get(id) as LedgerRow | undefined
 }
 
-export function insertLedger(row: LedgerInput): number {
+/** The columns only an import sets; an update that leaves them out keeps them. */
+type LedgerIdentity = Partial<Pick<LedgerRow, 'assetid' | 'import_key'>>
+const columnsOf = (row: LedgerIdentity) => [...LEDGER_COLUMNS, ...(['assetid', 'import_key'] as const).filter((c) => c in row)]
+
+export function insertLedger(row: LedgerInput & LedgerIdentity): number {
   const now = new Date().toISOString()
-  const cols = [...LEDGER_COLUMNS, 'created_at', 'updated_at']
+  const cols = [...columnsOf(row), 'created_at', 'updated_at']
   return Number(
     db
       .prepare(`INSERT INTO ledger (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`)
@@ -727,12 +731,16 @@ export function insertLedger(row: LedgerInput): number {
   )
 }
 
-export function updateLedger(id: number, row: LedgerInput): void {
-  db.prepare(`UPDATE ledger SET ${LEDGER_COLUMNS.map((c) => `${c} = @${c}`).join(', ')}, updated_at = @updated_at WHERE id = @id`).run({
+export function updateLedger(id: number, row: LedgerInput & LedgerIdentity): void {
+  db.prepare(`UPDATE ledger SET ${columnsOf(row).map((c) => `${c} = @${c}`).join(', ')}, updated_at = @updated_at WHERE id = @id`).run({
     ...row,
     updated_at: new Date().toISOString(),
     id,
   })
+}
+
+export function setImportKey(id: number, importKey: string | null): void {
+  db.prepare('UPDATE ledger SET import_key = ? WHERE id = ?').run(importKey, id)
 }
 
 export function setBoughtEur(id: number, cents: number, source: RateSource): void {

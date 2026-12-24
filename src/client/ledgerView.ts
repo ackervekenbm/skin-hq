@@ -4,12 +4,16 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Dialog'
 import { formatEuro, formatPnl, paidToCents } from './format'
 
-export type ViewRow = LedgerRow & { status: LedgerStatus }
+export type ViewRow = LedgerRow & {
+  status: LedgerStatus
+  /** What the row can be linked to in your inventory. */
+  link_options?: Array<{ assetid: string; name: string; float_value: number | null }>
+}
 
 export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'
 
@@ -124,6 +128,8 @@ export interface LedgerFields {
   soldOn: string
   used: boolean
   notes: string
+  /** '' is not linked. */
+  assetid?: string
 }
 
 /** The body POST /api/ledger gets for what the form holds, or what is wrong with it. */
@@ -146,6 +152,7 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
   return {
     body: {
       id: row?.id,
+      ...(f.assetid != null && f.assetid !== (row?.assetid ?? '') ? { assetid: f.assetid || null } : {}),
       kind: f.kind,
       name: f.name,
       qty: Number(f.qty),
@@ -162,3 +169,31 @@ export function ledgerBody(f: LedgerFields, row: ViewRow | null): { error: strin
     },
   }
 }
+
+/** The import's select values per line: 'used', 'check', 'new', 'skip', 'a:<assetid>' or 'r:<row id>'. */
+export type Picks = Record<number, string>
+
+const pickOf = (c: ImportChoice): string => (typeof c === 'string' ? c : 'row' in c ? `r:${c.row}` : `a:${c.assetid}`)
+
+export const choiceOf = (pick: string): ImportChoice =>
+  pick.startsWith('a:') ? { assetid: pick.slice(2) } : pick.startsWith('r:') ? { row: Number(pick.slice(2)) } : (pick as 'used' | 'check' | 'new' | 'skip')
+
+/** A copy or a row one line has picked is off the others. */
+export const isExclusive = (pick: string): boolean => pick.includes(':')
+
+/** Fills the suggestions into the lines you have not picked for, never taking what another line has. */
+export function acceptAll(preview: ImportPreviewData, picks: Picks): Picks {
+  const out = { ...picks }
+  const taken = new Set(Object.values(out))
+  for (const c of preview.choices) {
+    if (out[c.line] || !c.suggest) continue
+    const pick = pickOf(c.suggest)
+    if (isExclusive(pick) && taken.has(pick)) continue
+    out[c.line] = pick
+    taken.add(pick)
+  }
+  return out
+}
+
+/** What the import says when a commit was refused and the preview was read again. */
+export const refreshedMessage = (reason: string): string => `${reason} The preview was refreshed: check it and import again.`

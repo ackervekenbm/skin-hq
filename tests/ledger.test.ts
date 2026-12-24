@@ -328,3 +328,115 @@ describe('regressions', () => {
     expect(euros(id)).toEqual([500, 'estimate'])
   })
 })
+
+describe('import route', () => {
+  const csv = 'name,type,qty,price,total,currency,sold\nInvented Knife,item,1,10.00,,USD,\nInvented Pass,consumable,2,,5.00,EUR,\nGone Skin,item,1,1.00,,,'
+  const send = (body: Record<string, unknown>) => post('/api/purchases/import', body)
+  type Preview = { check: string; choices: Array<{ line: number }>; totals: unknown; committed: number; saved: unknown[] }
+
+  it('previews dollars in euros, writes the choices in one go and adds nothing twice', async () => {
+    fx.history = { [new Date().toISOString().slice(0, 10)]: 1.25 }
+    db.upsertItems([item('41')])
+    const preview = (await (await send({ csv })).json()) as Preview
+    expect(preview.totals).toEqual({ rows: 3, spent_cents: 1400, received_cents: 0 })
+    expect(preview.choices.map((c) => c.line)).toEqual([4])
+
+    for (const [body, status] of [
+      [{ choices: { 4: { assetid: '41' } }, expect: preview.check }, 400],
+      [{ choices: { 9: 'used' }, expect: preview.check }, 400],
+      [{ choices: ['used'], expect: preview.check }, 400],
+      [{ choices: { 4: 'used' }, expect: 'stale' }, 409],
+    ] as const) {
+      expect((await send({ csv, commit: true, ...body })).status).toBe(status)
+    }
+    expect(db.listLedger()).toEqual([])
+
+    const done = (await (await send({ csv, commit: true, expect: preview.check, choices: { 4: 'used' } })).json()) as Preview
+    expect(done.committed).toBe(3)
+    expect(done.saved).toContainEqual({ name: 'Gone Skin', updated: false })
+    expect(db.listLedger()).toMatchObject([
+      { kind: 'consumable', qty: 2, bought_cents: 500, assetid: null },
+      { assetid: '41', bought_cents: 800, bought_usd_cents: 1000, bought_rate_source: 'ecb', origin: 'import' },
+      { name: 'Gone Skin', used: 1, bought_cents: 100, sold_state: null },
+    ])
+
+    // Another day's rate leaves the stored euros of the same dollars alone.
+    fx.history = {}
+    fx.today = 4
+    const again = (await (await send({ csv })).json()) as Preview
+    expect(again.choices).toEqual([])
+    expect(((await (await send({ csv, commit: true, expect: again.check })).json()) as Preview).committed).toBe(0)
+    expect(db.listLedger()).toHaveLength(3)
+  })
+})
+
+describe('linking a row to the inventory', () => {
+  type Listed = { rows: Array<{ id: number; link_options?: Array<{ assetid: string }> }> }
+  const options = async (id: number) =>
+    ((await (await fetch(`${base}/api/ledger`)).json()) as Listed).rows.find((r) => r.id === id)!.link_options?.map((o) => o.assetid)
+  const worn = (assetid: string, wear: string) => ({ ...item(assetid), market_hash_name: `Invented Knife (${wear})` })
+
+  it('offers free items of the name in any wear, links, refuses a taken one and unlinks', async () => {
+    db.upsertItems([worn('61', 'Field-Tested'), worn('62', 'Minimal Wear'), { ...item('63'), market_hash_name: 'Other Knife' }])
+    const id = await add()
+    const other = await add()
+    expect(await options(id)).toEqual(['61', '62'])
+    const save = (rowId: number, over: Record<string, unknown>) => post('/api/ledger', { ...buy, id: rowId, ...over })
+
+    expect((await save(id, { assetid: '999' })).status).toBe(400)
+    expect((await save(id, { assetid: '61', used: true })).status).toBe(400)
+    expect((await save(id, { assetid: '61', qty: 2 })).status).toBe(400)
+    expect((await post('/api/ledger', { ...buy, assetid: '61' })).status).toBe(400)
+    expect((await save(id, { assetid: '61' })).status).toBe(200)
+    expect(db.getLedger(id)).toMatchObject({ assetid: '61', name: 'Invented Knife (Field-Tested)', float_value: 0.5 })
+
+    const taken = await save(other, { assetid: '61' })
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 'another row on your list already has that item' }])
+    expect(await options(other)).toEqual(['62'])
+    expect(await options(id)).toEqual(['61', '62'])
+
+    // Saved without an assetid: the link stays.
+    await save(id, { notes: 'x' })
+    expect(db.getLedger(id)!.assetid).toBe('61')
+    await save(id, { assetid: null })
+    expect(db.getLedger(id)!.assetid).toBeNull()
+  })
+
+  it('offers nothing for a sold, used, consumable or quantity row', async () => {
+    db.upsertItems([item('64')])
+    for (const over of [{ sold_cents: 1 }, { used: true }, { kind: 'consumable' }, { qty: 2 }]) {
+      expect(await options(await add(over))).toBeUndefined()
+    }
+  })
+})
+
+describe('import rates', () => {
+  it('sees a deposit added while it was waiting on the rates', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    fx.history = { [today]: 1.25 }
+    fx.during = () => db.saveDeposit({ deposited_at: '2026-01-01', eur_cents: 900, usd_cents: 1000 })
+    const res = await post('/api/purchases/import', { csv: 'name,price,currency,sold\nInvented Knife,10.00,USD,1' })
+    expect(((await res.json()) as { totals: unknown }).totals).toMatchObject({ spent_cents: 900 })
+  })
+})
+
+describe('import keys', () => {
+  it('moves a key to the row you said is the same, and swaps two without tripping over UNIQUE', async () => {
+    const csv = (sold: string) => `name,price,sold\nGone Skin,1.00,${sold}`
+    const send = async (body: Record<string, unknown>) =>
+      (await (await post('/api/purchases/import', body)).json()) as { check: string; choices: Array<{ line: number }>; committed: number }
+    const commit = async (file: string, choices: Record<number, unknown>) =>
+      send({ csv: file, commit: true, choices, expect: (await send({ csv: file })).check })
+    await commit(csv(''), { 2: 'check' })
+    const id = db.listLedger()[0].id
+    await commit(csv('3.00'), { 2: { row: id } })
+    expect(db.listLedger()).toMatchObject([{ id, sold_cents: 300, import_key: expect.stringContaining('300') }])
+    expect((await send({ csv: csv('3.00') })).choices).toEqual([])
+
+    const other = db.insertLedger({ ...db.listLedger()[0], assetid: null, import_key: 'b' })
+    db.setImportKey(id, 'a')
+    const { saveImport } = await import('../src/server/ledger')
+    saveImport([], [{ id, import_key: 'b' }, { id: other, import_key: 'a' }])
+    expect([db.getLedger(id)!.import_key, db.getLedger(other)!.import_key]).toEqual(['b', 'a'])
+  })
+})

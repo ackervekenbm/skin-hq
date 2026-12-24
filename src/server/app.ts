@@ -16,14 +16,15 @@ import {
   listDeposits,
   listItems,
   listLedger,
-  listPurchases,
   listStrategies,
   saveDeposit,
   setStrategy,
   updateLedger,
   upsertPurchases,
+  type ItemRow,
 } from './db'
-import { changeDeposits, dollarBuy, statusOf, totalsOf, type Euros } from './ledger'
+import type { LedgerRow } from '../shared/ledger'
+import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
 import { cancel, refreshContexts, relist, sellAndTrack } from './selling'
@@ -32,7 +33,7 @@ import { buildGrid, refreshItemPrices, refreshRefusal, sync } from './sync'
 import { buildCompare } from './compare'
 import { soldReference } from './sold'
 import { cachedEurUsd, eurUsdRate, providers } from './price'
-import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, planImport, readPurchaseRows } from './purchaseCsv'
+import { isNotFuture, isIsoDate, MAX_CSV_BYTES, MAX_NAME, MAX_NOTES, MAX_QTY, MAX_SOURCE, MAX_PAID_CENTS, itemKey, planImport, readPurchaseRows, withoutWear } from './purchaseCsv'
 import { delistOnCsfloat, isUsdPrice, listOnCsfloat } from './csfloatSelling'
 import { isAllowedHost, isCrossSiteWrite, isSteamId, parseAllowedHosts } from './guard'
 
@@ -346,8 +347,20 @@ export function createApp(): Express {
     void eurUsdRate() // for the next load: the list never waits on the ECB
     const owned = new Set(listItems().map((i) => i.assetid))
     const rows = listLedger()
+    const items = listItems()
+    const linked = new Set(rows.map((r) => r.assetid))
+    // What an unsold single item can be linked to: free copies of its name, any wear, and the one it has.
+    const linkOptions = (r: LedgerRow) => {
+      if (r.kind !== 'item' || r.qty !== 1 || r.sold_cents != null || r.used) return undefined
+      const name = withoutWear(itemKey(r.name))
+      const options = items
+        .filter((i) => i.assetid === r.assetid || (!linked.has(i.assetid) && withoutWear(itemKey(i.market_hash_name)) === name))
+        .map((i) => ({ assetid: i.assetid, name: i.market_hash_name, float_value: i.own_float }))
+      if (r.assetid && !owned.has(r.assetid)) options.push({ assetid: r.assetid, name: `${r.name}, not in your inventory now`, float_value: r.float_value })
+      return options.length ? options : undefined
+    }
     res.json({
-      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned) })),
+      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned), link_options: linkOptions(r) })),
       totals: totalsOf(rows),
       deposits: listDeposits(),
       eur_usd: cachedEurUsd().rate,
@@ -390,11 +403,26 @@ export function createApp(): Express {
       res.status(404).json({ error: 'this row no longer exists' })
       return
     }
-    if (old?.assetid && qty !== 1) return bad('this row is one item in your inventory: its quantity is 1')
+    // Left out: the row keeps what it is linked to.
+    const assetid = body.assetid === undefined ? (old?.assetid ?? null) : (body.assetid as string | null)
+    let item: ItemRow | undefined
+    if (assetid !== (old?.assetid ?? null)) {
+      if (!old || kind !== 'item' || sold !== null || used) return bad('only an item you have not sold or used can be linked')
+      if (assetid !== null) {
+        item = isSteamId(assetid) ? getItem(assetid) : undefined
+        if (!item) return bad('that item is not in your inventory')
+        if (listLedger().some((r) => r.id !== old.id && r.assetid === assetid)) {
+          res.status(409).json({ error: 'another row on your list already has that item' })
+          return
+        }
+      }
+    }
+    if (assetid && qty !== 1) return bad('this row is one item in your inventory: its quantity is 1')
     const row = {
+      assetid,
       kind,
-      name,
-      float_value: float as number | null,
+      name: item?.market_hash_name ?? name,
+      float_value: item?.own_float ?? (float as number | null),
       qty,
       bought_cents: paid?.cents ?? eur,
       bought_usd_cents: usd,
@@ -498,11 +526,11 @@ export function createApp(): Express {
     res.json(resolveStrategy(strategyIndex(listStrategies()), hash, assetid))
   })
 
-  // Preview a CSV of purchase prices, or (commit: true) apply it. Both run the
-  // same plan; a commit carries the preview's check and gets 409 when the
-  // inventory changed in between.
-  app.post('/api/purchases/import', (req, res) => {
-    const { csv, commit, expect } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown }
+  // Preview a CSV of buys and sales, or (commit: true) apply it. Both run the
+  // same plan; a commit carries the preview's check and gets 409 when the plan
+  // is no longer the same, and its choices for the rows the plan can't place.
+  app.post('/api/purchases/import', async (req, res) => {
+    const { csv, commit, expect, choices = {} } = req.body as { csv?: unknown; commit?: unknown; expect?: unknown; choices?: unknown }
     if (typeof csv !== 'string') {
       res.status(400).json({ error: 'csv must be the file as text' })
       return
@@ -511,20 +539,37 @@ export function createApp(): Express {
       res.status(413).json({ error: 'The file is larger than 1 MB.' })
       return
     }
+    if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) {
+      res.status(400).json({ error: 'choices must map line numbers to a choice' })
+      return
+    }
     const read = readPurchaseRows(csv)
     if ('error' in read) {
       res.status(400).json({ error: read.error })
       return
     }
-    const plan = planImport(read, listItems(), new Map(listPurchases().map((p) => [p.assetid, p])))
+    const day = today()
+    // Rates first: everything after this runs without a pause, so nothing changes under the plan.
+    const euros = await importEuros(read.rows, day)
+    const items = listItems()
+    const synced = steam.lastFullInventoryRead() != null && items.length > 0
+    const { writes, links, apply, ...plan } = planImport(read, items, listLedger(), { euros, synced, today: day })
+    let written: typeof writes = []
     if (commit === true) {
       if (expect !== plan.check) {
-        res.status(409).json({ error: 'Your inventory changed since the preview. Preview the file again.' })
+        res.status(409).json({ error: 'Your inventory or list changed since the preview.' })
         return
       }
-      upsertPurchases(plan.writes.map((w) => ({ ...w, origin: 'import' as const })))
+      const chosen = apply(choices as Record<string, unknown>)
+      if (typeof chosen === 'string') {
+        res.status(400).json({ error: chosen })
+        return
+      }
+      written = [...writes, ...chosen]
+      saveImport(written, links)
     }
-    res.json({ summary: plan.summary, rows: plan.rows, check: plan.check, committed: commit === true ? plan.writes.length : 0 })
+    const saved = written.map((w) => ({ name: w.market_hash_name, updated: w.id != null }))
+    res.json({ ...plan, links: links.length, saved, committed: written.length })
   })
 
   const distDir = path.resolve(process.cwd(), 'dist')

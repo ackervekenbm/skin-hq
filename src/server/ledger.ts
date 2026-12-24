@@ -4,17 +4,13 @@
 // Buys & sales: derived status and totals, the euros of a dollar buy, and the
 // recompute after a deposit changes. The first half is pure; the rest does I/O.
 
-import { depositFor, eurAtDeposit, type Deposit, type LedgerRow, type LedgerStatus, type LedgerTotals, type RateSource } from '../shared/ledger'
-import { db, listDeposits, listLedger, setBoughtEur } from './db'
+import { depositFor, eurAtDeposit, type Deposit, type LedgerRow, type LedgerTotals, type RateSource } from '../shared/ledger'
+import { db, getLedger, insertLedger, listDeposits, listLedger, setBoughtEur, setImportKey, updateLedger } from './db'
 import { usdToEurCents } from './fees'
 import { eurUsdHistory, eurUsdRate } from './price'
+import type { CsvPurchase, ImportContext, ImportPlan, ImportWrite } from './purchaseCsv'
 
-export function statusOf(row: LedgerRow, inInventory: ReadonlySet<string>): LedgerStatus {
-  if (row.sold_cents != null) return 'sold'
-  if (row.used) return 'used'
-  if (row.kind === 'consumable') return 'consumable'
-  return row.assetid != null && inInventory.has(row.assetid) ? 'owned' : 'check'
-}
+export { statusOf } from '../shared/ledger'
 
 /** Unknown amounts count nowhere; a `probable` sale is not money received yet. */
 export function totalsOf(rows: LedgerRow[]): LedgerTotals {
@@ -69,12 +65,72 @@ export async function dollarBuy(usdCents: number, date: string, typed: number | 
   const ecb = depositFor(listDeposits(), date) ? null : ((await eurUsdHistory([date])).get(date) ?? null)
   const hit = resolveUsd(usdCents, date, listDeposits(), ecb, null)
   if (hit) return hit
+  return kept(usdCents, date, old) ?? resolveUsd(usdCents, date, [], null, await eurUsdRate())!
+}
+
+/** No real rate now: the same dollars on the same day keep what they had, an earlier estimate too. */
+function kept(usdCents: number, date: string, old?: LedgerRow): Euros | null {
   const src = old?.bought_rate_source
-  // No real rate now: the same dollars on the same day keep what they had, an earlier estimate too.
-  if (old && src && src !== 'manual' && old.bought_usd_cents === usdCents && rateDate(old) === date) {
-    return { cents: old.bought_cents!, source: src }
+  if (!old || !src || src === 'manual' || old.bought_usd_cents !== usdCents || rateDate(old) !== date) return null
+  return { cents: old.bought_cents!, source: src }
+}
+
+/** `dollarBuy` for a whole file: every date's rate is fetched once, up front, so planning needs no I/O. */
+export async function importEuros(rows: CsvPurchase[], today: string): Promise<ImportContext['euros']> {
+  const dollars = rows.filter((r) => r.currency === 'USD')
+  const ecb = new Map<string, number>()
+  const asked = new Set<string>()
+  const fallback = dollars.length ? await eurUsdRate() : 1
+  let deposits = listDeposits()
+  // Again after each lookup: a deposit or a buy may have changed meanwhile.
+  while (dollars.length) {
+    deposits = listDeposits()
+    const dates = [...dollars.map((r) => r.paid_at ?? today), ...listLedger().map(rateDate)].filter((d) => !asked.has(d) && !depositFor(deposits, d))
+    if (!dates.length) break
+    for (const d of dates) asked.add(d)
+    for (const [d, rate] of await eurUsdHistory(dates)) ecb.set(d, rate)
   }
-  return resolveUsd(usdCents, date, [], null, await eurUsdRate())!
+  return (usdCents, date, old) =>
+    resolveUsd(usdCents, date, deposits, ecb.get(date) ?? null, null) ??
+    kept(usdCents, date, old) ??
+    resolveUsd(usdCents, date, [], null, fallback)!
+}
+
+/** Writes an import in one transaction. */
+export function saveImport(writes: ImportWrite[], links: ImportPlan['links']): void {
+  db.transaction(() => {
+    // Keys are cleared first: one that moves between rows must not meet itself.
+    for (const x of [...links, ...writes]) if (x.id != null) setImportKey(x.id, null)
+    for (const l of links) setImportKey(l.id, l.import_key)
+    for (const w of writes) {
+      const old = w.id == null ? undefined : getLedger(w.id)!
+      const sold = w.sold_cents ?? old?.sold_cents ?? null
+      const row = {
+        kind: w.kind ?? old?.kind ?? 'item',
+        qty: w.qty ?? old?.qty ?? 1,
+        assetid: w.assetid,
+        name: w.market_hash_name,
+        float_value: w.float_value,
+        bought_cents: w.paid_cents,
+        bought_usd_cents: w.paid_usd_cents === undefined ? (old?.bought_usd_cents ?? null) : w.paid_usd_cents,
+        bought_rate_source: w.rate_source === undefined ? (old?.bought_rate_source ?? null) : w.rate_source,
+        bought_at: w.paid_at,
+        source: w.source,
+        sold_cents: sold,
+        sold_usd_cents: old && old.sold_cents === sold ? old.sold_usd_cents : null,
+        sold_at: w.sold_at === undefined ? (old?.sold_at ?? null) : w.sold_at,
+        sold_on: old?.sold_on ?? null,
+        sold_state: sold == null ? (old?.sold_state ?? null) : (old?.sold_state ?? 'done'),
+        used: w.used ?? old?.used ?? 0,
+        notes: w.notes,
+        // Filling blanks leaves a row yours: a later import must know you touched it.
+        origin: w.origin ?? ('import' as const),
+        import_key: w.import_key,
+      }
+      if (old) updateLedger(old.id, row)
+      else insertLedger(row)
+    }
+  })()
 }
 
 const followsRates = (r: LedgerRow) => r.bought_usd_cents != null && r.bought_rate_source !== 'manual'

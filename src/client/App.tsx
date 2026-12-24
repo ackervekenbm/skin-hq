@@ -7,7 +7,6 @@ import { api } from './api'
 import { PortfolioBar } from './PortfolioBar'
 import { ItemCard } from './ItemCard'
 import { DetailModal } from './DetailModal'
-import { PurchaseImport } from './PurchaseImport'
 import { LedgerPage } from './LedgerPage'
 import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
@@ -89,8 +88,6 @@ export default function App() {
       return 'inventory' // storage blocked
     }
   })
-  // Bumped when something outside the Buys & sales page writes purchases.
-  const [ledgerRev, setLedgerRev] = useState(0)
   const [log, setLog] = useState<LogLine[]>([])
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   const [syncWatching, setSyncWatching] = useState(false)
@@ -725,7 +722,6 @@ export default function App() {
       {/* Your own records: they need no Steam session. */}
       {status && page === 'ledger' && (
         <LedgerPage
-          rev={ledgerRev}
           onChanged={() => {
             if (status.loggedIn) void refreshGrid({ silent: true })
           }}
@@ -922,13 +918,6 @@ export default function App() {
                 </div>
               </section>
             )}
-
-            {status?.loggedIn && <PurchaseImport
-              onImported={() => {
-                void loadGrid()
-                setLedgerRev((n) => n + 1)
-              }}
-            />}
 
             {status?.providers && (
               <section className="settings-sec">

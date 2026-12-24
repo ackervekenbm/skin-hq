@@ -5,7 +5,7 @@ import { useState, type InputHTMLAttributes } from 'react'
 import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
 import { CurrencySwitch, Dialog } from './Dialog'
-import { centsToEuros, formatEuro } from './format'
+import { centsToEuros, formatEuro, formatFloat } from './format'
 import { estimateEur, ledgerBody, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
 
 type FieldProps = { label: string; value: string; onText: (v: string) => void } & InputHTMLAttributes<HTMLInputElement>
@@ -51,6 +51,7 @@ export function LedgerForm({
     soldOn: row?.sold_on ?? '',
     used: row?.used === 1,
     notes: row?.notes ?? '',
+    assetid: row?.assetid ?? '',
   }))
   const set = (patch: Partial<typeof f>) => setF((prev) => ({ ...prev, ...patch }))
   const [busy, setBusy] = useState(false)
@@ -110,6 +111,23 @@ export function LedgerForm({
           />
         </div>
         {f.kind === 'item' && <Field label="Float" inputMode="decimal" placeholder="0,1534" value={f.float} onText={(float) => set({ float })} />}
+        {f.kind === 'item' && row?.link_options && (
+          <label className="field">
+            <span>Item in your inventory</span>
+            <select value={f.assetid} onChange={(e) => set({ assetid: e.target.value, qty: '1' })}>
+              <option value="">Not linked</option>
+              {row.link_options.map((o) => (
+                <option key={o.assetid} value={o.assetid}>
+                  {o.float_value ? `float ${formatFloat(o.float_value)} · ` : `asset …${o.assetid.slice(-4)} · `}
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {f.kind === 'item' && row && row.assetid == null && row.sold_cents == null && Number(f.qty) > 1 && (
+          <p className="hint">To link these to items in your inventory, lower the quantity to 1 and the total to the price of one, and add the rest as separate rows.</p>
+        )}
 
         <fieldset>
           <legend>Bought</legend>
