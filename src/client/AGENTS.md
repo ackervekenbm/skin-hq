@@ -18,4 +18,6 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   a save is on its way). `PurchaseImport.tsx` is the page's Import dialog: the
   server's preview plus a select per row it couldn't place (the select values
   and `acceptAll` are in `ledgerView.ts`). Below 720px the table's rows
-  stack; it keeps explicit ARIA roles so it stays a table for screen readers.
+  stack; it keeps explicit ARIA roles so it stays a table for screen readers. An
+  unconfirmed CSFloat sale asks which sale it is in its own row (`link_ids`
+  from `GET /api/ledger` says which rows it may go onto).

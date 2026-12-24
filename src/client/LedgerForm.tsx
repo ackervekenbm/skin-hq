@@ -6,7 +6,7 @@ import type { Deposit, LedgerKind } from '../shared/ledger'
 import { postJson } from './api'
 import { CurrencySwitch, Dialog } from './Dialog'
 import { centsToEuros, formatEuro, formatFloat } from './format'
-import { estimateEur, ledgerBody, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
+import { estimateEur, ledgerBody, linkLabel, switchCurrency, typedCents, type LedgerFields, type ViewRow } from './ledgerView'
 
 type FieldProps = { label: string; value: string; onText: (v: string) => void } & InputHTMLAttributes<HTMLInputElement>
 
@@ -24,12 +24,15 @@ const amount = (cents: number | null | undefined): string => (cents == null ? ''
 /** Add a row, or edit the given one. */
 export function LedgerForm({
   row,
+  buys = [],
   deposits,
   eurUsd,
   onDone,
   onClose,
 }: {
   row: ViewRow | null
+  /** Unsold buys this CSFloat sale may belong to. */
+  buys?: ViewRow[]
   deposits: Deposit[]
   eurUsd: number
   onDone: () => void
@@ -56,6 +59,7 @@ export function LedgerForm({
   const set = (patch: Partial<typeof f>) => setF((prev) => ({ ...prev, ...patch }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [buy, setBuy] = useState('')
 
   const usd = f.currency === 'usd' ? typedCents(f.usd) : null
   const day = f.boughtAt || row?.created_at.slice(0, 10) || new Date().toISOString().slice(0, 10)
@@ -89,6 +93,29 @@ export function LedgerForm({
           save()
         }}
       >
+        {row && buys.length > 0 && (
+          <>
+            <label className="field">
+              <span>Is this the sale of a buy already on your list?</span>
+              <select value={buy} onChange={(e) => setBuy(e.target.value)}>
+                <option value="">Choose a buy…</option>
+                {buys.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {linkLabel(b)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy || !buy}
+              onClick={() => void send('/api/ledger/link', { from: row.id, to: Number(buy) })}
+            >
+              Move the sale to that buy
+            </button>
+          </>
+        )}
         <Field label="Item" value={f.name} onText={(name) => set({ name })} required maxLength={200} />
         <div className="field-row">
           <label className="field">

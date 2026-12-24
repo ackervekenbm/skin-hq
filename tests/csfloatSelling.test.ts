@@ -40,7 +40,7 @@ let routes: Record<Route, Answer[]>
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 function routeOf(url: string | URL, init?: RequestInit): Route {
   const { host, pathname } = new URL(String(url))
-  if (host === 'www.ecb.europa.eu') return 'ecb'
+  if (host === 'www.ecb.europa.eu' || host === 'data-api.ecb.europa.eu') return 'ecb'
   if (host !== 'csfloat.com') throw new Error(`unexpected fetch ${String(url)}`)
   if (pathname === '/api/v1/me') return 'me'
   if (pathname === '/api/v1/me/trades') return 'trades'

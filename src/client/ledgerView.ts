@@ -7,12 +7,14 @@
 import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Dialog'
-import { formatEuro, formatPnl, paidToCents } from './format'
+import { formatEuro, formatFloat, formatPnl, paidToCents } from './format'
 
 export type ViewRow = LedgerRow & {
   status: LedgerStatus
   /** What the row can be linked to in your inventory. */
   link_options?: Array<{ assetid: string; name: string; float_value: number | null }>
+  /** The rows this CSFloat sale may be moved onto: sales it may be, and unsold buys. */
+  link_ids?: number[]
 }
 
 export type LedgerFilter = 'all' | 'owned' | 'sold' | 'consumables' | 'used' | 'check' | 'float'
@@ -30,7 +32,7 @@ export const LEDGER_FILTERS: Array<{ id: LedgerFilter; label: string; match: (r:
   { id: 'sold', label: 'Sold', match: (r) => r.status === 'sold' },
   { id: 'consumables', label: 'Consumables', match: (r) => r.kind === 'consumable' },
   { id: 'used', label: 'Used', match: (r) => r.status === 'used' },
-  { id: 'check', label: 'To check', match: (r) => r.status === 'check' },
+  { id: 'check', label: 'To check', match: (r) => r.status === 'check' || r.sold_state === 'probable' },
   { id: 'float', label: 'Float missing', match: hasNoFloat },
 ]
 
@@ -90,6 +92,24 @@ export function viewRows(rows: ViewRow[], filter: LedgerFilter, query: string, s
       const order = typeof x === 'number' ? x - (y as number) : x.localeCompare(y as string)
       return (sort.desc ? -order : order) || b.id - a.id
     })
+}
+
+/** The rows behind a sale's link_ids: the sales it may be, or (sold false) the unsold buys it may belong to. */
+export function linkRows(row: ViewRow, rows: ViewRow[], sold: boolean): ViewRow[] {
+  const ids = new Set(row.link_ids)
+  return rows.filter((r) => ids.has(r.id) && (r.sold_cents != null) === sold)
+}
+
+/** What tells two rows of one item apart. */
+export function linkLabel(r: ViewRow): string {
+  return [
+    r.sold_cents != null && `sold ${formatEuro(r.sold_cents)}${r.sold_at ? ` on ${formatDay(r.sold_at)}` : ''}`,
+    r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
+    r.float_value ? `float ${formatFloat(r.float_value)}` : null,
+    r.name,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** An unknown amount is an en dash, never €0. */

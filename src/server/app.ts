@@ -24,6 +24,7 @@ import {
   type ItemRow,
 } from './db'
 import type { LedgerRow } from '../shared/ledger'
+import { linkSale, linkTargets } from './csfloatSales'
 import { changeDeposits, dollarBuy, importEuros, saveImport, statusOf, totalsOf, type Euros } from './ledger'
 import { resolveStrategy, STRATEGIES, strategyIndex, type Strategy } from '../shared/strategy'
 import { refreshListings } from './listings'
@@ -360,7 +361,13 @@ export function createApp(): Express {
       return options.length ? options : undefined
     }
     res.json({
-      rows: rows.map((r) => ({ ...r, status: statusOf(r, owned), link_options: linkOptions(r) })),
+      rows: rows.map((r) => ({
+        ...r,
+        status: statusOf(r, owned),
+        link_options: linkOptions(r),
+        // The rows this CSFloat sale may be moved onto (/api/ledger/link).
+        link_ids: r.sold_ref ? linkTargets(r, rows, owned).map((t) => t.id) : undefined,
+      })),
       totals: totalsOf(rows),
       deposits: listDeposits(),
       eur_usd: cachedEurUsd().rate,
@@ -445,6 +452,31 @@ export function createApp(): Express {
       updateLedger(id, row)
       res.json({ id })
     }
+  })
+
+  // Say what a CSFloat sale is: the same as another row (or the sale of that
+  // buy), or (to: null) a separate sale.
+  app.post('/api/ledger/link', (req, res) => {
+    const { from, to } = req.body as { from?: unknown; to?: unknown }
+    if (!isRowId(from) || (to !== null && !isRowId(to))) {
+      res.status(400).json({ error: 'from must be a row id, and to a row id or null' })
+      return
+    }
+    const rows = listLedger()
+    const sale = rows.find((r) => r.id === from)
+    const target = to === null ? null : rows.find((r) => r.id === to)
+    if (!sale || target === undefined) {
+      res.status(404).json({ error: 'this row no longer exists' })
+      return
+    }
+    const owned = new Set(listItems().map((i) => i.assetid))
+    const allowed = target ? linkTargets(sale, rows, owned).includes(target) : sale.sold_state === 'probable'
+    if (!allowed) {
+      res.status(409).json({ error: 'these two cannot be linked (any more)' })
+      return
+    }
+    linkSale(sale, target)
+    res.json({ id: target?.id ?? sale.id })
   })
 
   app.post('/api/ledger/delete', (req, res) => {

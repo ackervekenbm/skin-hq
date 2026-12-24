@@ -5,6 +5,7 @@
 // stall/trades poller and the selling routes (csfloatSelling.ts) all go
 // through csfloatRequest, so they share one retry policy and one cooldown.
 
+import { isSteamId } from './guard'
 import { sleep } from './sleep'
 
 export const CSFLOAT_API = 'https://csfloat.com/api/v1'
@@ -31,6 +32,14 @@ const CSFLOAT_MAX_429_RETRIES = 2
 // How long every reader stays away after a 429 without Retry-After, or a rejected key.
 const COOLDOWN_429_MS = 60_000
 const COOLDOWN_KEY_MS = 60 * 60_000
+
+// CSFloat's JSON is unverified: every field is read as unknown.
+// Asset ids are ~11 digits, safe as JSON numbers; listing ids are 18-19 and are
+// only taken as strings (a JSON number above 2^53 is already rounded).
+export const assetOf = (v: unknown): string | null =>
+  typeof v === 'string' && isSteamId(v) ? v : typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : null
+export const centsOf = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null)
+export const textOf = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
 /** CSFloat answers come as `{ data: [...] }` or a bare array; anything else is null. */
 export function rowsOf<T>(body: unknown): T[] | null {

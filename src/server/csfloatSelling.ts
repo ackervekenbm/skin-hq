@@ -21,7 +21,8 @@ import {
   upsertCsfloatListing,
   type CsfloatListingRow,
 } from './db'
-import { CSFLOAT_API, csfloatCooldownMs, csfloatRequest, rowsOf, type CSFloatAnswer } from './csfloat'
+import { assetOf, CSFLOAT_API, centsOf, csfloatCooldownMs, csfloatRequest, rowsOf, textOf, type CSFloatAnswer } from './csfloat'
+import { recordCsfloatSales } from './csfloatSales'
 import { cachedEurUsd, eurUsdRate, registeredSnapshots } from './price'
 import { underpriced } from '../shared/fees'
 import { isSteamId } from './guard'
@@ -63,13 +64,7 @@ interface TradeRow {
   contract?: StallRow
 }
 
-// Asset ids are ~11 digits, safe as JSON numbers; listing ids are 18-19 and are
-// only taken as strings (a JSON number above 2^53 is already rounded).
-const assetOf = (v: unknown): string | null =>
-  typeof v === 'string' && isSteamId(v) ? v : typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : null
 const listingIdOf = (v: unknown): string | null => (typeof v === 'string' && isSteamId(v) ? v : null)
-const centsOf = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null)
-const textOf = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
 type Failure = Extract<CSFloatAnswer, { ok: false }>
 
@@ -172,6 +167,8 @@ async function pass(): Promise<CsfloatRefresh> {
   reconcile(passStart, stall, trades.rows, trades.cut)
   const notes = await resolveConflicts()
   for (const note of notes) console.info(`[csfloat] ${note}`)
+  // Last: the rows that block selling are settled before anything goes on your list.
+  notes.push(...(await recordCsfloatSales(trades.rows, trades.cut)))
   return { ok: true, notes }
 }
 

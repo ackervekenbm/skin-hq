@@ -717,9 +717,9 @@ export function getLedger(id: number): LedgerRow | undefined {
   return db.prepare('SELECT * FROM ledger WHERE id = ?').get(id) as LedgerRow | undefined
 }
 
-/** The columns only an import sets; an update that leaves them out keeps them. */
-type LedgerIdentity = Partial<Pick<LedgerRow, 'assetid' | 'import_key'>>
-const columnsOf = (row: LedgerIdentity) => [...LEDGER_COLUMNS, ...(['assetid', 'import_key'] as const).filter((c) => c in row)]
+/** The columns only an import or a market sale sets; an update that leaves them out keeps them. */
+type LedgerIdentity = Partial<Pick<LedgerRow, 'assetid' | 'import_key' | 'sold_ref'>>
+const columnsOf = (row: LedgerIdentity) => [...LEDGER_COLUMNS, ...(['assetid', 'import_key', 'sold_ref'] as const).filter((c) => c in row)]
 
 export function insertLedger(row: LedgerInput & LedgerIdentity): number {
   const now = new Date().toISOString()

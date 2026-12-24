@@ -190,8 +190,20 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   (`estimate`). A deposit change reprices every non-`manual` dollar buy: rates
   are fetched first, then one transaction; a failed lookup keeps the stored
   euros, and nothing is ever downgraded to `estimate`. Deposits are not
-  spending. A row with a `sold_ref` (an automatic sale) can't be deleted (409).
+  spending. A row with a `sold_ref` (a CSFloat sale) can't be deleted (409).
   `shared/ledger.ts` holds the types and the deposit rule the client's estimate uses.
+- `src/server/csfloatSales.ts` — CSFloat sales on the ledger.
+  `recordCsfloatSales` runs last in the CSFloat pass (after the rows that block
+  selling are settled), never throws, and writes and asks the ECB only for
+  something new: cancelled/failed trades first, matched on `sold_ref` only (the
+  sale is cleared; the row goes when it has no buy, `import_key` or notes), then
+  open (`sold_state` open) and verified (done). Once `sold_ref` is set, polls
+  change only `sold_state`, so your edits stay. A new trade goes to the row of
+  its asset (a sale you typed there keeps its euros and date), else the one
+  unsold row of that name and float whose asset left the inventory, else a new
+  row, `probable` when a sale without `sold_ref` of that name is within 10%.
+  `probable` rows count nowhere until `POST /api/ledger/link` (`linkTargets`
+  says what is allowed). No rate means no row; the next poll retries.
 - `src/server/portfolio.ts` — pure `portfolioSummary()`: Steam and best-venue
   value, cost and unrealised P&L over the grid's shown items (`buildGrid`
   adds it as `portfolio`); a purchase without a price is cost, not P&L.

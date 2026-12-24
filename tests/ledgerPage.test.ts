@@ -42,7 +42,7 @@ const row = (over: Partial<ViewRow>): ViewRow => ({
   ...over,
 })
 const table = (rows: ViewRow[]) =>
-  renderToStaticMarkup(createElement(LedgerTable, { rows, sort: { key: 'date', desc: true }, onSort: noop, onEdit: noop }))
+  renderToStaticMarkup(createElement(LedgerTable, { rows, sort: { key: 'date', desc: true }, onSort: noop, onEdit: noop, onLink: noop }))
 
 describe('Buys & sales page', () => {
   it('starts loading, with nothing to add to yet', () => {
@@ -63,6 +63,24 @@ describe('Buys & sales page', () => {
       expect(sold).toContain(text)
     }
     expect(table([row({ sold_cents: 1, sold_state: 'probable' })])).toContain('not counted yet')
+  })
+
+  it('asks which sale an unconfirmed one is, and offers to add a missing buy', () => {
+    const rows = [
+      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [2] }),
+      row({ id: 2, sold_cents: 500, sold_at: '2026-03-05', status: 'sold' }),
+      row({ id: 3, sold_cents: 100, sold_state: 'done', sold_ref: 'T2', status: 'sold', link_ids: [4] }),
+      row({ id: 4, bought_cents: 50 }),
+    ]
+    const html = table(rows)
+    for (const text of ['Is this the same sale as …?', 'Yes: sold €5.00', 'No, a separate sale', 'Add or link buy', 'Add buy price']) {
+      expect(html).toContain(text)
+    }
+    const form = renderToStaticMarkup(
+      createElement(LedgerForm, { row: rows[2], buys: [rows[3]], deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
+    )
+    expect(form).toContain('Move the sale to that buy')
+    expect(form).toContain('bought €0.50')
   })
 
   it('signs the totals', () => {

@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { Deposit, LedgerTotals } from '../shared/ledger'
-import { api } from './api'
+import { api, postJson } from './api'
 import { Deposits } from './Deposits'
 import { Dialog } from './Dialog'
 import { formatEuro, formatFloat, formatUsd } from './format'
@@ -14,6 +14,8 @@ import {
   euroOrDash,
   formatDay,
   LEDGER_FILTERS,
+  linkLabel,
+  linkRows,
   profitOf,
   RATE_LABEL,
   signedEuro,
@@ -67,13 +69,16 @@ export function Totals({ t }: { t: LedgerTotals }) {
   )
 }
 
-function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
+type OnLink = (from: number, to: number | null) => void
+
+function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[]; busy: boolean; onEdit: () => void; onLink: OnLink }) {
+  const probable = row.sold_state === 'probable' && row.sold_cents != null
   const profit = profitOf(row)
   const date = dateOf(row)
   const where = whereOf(row)
   const hasFloat = row.float_value != null && row.float_value > 0
   return (
-    <tr role="row">
+    <tr role="row" className={probable ? 'ledger-probable' : undefined}>
       <td role="cell" className="ledger-item">
         <div className="ledger-item-row">
           <div>
@@ -89,6 +94,22 @@ function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
             ✎
           </button>
         </div>
+        {probable && (
+          <div className="ledger-ask" role="group" aria-label={`Which sale is ${row.name}?`}>
+            <span>
+              {linkRows(row, all, true).length ? 'Is this the same sale as …?' : 'Is this a sale of its own?'} It is not counted until
+              you say.
+            </span>
+            {linkRows(row, all, true).map((r) => (
+              <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, r.id)}>
+                Yes: {linkLabel(r)}
+              </button>
+            ))}
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, null)}>
+              No, a separate sale
+            </button>
+          </div>
+        )}
       </td>
       <td role="cell" data-label="Float" className={hasFloat ? undefined : 'ledger-empty'}>
         {hasFloat ? formatFloat(row.float_value) : '–'}
@@ -99,6 +120,11 @@ function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
           <span className="ledger-sub">
             {formatUsd(row.bought_usd_cents)} · {RATE_LABEL[row.bought_rate_source!]}
           </span>
+        )}
+        {row.bought_cents == null && row.sold_cents != null && !probable && (
+          <button type="button" className="btn btn-ghost btn-sm ledger-add-buy" aria-label={`Add the buy of ${row.name}`} onClick={onEdit}>
+            {linkRows(row, all, false).length ? 'Add or link buy' : 'Add buy price'}
+          </button>
         )}
       </td>
       <td role="cell" data-label="Sold" className={row.sold_cents == null ? 'ledger-empty' : undefined}>
@@ -124,14 +150,21 @@ function Row({ row, onEdit }: { row: ViewRow; onEdit: () => void }) {
 
 export function LedgerTable({
   rows,
+  all = rows,
   sort,
+  busy = false,
   onSort,
   onEdit,
+  onLink,
 }: {
   rows: ViewRow[]
+  /** The whole list: a sale may be linked to a row the filter hides. */
+  all?: ViewRow[]
   sort: Sort
+  busy?: boolean
   onSort: (s: Sort) => void
   onEdit: (row: ViewRow) => void
+  onLink: OnLink
 }) {
   return (
     <div className="ledger-scroll">
@@ -154,7 +187,7 @@ export function LedgerTable({
         </thead>
         <tbody role="rowgroup">
           {rows.map((r) => (
-            <Row key={r.id} row={r} onEdit={() => onEdit(r)} />
+            <Row key={r.id} row={r} all={all} busy={busy} onEdit={() => onEdit(r)} onLink={onLink} />
           ))}
         </tbody>
       </table>
@@ -195,6 +228,23 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
     onChanged()
   }
 
+  const [linking, setLinking] = useState(false)
+  const link: OnLink = (from, to) => {
+    setLinking(true)
+    void postJson('/api/ledger/link', { from, to })
+      .then(
+        () => load(),
+        async (err: Error) => {
+          await load()
+          setError(err.message)
+        },
+      )
+      .finally(() => {
+        setLinking(false)
+        onChanged()
+      })
+  }
+
   const rows = data ? viewRows(data.rows, filter, query, sort) : []
 
   return (
@@ -219,7 +269,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
 
       {error && (
         <p className="hint hint-err" role="alert">
-          Could not load your list: {error}{' '}
+          Something went wrong: {error}{' '}
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()}>
             Try again
           </button>
@@ -259,14 +309,14 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           <p className="muted" aria-live="polite">
             {rows.length === 0 ? 'Nothing matches.' : `${rows.length} of ${data.rows.length} shown`}
           </p>
-          {filter === 'check' && rows.length > 0 && (
+          {filter === 'check' && rows.some((r) => r.status === 'check') && (
             <p className="hint">
-              These are not in your inventory and not marked sold or used. Open one to say what happened, or to link it to an item you do
+              Rows marked “To check” are not in your inventory and not marked sold or used. Open one to say what happened, or to link it to an item you do
               have (“Item in your inventory”; with a quantity above 1, lower it to 1 and the total to the price of one, and add the rest as separate rows). Items in a storage
               unit show up here too.
             </p>
           )}
-          <LedgerTable rows={rows} sort={sort} onSort={setSort} onEdit={setEditing} />
+          <LedgerTable rows={rows} all={data.rows} sort={sort} busy={linking} onSort={setSort} onEdit={setEditing} onLink={link} />
         </>
       )}
 
@@ -285,6 +335,7 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
       {data && editing && (
         <LedgerForm
           row={editing === 'new' ? null : editing}
+          buys={editing === 'new' ? [] : linkRows(editing, data.rows, false)}
           deposits={data.deposits}
           eurUsd={data.eur_usd}
           onDone={() => {
