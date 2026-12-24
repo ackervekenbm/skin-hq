@@ -2,29 +2,25 @@
 // All rights reserved.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Deposit, LedgerTotals, SteamSale } from '../shared/ledger'
 import { api, postJson } from './api'
 import { Deposits } from './Deposits'
-import { formatEuro, formatFloat, formatUsd } from './format'
+import { formatEuro } from './format'
 import { LedgerForm } from './LedgerForm'
+import { LedgerTable } from './LedgerTable'
 import { PurchaseImport } from './PurchaseImport'
+import { SalesToConfirm } from './SalesToConfirm'
 import {
-  dateOf,
-  euroOrDash,
-  formatDay,
-  isUnconfirmed,
   LEDGER_FILTERS,
-  linkLabels,
   linkRows,
-  profitOf,
-  RATE_LABEL,
+  pnlClass,
+  questionsOf,
   signedEuro,
-  STATUS_LABEL,
   viewRows,
-  whereOf,
+  type Answer,
   type LedgerFilter,
   type Sort,
-  type SortKey,
   type ViewRow,
 } from './ledgerView'
 
@@ -36,233 +32,27 @@ interface LedgerData {
   steam_sales: SteamSale[]
 }
 
-const COLUMNS: Array<{ key: SortKey; label: string }> = [
-  { key: 'item', label: 'Item' },
-  { key: 'float', label: 'Float' },
-  { key: 'bought', label: 'Bought' },
-  { key: 'sold', label: 'Sold' },
-  { key: 'profit', label: 'Profit' },
-  { key: 'date', label: 'Date' },
-  { key: 'where', label: 'Where' },
-]
-
-const pnlClass = (cents: number) => (cents < 0 ? 'pnl-neg' : 'pnl-pos')
+/** One figure with the smaller ones that explain it. */
+function Figure({ label, sum, tone, notes }: { label: string; sum: string; tone?: string; notes: string[] }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd className={tone ? `sum ${tone}` : 'sum'}>{sum}</dd>
+      {notes.map((n) => (
+        <dd key={n}>{n}</dd>
+      ))}
+    </div>
+  )
+}
 
 export function Totals({ t }: { t: LedgerTotals }) {
   return (
-    <>
-      <p className="ledger-totals">
-        <span>Spent {formatEuro(t.spent_cents)}</span>
-        <span>Received {formatEuro(t.received_cents)}</span>
-        <span>
-          Net <span className={pnlClass(t.net_cents)}>{signedEuro(t.net_cents)}</span>
-        </span>
-        <span>
-          Profit on sales <span className={pnlClass(t.profit_cents)}>{signedEuro(t.profit_cents)}</span>
-        </span>
-      </p>
-      <p className="muted ledger-totals">
-        <span>Consumables {formatEuro(t.consumables_cents)}</span>
-        <span>Used up {formatEuro(t.used_cents)}</span>
-        <span>Sales without a buy price {formatEuro(t.unpriced_received_cents)}</span>
-      </p>
-    </>
-  )
-}
-
-type OnLink = (from: number, to: number | null) => void
-type OnSteamSale = (assetid: string, action: 'confirm' | 'dismiss', to?: number | null) => void
-
-/** Sales on the list that look like this one but can't take it. */
-function LookAlikes({ rows }: { rows: ViewRow[] }) {
-  return rows.map((r) => (
-    <span key={r.id}>
-      {r.qty > 1
-        ? `There is a ${r.qty}× row of this item (sold ${euroOrDash(r.sold_cents)}). If this sale is part of it, delete that row first and then confirm these as separate sales.`
-        : `This looks like the sale of ${euroOrDash(r.sold_cents)} on your list${r.sold_at ? ` (${formatDay(r.sold_at)})` : ''}, but the two rows have different details. If it is the same sale, delete that row first.`}
-    </span>
-  ))
-}
-
-export function SteamSales({ sales, all, busy, onAnswer }: { sales: SteamSale[]; all: ViewRow[]; busy: boolean; onAnswer: OnSteamSale }) {
-  return (
-    <ul className="ledger-steam" aria-label="Possible Steam sales">
-      {sales.map((s) => {
-        const same = all.filter((r) => s.link_ids.includes(r.id))
-        const hints = all.filter((r) => s.hint_ids.includes(r.id))
-        const labels = linkLabels(same)
-        // With a look-alike on the list, adding it says it is not that one.
-        const separate = same.length > 0 || hints.length > 0
-        const float = s.float_value ? `float ${formatFloat(s.float_value)}` : null
-        return (
-          <li key={s.assetid}>
-            <div
-              className="ledger-ask"
-              role="group"
-              aria-label={[s.name, float, `sold on Steam for ${formatEuro(s.net_cents)}?`].filter(Boolean).join(', ')}
-              data-ask={`steam-${s.assetid}`}
-            >
-              <strong>
-                Sold on Steam for {formatEuro(s.net_cents)}?
-              </strong>
-              <span>{[s.name, float, formatDay(s.sold_at)].filter(Boolean).join(' · ')}</span>
-              <span>That is what you asked for it. If you got a different amount, change it on its row afterwards.</span>
-              <LookAlikes rows={hints} />
-              {same.map((r, n) => (
-                <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onAnswer(s.assetid, 'confirm', r.id)}>
-                  Same as {labels[n]}
-                </button>
-              ))}
-              <div className="ledger-ask-buttons">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={busy}
-                  onClick={() => onAnswer(s.assetid, 'confirm', separate ? null : undefined)}
-                >
-                  {separate ? 'No, a separate sale' : 'Yes, add it'}
-                </button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onAnswer(s.assetid, 'dismiss')}>
-                  {separate ? 'Dismiss' : 'No, dismiss'}
-                </button>
-              </div>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-function Row({ row, all, busy, onEdit, onLink }: { row: ViewRow; all: ViewRow[]; busy: boolean; onEdit: () => void; onLink: OnLink }) {
-  const probable = isUnconfirmed(row)
-  const sales = probable ? linkRows(row, all, true) : []
-  const labels = linkLabels(sales)
-  const hints = probable ? all.filter((r) => row.hint_ids?.includes(r.id)) : []
-  const profit = profitOf(row)
-  const date = dateOf(row)
-  const where = whereOf(row)
-  const hasFloat = row.float_value != null && row.float_value > 0
-  return (
-    <tr role="row" className={probable ? 'ledger-probable' : undefined}>
-      <td role="cell" className="ledger-item">
-        <div className="ledger-item-row">
-          <div>
-            <button type="button" className="ledger-name" onClick={onEdit}>
-              {row.name}
-            </button>
-            <span className="ledger-sub">
-              {STATUS_LABEL[row.status]}
-              {row.qty > 1 && ` · ${row.qty}×`}
-            </span>
-          </div>
-          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Edit ${row.name}`} title="Edit" onClick={onEdit}>
-            ✎
-          </button>
-        </div>
-        {probable && (
-          <div
-            className="ledger-ask"
-            role="group"
-            aria-label={`Which sale is ${row.name}${row.sold_at ? `, sold ${formatDay(row.sold_at)}` : ''}?`}
-            data-ask={row.id}
-          >
-            <span>
-              {sales.length ? 'Is this the same sale as …?' : 'Count this sale?'} It is not counted until you say.
-            </span>
-            <LookAlikes rows={hints} />
-            {sales.map((r, n) => (
-              <button key={r.id} type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, r.id)}>
-                Yes: {labels[n]}
-              </button>
-            ))}
-            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onLink(row.id, null)}>
-              {sales.length ? 'No, a separate sale' : 'Yes, count it'}
-            </button>
-          </div>
-        )}
-      </td>
-      <td role="cell" data-label="Float" className={hasFloat ? undefined : 'ledger-empty'}>
-        {hasFloat ? formatFloat(row.float_value) : '–'}
-      </td>
-      <td role="cell" data-label="Bought">
-        {euroOrDash(row.bought_cents)}
-        {row.bought_usd_cents != null && (
-          <span className="ledger-sub">
-            {formatUsd(row.bought_usd_cents)} · {RATE_LABEL[row.bought_rate_source!]}
-          </span>
-        )}
-        {row.bought_cents == null && row.sold_cents != null && !probable && (
-          <button type="button" className="btn btn-ghost btn-sm ledger-add-buy" aria-label={`Add the buy of ${row.name}`} onClick={onEdit}>
-            {linkRows(row, all, false).length ? 'Add or link buy' : 'Add buy price'}
-          </button>
-        )}
-      </td>
-      <td role="cell" data-label="Sold" className={row.sold_cents == null ? 'ledger-empty' : undefined}>
-        {euroOrDash(row.sold_cents)}
-        {row.sold_usd_cents != null && <span className="ledger-sub">{formatUsd(row.sold_usd_cents)}</span>}
-        {row.sold_state === 'open' && <span className="ledger-sub">awaiting delivery</span>}
-        {row.sold_state === 'probable' && <span className="ledger-sub">to confirm, not counted yet</span>}
-      </td>
-      <td role="cell" data-label="Profit" className={profit == null ? 'ledger-empty' : undefined}>
-        {profit == null ? '–' : <span className={pnlClass(profit)}>{signedEuro(profit)}</span>}
-      </td>
-      <td role="cell" data-label="Date" className={date ? undefined : 'ledger-empty'}>
-        {date ? formatDay(date) : '–'}
-        {row.sold_at && row.bought_at && <span className="ledger-sub">bought {formatDay(row.bought_at)}</span>}
-      </td>
-      <td role="cell" data-label="Where" className={where ? undefined : 'ledger-empty'}>
-        {where ?? '–'}
-        {row.sold_on && row.source && <span className="ledger-sub">from {row.source}</span>}
-      </td>
-    </tr>
-  )
-}
-
-export function LedgerTable({
-  rows,
-  all = rows,
-  sort,
-  busy = false,
-  onSort,
-  onEdit,
-  onLink,
-}: {
-  rows: ViewRow[]
-  /** The whole list: a sale may be linked to a row the filter hides. */
-  all?: ViewRow[]
-  sort: Sort
-  busy?: boolean
-  onSort: (s: Sort) => void
-  onEdit: (row: ViewRow) => void
-  onLink: OnLink
-}) {
-  return (
-    <div className="ledger-scroll">
-      {/* The roles keep it a table for screen readers when the narrow layout restyles it. */}
-      <table className="ledger-table" role="table">
-        <thead role="rowgroup">
-          <tr role="row">
-            {COLUMNS.map((c) => (
-              <th key={c.key} role="columnheader" aria-sort={sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
-                <button
-                  type="button"
-                  onClick={() => onSort({ key: c.key, desc: sort.key === c.key ? !sort.desc : c.key !== 'item' && c.key !== 'where' })}
-                >
-                  {c.label}
-                  <span aria-hidden="true">{sort.key === c.key ? (sort.desc ? ' ↓' : ' ↑') : ''}</span>
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {rows.map((r) => (
-            <Row key={r.id} row={r} all={all} busy={busy} onEdit={() => onEdit(r)} onLink={onLink} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <dl className="ledger-totals">
+      <Figure label="Spent" sum={formatEuro(t.spent_cents)} notes={[`${formatEuro(t.consumables_cents)} on consumables`, `${formatEuro(t.used_cents)} used up`]} />
+      <Figure label="Received" sum={formatEuro(t.received_cents)} notes={[`${formatEuro(t.unpriced_received_cents)} without a buy price`]} />
+      <Figure label="Net" sum={signedEuro(t.net_cents)} tone={pnlClass(t.net_cents)} notes={['received minus spent']} />
+      <Figure label="Profit on sales" sum={signedEuro(t.profit_cents)} tone={pnlClass(t.profit_cents)} notes={['where both prices are known']} />
+    </dl>
   )
 }
 
@@ -305,83 +95,84 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
   }
 
   const rows = data ? viewRows(data.rows, filter, query, sort) : []
-  const unconfirmed = data ? data.rows.filter(isUnconfirmed).length : 0
+  const empty = data?.rows.length === 0
+  const questions = data ? questionsOf(data.rows, data.steam_sales) : []
+  const [allAsks, setAllAsks] = useState(false)
 
   const [linking, setLinking] = useState(false)
-  // Where focus goes after an answer: that question, else (null) the count line or the heading.
-  const focusAsk = useRef<{ id: number | string | null } | null>(null)
+  // A refused answer, shown inside its question.
+  const [refused, setRefused] = useState<{ id: string; text: string } | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  // Where focus goes once the fresh list is on screen: that question itself, never one of its answers, else the heading.
+  const [focusOn, setFocusOn] = useState<{ id: string | null } | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const pendingRef = useRef<HTMLButtonElement>(null)
-  // After the render with the fresh list: buttons are disabled until then.
+  const filtersRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const ask = focusAsk.current
-    if (!ask || linking) return
-    focusAsk.current = null
-    const next = ask.id == null ? null : document.querySelector<HTMLElement>(`[data-ask="${ask.id}"] button`)
-    ;(next ?? pendingRef.current ?? headingRef.current)?.focus()
-  }, [linking, data])
+    if (!focusOn) return
+    const ask = focusOn.id == null ? null : document.querySelector<HTMLElement>(`[data-ask="${focusOn.id}"]`)
+    ;(ask ?? headingRef.current)?.focus()
+  }, [focusOn])
 
   // One answer to a question: reload, then on to the next one.
-  const answer = (ask: number | string, next: number | string | null, url: string, body: object) => {
+  const send = (ask: string, next: string | null, url: string, body: object) => {
     setLinking(true)
+    setRefused(null)
     void postJson(url, body)
       .then(
         async () => {
           await load()
-          focusAsk.current = { id: next }
+          setFocusOn({ id: next })
         },
         async (err: Error) => {
           await load()
-          setError(err.message)
-          focusAsk.current = { id: ask }
+          setRefused({ id: ask, text: err.message })
+          setFocusOn({ id: ask })
         },
       )
       .finally(() => {
-        setLinking(false)
+        // The next question slides under the pointer: a double click must not answer it too.
+        setTimeout(() => setLinking(false), 500)
         onChanged()
       })
   }
 
-  const link: OnLink = (from, to) => {
-    const asked = rows.filter(isUnconfirmed).map((r) => r.id)
-    const at = asked.indexOf(from)
-    answer(from, asked[at + 1] ?? asked[at - 1] ?? null, '/api/ledger/link', { from, to })
+  const retry = () => {
+    setError(null)
+    setRetrying(true)
+    void load().then(() => {
+      setRetrying(false)
+      setFocusOn({ id: null })
+    })
   }
 
-  const sales = data?.steam_sales ?? []
-  const answerSale: OnSteamSale = (assetid, action, to) => {
-    const asked = sales.map((s) => `steam-${s.assetid}`)
-    const at = asked.indexOf(`steam-${assetid}`)
-    answer(`steam-${assetid}`, asked[at + 1] ?? asked[at - 1] ?? null, '/api/ledger/steam-sale', { assetid, action, to })
+  const answer = (id: string, { url, body }: Answer) => {
+    const asked = questions.map((q) => q.id)
+    const at = asked.indexOf(id)
+    send(id, asked[at + 1] ?? asked[at - 1] ?? null, url, body)
   }
-  const toConfirm = unconfirmed + sales.length
-  const market = !sales.length ? 'CSFloat ' : !unconfirmed ? 'Steam ' : ''
+
+  // The table's "To confirm": open the whole list and go to that row's question.
+  const toQuestion = (row: number) => {
+    flushSync(() => setAllAsks(true))
+    const ask = document.querySelector<HTMLElement>(`[data-ask="${row}"]`)
+    ask?.scrollIntoView({ block: 'center' })
+    ask?.focus({ preventScroll: true })
+  }
+
+  const showEverything = () => {
+    flushSync(() => {
+      setFilter('all')
+      setQuery('')
+    })
+    filtersRef.current?.querySelector('button')?.focus()
+  }
 
   return (
     <section className="workspace">
-      <div className="grid-head">
-        <div>
-          <h2 ref={headingRef} tabIndex={-1}>
-            Buys &amp; sales
-          </h2>
-          {data && <Totals t={data.totals} />}
-          {toConfirm > 0 && (
-            <button
-              ref={pendingRef}
-              type="button"
-              className="btn btn-ghost btn-sm ledger-pending"
-              onClick={() => {
-                if (unconfirmed > 0) {
-                  setFilter('check')
-                  setQuery('')
-                }
-                document.querySelector<HTMLElement>('[data-ask^="steam-"] button')?.focus()
-              }}
-            >
-              {toConfirm} {market}sale{toConfirm === 1 ? '' : 's'} to confirm, not counted yet
-            </button>
-          )}
-        </div>
+      <div className="ledger-title">
+        <h2 ref={headingRef} tabIndex={-1}>
+          Buys &amp; sales
+        </h2>
         <div className="ledger-head-actions">
           <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setImportOpen(true)}>
             Import
@@ -389,44 +180,74 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
           <button type="button" className="btn btn-ghost" disabled={!data} onClick={() => setDepositsOpen(true)}>
             Deposits
           </button>
-          <button type="button" className="btn btn-primary" disabled={!data} onClick={() => setEditing('new')}>
+          {/* An empty list has its own filled button. */}
+          <button type="button" className={`btn ${empty ? 'btn-ghost' : 'btn-primary'}`} disabled={!data} onClick={() => setEditing('new')}>
             Add
           </button>
         </div>
       </div>
 
       {error && (
-        <p className="hint hint-err" role="alert">
-          Something went wrong: {error}{' '}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()}>
+        <div className="ledger-failed" role="alert">
+          <span>
+            {data ? 'Something went wrong' : 'Your list could not be loaded'}: {error}
+          </span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retry}>
             Try again
           </button>
+        </div>
+      )}
+      {/* Its question is gone from the fresh list: say it here. */}
+      {refused && !questions.some((q) => q.id === refused.id) && (
+        <div className="ledger-failed" role="alert">
+          <span>Something went wrong: {refused.text}</span>
+        </div>
+      )}
+      {(retrying || (!data && !error)) && (
+        <p className="ledger-none" role="status">
+          Loading your list…
         </p>
       )}
-      {!data && !error && <p className="muted">Loading…</p>}
 
-      {data && sales.length > 0 && <SteamSales sales={sales} all={data.rows} busy={linking} onAnswer={answerSale} />}
+      {data && (
+        <>
+          {data.rows.length > 0 && <Totals t={data.totals} />}
+          <SalesToConfirm
+            questions={questions}
+            showAll={allAsks}
+            busy={linking}
+            refused={refused}
+            onShowAll={setAllAsks}
+            onAnswer={answer}
+          />
+        </>
+      )}
 
       {data && data.rows.length === 0 && (
-        <p className="muted">Nothing here yet. Add a buy, or import your spreadsheet.</p>
+        <div className="ledger-none">
+          <p>Nothing here yet. Import the spreadsheet you keep now, or add your first buy by hand.</p>
+          <button type="button" className="btn btn-primary" onClick={() => setImportOpen(true)}>
+            Import a spreadsheet
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setEditing('new')}>
+            Add a buy
+          </button>
+        </div>
       )}
 
       {data && data.rows.length > 0 && (
         <>
           <div className="ledger-tools">
-            <div className="ledger-filters" role="group" aria-label="Show">
+            <div ref={filtersRef} className="seg" role="group" aria-label="Show">
               {LEDGER_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`btn btn-sm ${filter === f.id ? 'btn-primary' : 'btn-ghost'}`}
-                  aria-pressed={filter === f.id}
-                  onClick={() => setFilter(f.id)}
-                >
+                <button key={f.id} type="button" className="btn btn-ghost btn-sm" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
                   {f.label} <span className="ledger-count">{data.rows.filter(f.match).length}</span>
                 </button>
               ))}
             </div>
+            <p className="ledger-shown" aria-live="polite">
+              {rows.length === data.rows.length ? '' : `${rows.length} of ${data.rows.length}`}
+            </p>
             <input
               type="search"
               className="grid-search"
@@ -436,17 +257,26 @@ export function LedgerPage({ onChanged }: { onChanged: () => void }) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <p className="muted" aria-live="polite">
-            {rows.length === 0 ? 'Nothing matches.' : `${rows.length} of ${data.rows.length} shown`}
-          </p>
           {filter === 'check' && rows.some((r) => r.status === 'check') && (
-            <p className="hint">
-              Rows marked “To check” are not in your inventory and not marked sold or used. Open one to say what happened, or to link it to an item you do
-              have (“Item in your inventory”; with a quantity above 1, lower it to 1 and the total to the price of one, and add the rest as separate rows). Items in a storage
-              unit show up here too.
+            <p className="dlg-note">
+              These are not in your inventory and not marked sold or used; items in a storage unit show up here too. Open one to say what happened, or
+              to link it to an item you have. Linking needs a quantity of 1: lower it, set the total to the price of one, and add the rest as separate
+              rows.
             </p>
           )}
-          <LedgerTable rows={rows} all={data.rows} sort={sort} busy={linking} onSort={setSort} onEdit={setEditing} onLink={link} />
+          {rows.length === 0 ? (
+            <div className="ledger-none">
+              <p>
+                Nothing matches{query.trim() && ` “${query.trim()}”`}
+                {filter !== 'all' && ` in ${LEDGER_FILTERS.find((f) => f.id === filter)!.label}`}.
+              </p>
+              <button type="button" className="btn btn-ghost" onClick={showEverything}>
+                Show everything
+              </button>
+            </div>
+          ) : (
+            <LedgerTable rows={rows} all={data.rows} sort={sort} onSort={setSort} onEdit={setEditing} onConfirm={toQuestion} />
+          )}
         </>
       )}
 

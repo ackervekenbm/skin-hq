@@ -4,7 +4,7 @@
 // What the Buys & sales page shows of the rows: filters, search, order and the
 // wording of amounts. Pure, so it is tested without a browser.
 
-import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource } from '../shared/ledger'
+import { depositFor, eurAtDeposit, type Deposit, type ImportChoice, type ImportPreviewData, type PendingRow, type LedgerKind, type LedgerRow, type LedgerStatus, type RateSource, type SteamSale } from '../shared/ledger'
 import { wearBand } from '../shared/sold'
 import type { Currency } from './Fields'
 import { formatEuro, formatFloat, formatPnl, paidToCents } from './format'
@@ -106,7 +106,9 @@ export function linkRows(row: ViewRow, rows: ViewRow[], sold: boolean): ViewRow[
 export function linkLabel(r: ViewRow): string {
   return [
     r.sold_cents != null && `sold ${formatEuro(r.sold_cents)}${r.sold_at ? ` on ${formatDay(r.sold_at)}` : ''}`,
-    r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
+    isNotBought(r)
+      ? 'not bought'
+      : r.bought_cents != null && `bought ${formatEuro(r.bought_cents)}${r.bought_at ? ` on ${formatDay(r.bought_at)}` : ''}`,
     r.float_value ? `float ${formatFloat(r.float_value)}` : null,
     r.name,
     r.source && `from ${r.source}`,
@@ -129,9 +131,90 @@ export function linkLabels(rows: ViewRow[]): string[] {
 /** A CSFloat sale the page still asks about. */
 export const isUnconfirmed = (r: ViewRow): boolean => r.sold_state === 'probable' && r.sold_cents != null
 
+/** An item that cost nothing: from a pass, a case, a trade-up or a drop. */
+export const isNotBought = (r: ViewRow): boolean => r.kind === 'item' && r.bought_cents === 0
+
+export interface Answer {
+  label: string
+  url: '/api/ledger/link' | '/api/ledger/steam-sale'
+  body: Record<string, unknown>
+}
+
+/** A sale that is not counted until you say what it is. */
+export interface Question {
+  /** `data-ask`: the row's id, or steam-<assetid>. */
+  id: string
+  name: string
+  /** What screen readers call the question. */
+  title: string
+  float: number | null
+  date: string | null
+  cents: number
+  market: 'on CSFloat' | 'asked on Steam'
+  /** Sales that look like it but can't take it. */
+  hints: ViewRow[]
+  buttons: Answer[]
+  /** One per sale on your list it may be: `full` tells them apart, `nth` numbers those that read the same. */
+  same: Array<Answer & { row: ViewRow; full: string; nth: string | null }>
+}
+
+const sameAs = (rows: ViewRow[], answer: (r: ViewRow) => Omit<Answer, 'label'>): Question['same'] =>
+  linkLabels(rows).map((full, i) => ({ ...answer(rows[i]), label: full, full, nth: /\((\d+ of \d+)\)$/.exec(full)?.[1] ?? null, row: rows[i] }))
+
+/** CSFloat sales first, newest first, then the possible Steam sales. */
+export function questionsOf(rows: ViewRow[], sales: SteamSale[]): Question[] {
+  const csfloat = rows
+    .filter(isUnconfirmed)
+    .sort((a, b) => (b.sold_at ?? '').localeCompare(a.sold_at ?? '') || b.id - a.id)
+    .map((r): Question => {
+      const same = linkRows(r, rows, true)
+      const link = (to: number | null) => ({ url: '/api/ledger/link' as const, body: { from: r.id, to } })
+      return {
+        id: String(r.id),
+        name: r.name,
+        title: `Which sale is ${r.name}${r.sold_at ? `, sold ${formatDay(r.sold_at)}` : ''}?`,
+        float: r.float_value,
+        date: r.sold_at,
+        cents: r.sold_cents!,
+        market: 'on CSFloat',
+        hints: rows.filter((other) => r.hint_ids?.includes(other.id)),
+        buttons: [{ label: same.length ? 'No, a separate sale' : 'Yes, count it', ...link(null) }],
+        same: sameAs(same, (other) => link(other.id)),
+      }
+    })
+  const steam = sales.map((s): Question => {
+    const same = rows.filter((r) => s.link_ids.includes(r.id))
+    const hints = rows.filter((r) => s.hint_ids.includes(r.id))
+    // With a look-alike on the list, adding it says it is not that one.
+    const separate = same.length > 0 || hints.length > 0
+    const answer = (action: 'confirm' | 'dismiss', to?: number | null) => ({
+      url: '/api/ledger/steam-sale' as const,
+      body: { assetid: s.assetid, action, to },
+    })
+    const float = s.float_value ? `float ${formatFloat(s.float_value)}` : null
+    return {
+      id: `steam-${s.assetid}`,
+      name: s.name,
+      title: [s.name, float, `sold on Steam for ${formatEuro(s.net_cents)}?`].filter(Boolean).join(', '),
+      float: s.float_value,
+      date: s.sold_at,
+      cents: s.net_cents,
+      market: 'asked on Steam',
+      hints,
+      buttons: [
+        { label: separate ? 'Dismiss' : 'No, dismiss', ...answer('dismiss') },
+        { label: separate ? 'A separate sale' : 'Yes, add it', ...answer('confirm', separate ? null : undefined) },
+      ],
+      same: sameAs(same, (r) => answer('confirm', r.id)),
+    }
+  })
+  return [...csfloat, ...steam]
+}
+
 /** An unknown amount is an en dash, never €0. */
 export const euroOrDash = (cents: number | null): string => (cents == null ? '–' : formatEuro(cents))
 export const signedEuro = (cents: number): string => formatPnl(cents, 0)
+export const pnlClass = (cents: number): string => (cents < 0 ? 'pnl-neg' : 'pnl-pos')
 
 /** Day first whatever the browser's language: "27 Nov 2026". */
 export const formatDay = (iso: string): string =>
