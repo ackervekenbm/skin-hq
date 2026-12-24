@@ -243,7 +243,7 @@ each pull request.
 ├── index.html                     # app shell
 ├── public/                        # favicon, home-screen icons, web app manifest
 ├── scripts/                       # icons, README banner, copyright-header check
-├── docs/                          # deployment guides (docs/deploy/) and the README banner
+├── docs/                          # deployment guides (docs/deploy/), agent docs (docs/agents/), README banner
 ├── tests/                         # unit tests (Vitest)
 └── src/
     ├── server/                    # Express API, SQLite cache, Steam session, background sync
