@@ -1621,19 +1621,25 @@ input::placeholder {
 
 .view-nav {
   display: flex;
-  gap: 2px;
+  align-self: stretch;
+  gap: 4px;
 }
 
 .view-nav button {
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 6px 8px;
+  padding: 2px 10px 0; /* 2px so the text is centred above the line */
+  margin-bottom: -1px; /* the line sits on the bar's own border */
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.view-nav button:hover {
+  color: var(--text);
 }
 
 .view-nav button[aria-current='page'] {
@@ -1653,33 +1659,15 @@ input::placeholder {
   }
 
   .view-nav button {
-    padding: 6px;
+    padding: 2px 6px 0;
   }
 }
 
-/* ── Buys & sales ────────────────────────────────────────── */
-
-.ledger-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 18px;
-  margin: 4px 0 0;
-}
-
-.ledger-tools,
-.ledger-filters,
 .field-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-
-.field-row {
   align-items: flex-start;
-}
-
-.ledger-tools {
-  justify-content: space-between;
+  gap: 8px;
 }
 
 .ledger-count {
@@ -1687,22 +1675,233 @@ input::placeholder {
   font-weight: 400;
 }
 
+/* ── Buys & sales page ───────────────────────────────────── */
+
+.ledger-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ledger-title h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 38px;
+}
+
+.ledger-title .btn {
+  height: 38px;
+}
+
+.ledger-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 12px 0 20px;
+  border-block: 1px solid var(--border);
+}
+
+.ledger-totals > div {
+  padding: 12px 20px;
+  border-left: 1px solid var(--border);
+}
+
+.ledger-totals > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.ledger-totals dt {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ledger-totals dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-totals dd.sum {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.ledger-totals dd.pnl-pos {
+  color: var(--ok);
+}
+
+.ledger-totals dd.pnl-neg {
+  color: var(--err);
+}
+
+/* Questions: sales that are not counted until you answer. */
+.asks {
+  margin: 0 0 20px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--radius);
+}
+
+.asks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 16px;
+}
+
+.asks-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.asks-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.asks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 232px;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.ask strong {
+  display: block;
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.ask-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ask-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ask-more {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ask-same {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 6px;
+}
+
+.ask-same .btn {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  text-align: left;
+  font-weight: 500;
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+
+.ask-same small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11.5px;
+}
+
+.ledger-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ledger-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.ledger-tools .btn-sm,
+.ledger-tools .grid-search {
+  height: 34px;
+  white-space: nowrap;
+}
+
+.ledger-shown {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Stays in the page for screen readers, without pushing the search box along. */
+.ledger-shown:empty {
+  position: absolute;
+}
+
 .ledger-scroll {
+  position: relative; /* else the hidden "Actions" heading sticks out and widens the page */
   overflow-x: auto;
 }
 
 .ledger-table {
-  width: 100%;
-  border-collapse: collapse;
   font-size: 13px;
+  width: calc(100% + 24px);
+  margin: 0 -12px; /* the hover tint gets air, the text lines up with the page */
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .ledger-table th,
 .ledger-table td {
   text-align: left;
   vertical-align: top;
-  padding: 8px 10px;
+  padding: 9px 12px;
+  white-space: nowrap;
   border-bottom: 1px solid var(--border);
+}
+
+/* Names and places are free text: they wrap. Figures never do. */
+.ledger-table td:first-child,
+.ledger-table td[data-label='Where'],
+.ledger-table .source {
+  white-space: normal;
+}
+
+/* Wrapping must not squeeze a column to a few letters: below 960px the table scrolls sideways instead. */
+.ledger-table td:first-child {
+  min-width: 16em;
+}
+
+.ledger-table td[data-label='Where'],
+.ledger-table td[data-label='Bought'] {
+  min-width: 9em;
+}
+
+.ledger-table .num {
+  text-align: right;
 }
 
 .ledger-table th button,
@@ -1716,10 +1915,8 @@ input::placeholder {
 
 .ledger-table th button {
   color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1733,72 +1930,96 @@ input::placeholder {
   color: var(--accent-strong);
 }
 
-.ledger-head-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.ledger-item-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-
 .ledger-sub {
   display: block;
   color: var(--muted);
   font-size: 11.5px;
 }
 
-/* A CSFloat sale not counted until you say what it is. */
-.ledger-probable .ledger-item {
-  box-shadow: inset 3px 0 0 var(--warn);
+.ledger-table .acts {
+  width: 44px;
+  padding: 6px 4px;
 }
 
-.ledger-ask {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 12px;
+.ledger-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
 }
 
-.ledger-ask .btn {
-  white-space: normal;
-  text-align: left;
+.ledger-table .ledger-empty {
+  color: var(--muted);
 }
 
-.ledger-steam {
-  list-style: none;
-  margin: 0 0 12px;
+.ledger-sub.todo {
+  color: var(--warn);
+}
+
+/* Small, in the flow of the cell: a button on every row should not shout. */
+.link-btn {
   padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.ledger-steam li {
-  margin-bottom: 8px;
-  padding: 4px 10px 10px;
-  border-left: 3px solid var(--warn);
-  overflow-wrap: anywhere;
+.link-btn:hover {
+  color: var(--accent-strong);
+  text-decoration-color: currentColor;
 }
 
-.ledger-ask-buttons {
+/* Waiting on the owner. */
+.todo-link {
+  color: var(--warn);
+}
+
+.ledger-none {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.ledger-none p {
+  margin: 0 auto 16px;
+  max-width: 52ch;
+}
+
+.ledger-none .btn {
+  margin: 0 4px;
+}
+
+.ledger-failed {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--err) 45%, transparent);
+  border-radius: 8px;
+  color: var(--err);
 }
 
-.ledger-pending {
-  margin-top: 6px;
-  border-color: var(--warn);
-  white-space: normal;
-  text-align: left;
+@media (min-width: 960px) {
+  .ledger-scroll {
+    overflow: visible; /* a scroller would keep the header row from sticking */
+  }
+
+  .ledger-table thead th {
+    position: sticky;
+    top: calc(var(--appbar-h) + env(safe-area-inset-top));
+    z-index: 2;
+    background: var(--bg);
+  }
 }
 
-.ledger-add-buy {
-  display: block;
-  margin-top: 4px;
+@media (max-width: 959px) and (min-width: 720px) {
+  .ledger-table .date-sub {
+    display: none;
+  }
 }
 
 /* ── Dialog shell ────────────────────────────────────────── */
@@ -2547,6 +2768,82 @@ input::placeholder {
 }
 
 @media (max-width: 719px) {
+  .ledger-title {
+    flex-wrap: wrap;
+  }
+
+  .ledger-title h2 {
+    line-height: 28px;
+  }
+
+  .ledger-head-actions {
+    flex: 1 0 100%;
+  }
+
+  .ledger-head-actions .btn {
+    flex: 1;
+  }
+
+  .ledger-totals {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ledger-totals > div {
+    padding: 10px 0 10px 14px;
+  }
+
+  .ledger-totals > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .ledger-totals > div:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+
+  .asks-head {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .ask {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px;
+  }
+
+  .ask-buttons {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .ask-buttons .btn {
+    flex: 1;
+    height: 38px;
+  }
+
+  .ask-same {
+    grid-template-columns: 1fr;
+  }
+
+  .ledger-tools {
+    flex-wrap: wrap;
+  }
+
+  .ledger-tools .seg,
+  .ledger-table thead tr {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none; /* the cut-off button says there is more */
+    padding: 3px;
+    margin: -3px;
+  }
+
+  .ledger-tools .grid-search {
+    flex: 1;
+    height: 40px;
+  }
+
   .ledger-table,
   .ledger-table thead,
   .ledger-table tbody,
@@ -2555,45 +2852,74 @@ input::placeholder {
     display: block;
   }
 
+  .ledger-table {
+    width: 100%;
+    margin: 0;
+  }
+
   .ledger-table thead tr {
     display: flex;
-    flex-wrap: wrap;
     gap: 4px;
   }
 
-  .ledger-table th {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 4px 8px;
-  }
-
-  .ledger-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-    margin-top: 8px;
-    padding: 10px 12px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-  }
-
-  .ledger-table td {
+  .ledger-table td,
+  .ledger-table tbody tr:hover > td {
     border: 0;
     padding: 0;
+    background: none;
     overflow-wrap: anywhere;
-  }
-
-  .ledger-probable .ledger-item {
-    padding-left: 10px;
+    white-space: normal;
   }
 
   .ledger-table td.ledger-empty {
     display: none;
   }
 
+  .ledger-table td[data-label],
+  .ledger-table td.ledger-item {
+    min-width: 0;
+  }
+
   .ledger-table td.ledger-item {
     grid-column: 1 / -1;
+  }
+
+  .ledger-table th {
+    flex: none;
+    border: 0;
+    padding: 8px 14px 8px 0;
+  }
+
+  .ledger-table th.acts {
+    display: none;
+  }
+
+  .ledger-table .num {
+    text-align: left;
+  }
+
+  .ledger-table tbody tr {
+    display: grid;
+    position: relative;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+    margin: 0;
+    padding: 12px 0;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+  }
+
+  .ledger-table tbody td.ledger-item {
+    padding-right: 44px;
+  }
+
+  .ledger-table td.acts {
+    position: absolute;
+    top: 8px;
+    right: 0;
+    width: auto;
   }
 
   .ledger-table td[data-label]::before {
@@ -2601,8 +2927,6 @@ input::placeholder {
     display: block;
     color: var(--muted);
     font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
   }
 }
 

@@ -91,10 +91,12 @@ export function PurchaseEditor({
           <span className="muted">
             {purchase ? (
               <>
-                {`Paid ${formatEuro(purchase.paid_cents)}`}
-                {purchase.paid_usd_cents != null && ` (${formatUsd(purchase.paid_usd_cents)})`}
+                {purchase.paid_cents === 0
+                  ? `Not bought${purchase.source ? `, from ${purchase.source}` : ''}`
+                  : `Paid ${formatEuro(purchase.paid_cents)}`}
+                {purchase.paid_cents !== 0 && purchase.paid_usd_cents != null && ` (${formatUsd(purchase.paid_usd_cents)})`}
                 {purchase.paid_at && ` · ${formatDay(purchase.paid_at)}`}
-                {purchase.source && ` · ${purchase.source}`}
+                {purchase.paid_cents !== 0 && purchase.source && ` · ${purchase.source}`}
                 {best ? (
                   <>
                     {' — P&L '}

@@ -21,11 +21,13 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   dialog (state and requests), `ImportPreview.tsx` its Decide / Ready / Left out
   views and `ImportMatch.tsx` the lines it couldn't place, with a radio button
   per answer (the pick values, `acceptAll`, `groupChoices` and `importCounts`
-  are in `ledgerView.ts`). Below 720px the table's rows
-  stack; it keeps explicit ARIA roles so it stays a table for screen readers. An
-  unconfirmed CSFloat sale asks which sale it is in its own row (`link_ids`
-  from `GET /api/ledger` says which rows it may go onto). Possible Steam sales
-  (`steam_sales`) are asked above the table (`SteamSales`).
+  are in `ledgerView.ts`). `SalesToConfirm.tsx` asks every sale that is
+  not counted yet (CSFloat `probable` rows and `steam_sales`) in one list; what
+  each answer sends is `questionsOf` in `ledgerView.ts` (`link_ids` from
+  `GET /api/ledger` says which rows a sale may go onto). `LedgerTable.tsx` keeps
+  explicit ARIA roles so it stays a table for screen readers when its rows stack
+  below 720px; its head sticks under the app bar from 960px, below that the table
+  scrolls sideways. An item bought for 0 reads "Not bought" with its `source`.
 
 ## UI rules
 

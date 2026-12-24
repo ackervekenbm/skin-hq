@@ -6,12 +6,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Deposits } from '../src/client/Deposits'
 import { LedgerForm } from '../src/client/LedgerForm'
-import { LedgerPage, LedgerTable, SteamSales, Totals } from '../src/client/LedgerPage'
+import { LedgerPage, Totals } from '../src/client/LedgerPage'
+import { LedgerTable } from '../src/client/LedgerTable'
+import { SalesToConfirm } from '../src/client/SalesToConfirm'
 import type { ViewRow } from '../src/client/ledgerView'
 import { PurchaseEditor } from '../src/client/PurchaseEditor'
 import { ImportPreview } from '../src/client/ImportPreview'
-import { acceptAll, choiceOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
-import { MATCHED_BY_PRICE, type ImportPreviewData, type PendingRow } from '../src/shared/ledger'
+import { acceptAll, choiceOf, questionsOf, refreshedMessage, type Picks } from '../src/client/ledgerView'
+import { MATCHED_BY_PRICE, type ImportPreviewData, type PendingRow, type SteamSale } from '../src/shared/ledger'
 
 const noop = () => {}
 const row = (over: Partial<ViewRow>): ViewRow => ({
@@ -42,64 +44,73 @@ const row = (over: Partial<ViewRow>): ViewRow => ({
   ...over,
 })
 const table = (rows: ViewRow[]) =>
-  renderToStaticMarkup(createElement(LedgerTable, { rows, sort: { key: 'date', desc: true }, onSort: noop, onEdit: noop, onLink: noop }))
+  renderToStaticMarkup(createElement(LedgerTable, { rows, sort: { key: 'date', desc: true }, onSort: noop, onEdit: noop, onConfirm: noop }))
+const asks = (rows: ViewRow[], sales: SteamSale[] = [], showAll = false) =>
+  renderToStaticMarkup(
+    createElement(SalesToConfirm, { questions: questionsOf(rows, sales), showAll, busy: false, onShowAll: noop, onAnswer: noop }),
+  )
+const sale = (over: Partial<SteamSale> = {}): SteamSale => ({ assetid: '100', name: 'Invented Knife', float_value: 0.25, net_cents: 1234, sold_at: '2026-03-05', link_ids: [], hint_ids: [], ...over })
 
 describe('Buys & sales page', () => {
   it('starts loading, with nothing to add to yet', () => {
     const html = renderToStaticMarkup(createElement(LedgerPage, { onChanged: noop }))
-    expect(html).toContain('Loading…')
+    expect(html).toContain('Loading your list…')
+    expect(html).toContain('role="status"')
     expect(html).toContain('disabled=""')
   })
 
   it('shows an unknown price as a dash and the dollars under the euros', () => {
     const unknown = table([row({})])
-    expect(unknown).toContain('data-label="Bought">–')
+    expect(unknown).toContain('data-label="Bought" class="num ledger-empty">–')
     expect(unknown).not.toContain('€0.00')
     expect(unknown).toContain('aria-sort="descending"')
+    expect(unknown.match(/role="columnheader"/g)).toHaveLength(8)
+    expect(unknown).toContain('ledger-sub todo">To check')
+    expect(unknown).toContain('aria-label="Edit Invented Knife"')
     const sold = table([
-      row({ bought_cents: 900, bought_usd_cents: 1000, bought_rate_source: 'deposit', sold_cents: 800, sold_usd_cents: 990, bought_at: '2026-03-01', sold_at: '2026-03-05', source: 'Shop', sold_on: 'Market', sold_state: 'open', status: 'sold', qty: 2, float_value: 0.25 }),
+      row({ bought_cents: 900, bought_usd_cents: 1000, bought_rate_source: 'deposit', sold_cents: 800, sold_usd_cents: 990, bought_at: '2026-03-01', sold_at: '2026-03-05', source: 'Shop', sold_on: 'Market', sold_state: 'open', status: 'sold', qty: 2, float_value: 0.25, notes: 'x' }),
     ])
-    for (const text of ['$10.00 · deposit rate', '$9.90', '-€1.00', 'pnl-neg', 'awaiting delivery', 'from Shop', '0.2500', 'Sold · 2×']) {
+    for (const text of ['$10.00, deposit rate', '$9.90', '-€1.00', 'pnl-neg', 'awaiting delivery', 'from Shop', '0.2500', 'Sold, 2×', 'bought 1 Mar 2026']) {
       expect(sold).toContain(text)
     }
-    expect(table([row({ sold_cents: 1, sold_state: 'probable' })])).toContain('not counted yet')
+    expect(table([row({ sold_cents: 1, sold_on: 'Shop', source: 'Shop' })])).not.toContain('from Shop')
   })
 
-  it('asks which sale an unconfirmed one is, and offers to add a missing buy', () => {
+  it('shows an item that cost nothing as not bought, with where it came from', () => {
+    const free = table([row({ bought_cents: 0, source: 'Armory Pass', sold_cents: 500, status: 'sold' })])
+    expect(free).toContain('Not bought<span class="ledger-sub source">Armory Pass</span>')
+    expect(free).toContain('+€5.00')
+    expect(free).not.toContain('€0.00')
+    expect(free).not.toContain('from Armory Pass')
+    expect(table([row({ kind: 'consumable', bought_cents: 0 })])).toContain('€0.00')
+    const item = { assetid: '1', prices: {}, purchase: { paid_cents: 0, paid_at: null, source: 'Case', notes: null } }
+    expect(renderToStaticMarkup(createElement(PurchaseEditor, { item, onSaved: noop }))).toContain('Not bought, from Case')
+  })
+
+  it('offers to add a missing buy, and sends an unconfirmed sale to its question', () => {
     const rows = [
-      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [2] }),
-      row({ id: 2, sold_cents: 500, sold_at: '2026-03-05', status: 'sold' }),
+      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold' }),
       row({ id: 3, sold_cents: 100, sold_state: 'done', sold_ref: 'T2', status: 'sold', link_ids: [4] }),
       row({ id: 4, bought_cents: 50 }),
+      row({ id: 5, sold_cents: 100, status: 'sold' }),
     ]
     const html = table(rows)
-    for (const text of ['Is this the same sale as …?', 'Yes: sold €5.00', 'No, a separate sale', 'Add or link buy', 'Add buy price']) {
+    for (const text of ['To confirm', 'aria-label="To confirm: Invented Knife"', 'Add or link buy', 'Add buy price']) {
       expect(html).toContain(text)
     }
-    const alone = table([
-      row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [], hint_ids: [5, 6] }),
-      row({ id: 5, qty: 7, sold_cents: 3430, status: 'sold' }),
-      row({ id: 6, sold_cents: 480, status: 'sold' }),
-    ])
-    expect(alone).toContain('Yes, count it')
-    expect(alone).toContain('There is a 7× row of this item')
-    expect(alone).toContain('This looks like the sale of €4.80 on your list, but the two rows have different details')
-    const twin = (id: number) => row({ id, sold_cents: 500, status: 'sold' })
-    const twins = table([row({ id: 1, sold_cents: 490, sold_state: 'probable', sold_ref: 'T1', status: 'sold', link_ids: [2, 3] }), twin(2), twin(3)])
-    expect(twins).toContain('(1 of 2)')
-    expect(twins).toContain('(2 of 2)')
     const form = renderToStaticMarkup(
-      createElement(LedgerForm, { row: rows[2], buys: [rows[3]], deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
+      createElement(LedgerForm, { row: rows[1], buys: [rows[2]], deposits: [], eurUsd: 2, onDone: noop, onClose: noop }),
     )
     expect(form).toContain('Move the sale to that buy')
     expect(form).toContain('bought €0.50')
   })
 
-  it('signs the totals', () => {
-    const t = { spent_cents: 500, received_cents: 100, net_cents: -400, profit_cents: 50, unpriced_received_cents: 0, consumables_cents: 0, used_cents: 0 }
+  it('keeps all seven totals, signed', () => {
+    const t = { spent_cents: 500, received_cents: 100, net_cents: -400, profit_cents: 50, unpriced_received_cents: 1, consumables_cents: 2, used_cents: 3 }
     const html = renderToStaticMarkup(createElement(Totals, { t }))
-    expect(html).toContain('-€4.00')
-    expect(html).toContain('+€0.50')
+    for (const text of ['€5.00', '€1.00', '-€4.00', '+€0.50', '€0.01 without a buy price', '€0.02 on consumables', '€0.03 used up']) {
+      expect(html).toContain(text)
+    }
   })
 
   it('opens a dollar row in dollars, with euros only when they were typed', () => {
@@ -324,26 +335,73 @@ describe('linking a row to your inventory', () => {
   })
 })
 
-describe('possible Steam sales', () => {
-  const sale = { assetid: '100', name: 'Invented Knife', float_value: 0.25, net_cents: 1234, sold_at: '2026-03-05', link_ids: [] as number[], hint_ids: [] as number[] }
-  const ask = (over: Partial<typeof sale>, all: ViewRow[] = []) =>
-    renderToStaticMarkup(createElement(SteamSales, { sales: [{ ...sale, ...over }], all, busy: false, onAnswer: noop }))
+describe('sales to confirm', () => {
+  const probable = (over: Partial<ViewRow>) => row({ id: 1, sold_cents: 490, sold_at: '2026-03-05', sold_state: 'probable', sold_ref: 'T1', status: 'sold', ...over })
+  const listed = row({ id: 2, sold_cents: 500, sold_at: '2026-03-04', sold_on: 'Market', status: 'sold' })
+  const sent = (q: ReturnType<typeof questionsOf>[number]) => [...q.buttons, ...q.same].map((a) => [a.label, a.url, a.body])
 
-  it('asks with the name, float, amount and date', () => {
-    const html = ask({})
-    expect(html).toContain('Sold on Steam for €12.34?')
-    expect(html).toContain('Invented Knife · float 0.25')
-    expect(html).toContain('2026')
-    expect(html).toContain('data-ask="steam-100"')
-    expect(html).toContain('Yes, add it')
-    expect(html).toContain('No, dismiss')
+  it('asks a CSFloat sale that may be on the list: a separate sale, or that one', () => {
+    const [q] = questionsOf([probable({ link_ids: [2] }), listed], [])
+    expect(sent(q)).toEqual([
+      ['No, a separate sale', '/api/ledger/link', { from: 1, to: null }],
+      ['sold €5.00 on 4 Mar 2026 · Invented Knife · on Market', '/api/ledger/link', { from: 1, to: 2 }],
+    ])
+    expect(q.title).toBe('Which sale is Invented Knife, sold 5 Mar 2026?')
+    expect(q.id).toBe('1')
   })
 
-  it('offers the sales already on the list it may be', () => {
-    const html = ask({ link_ids: [1] }, [row({ sold_cents: 1200 })])
-    expect(html).toContain('Same as sold €12.00')
-    expect(html).toContain('No, a separate sale')
-    expect(html).not.toContain('Yes, add it')
-    expect(ask({ hint_ids: [1] }, [row({ sold_cents: 2400, qty: 2 })])).toContain('There is a 2× row')
+  it('asks to count a CSFloat sale that is like nothing', () => {
+    expect(sent(questionsOf([probable({ link_ids: [] })], [])[0])).toEqual([['Yes, count it', '/api/ledger/link', { from: 1, to: null }]])
+  })
+
+  it('asks a Steam sale that is like nothing: dismiss, or add it', () => {
+    const [q] = questionsOf([], [sale()])
+    expect(sent(q)).toEqual([
+      ['No, dismiss', '/api/ledger/steam-sale', { assetid: '100', action: 'dismiss' }],
+      ['Yes, add it', '/api/ledger/steam-sale', { assetid: '100', action: 'confirm' }],
+    ])
+    // "to" is left out of the request, not null.
+    expect(JSON.stringify(q.buttons[1].body)).toBe('{"assetid":"100","action":"confirm"}')
+  })
+
+  it('asks a Steam sale that may be on the list, or looks like one there', () => {
+    const [q] = questionsOf([listed], [sale({ link_ids: [2] })])
+    expect(sent(q)).toEqual([
+      ['Dismiss', '/api/ledger/steam-sale', { assetid: '100', action: 'dismiss' }],
+      ['A separate sale', '/api/ledger/steam-sale', { assetid: '100', action: 'confirm', to: null }],
+      [expect.stringContaining('sold €5.00'), '/api/ledger/steam-sale', { assetid: '100', action: 'confirm', to: 2 }],
+    ])
+    expect(questionsOf([listed], [sale({ hint_ids: [2] })])[0].buttons[1].body).toEqual({ assetid: '100', action: 'confirm', to: null })
+  })
+
+  it('shows three of one list, CSFloat first, and offers the rest', () => {
+    const rows = [probable({ id: 7, name: 'Older', sold_at: '2026-03-01' }), probable({ id: 8, name: 'Newer' })]
+    const sales = [sale(), sale({ assetid: '101' })]
+    expect(questionsOf(rows, sales).map((q) => q.id)).toEqual(['8', '7', 'steam-100', 'steam-101'])
+    const html = asks(rows, sales)
+    expect(html.match(/role="group"/g)).toHaveLength(3)
+    expect(html).toContain('4 sales to confirm')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('Show all 4')
+    expect(asks(rows, sales, true)).toContain('data-ask="steam-101"')
+    expect(asks(rows, sales, true)).toContain('Show fewer')
+    expect(asks([], [sale()])).not.toContain('Show all')
+    expect(asks([])).toBe('')
+  })
+
+  it('shows the amount, hints and numbered twins', () => {
+    const html = asks([], [sale()])
+    for (const text of ['Invented Knife', 'Float 0.2500, 5 Mar 2026', '€12.34', 'asked on Steam', 'Invented Knife, float 0.2500, sold on Steam for €12.34?', 'data-ask="steam-100"']) {
+      expect(html).toContain(text)
+    }
+    const hinted = asks([probable({ link_ids: [], hint_ids: [5, 6] }), row({ id: 5, qty: 7, sold_cents: 3430, status: 'sold' }), row({ id: 6, sold_cents: 480, status: 'sold' })])
+    expect(hinted).toContain('There is a 7× row of this item')
+    expect(hinted).toContain('This looks like the sale of €4.80 on your list, but the two rows have different details')
+    const twin = (id: number) => row({ id, sold_cents: 500, status: 'sold' })
+    const twins = asks([probable({ link_ids: [2, 3] }), twin(2), twin(3)])
+    expect(twins).toContain('Is it a sale already on your list?')
+    expect(twins).toContain('Sold €5.00 (1 of 2)')
+    expect(twins).toContain('Sold €5.00 (2 of 2)')
+    expect(twins).toContain('aria-label="sold €5.00 · Invented Knife (2 of 2)"')
   })
 })
