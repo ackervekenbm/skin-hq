@@ -1528,18 +1528,6 @@ input::placeholder {
   color: var(--err);
 }
 
-.purchase-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.purchase-notes {
-  margin: -6px 0 10px;
-  font-size: 12px;
-}
-
 /* ── Dump box (detail view) ─────────────────────────────── */
 
 .dump-box {
@@ -1663,16 +1651,156 @@ input::placeholder {
   }
 }
 
-.field-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px;
-}
-
 .ledger-count {
   opacity: 0.75;
   font-weight: 400;
+}
+
+/* ── Forms: six columns, so rows of 1, 2 and 3 fields line up ── */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.form-grid > * {
+  grid-column: span 2;
+}
+
+.form-grid > .half {
+  grid-column: span 3;
+}
+
+.form-grid > .full {
+  grid-column: 1 / -1;
+}
+
+.form-grid > .sixth {
+  grid-column: span 1;
+}
+
+.form-grid h3 {
+  margin: 8px 0 -4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* The first thing in the dialog: the head already draws the line. */
+.form-grid .dlg-heading {
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+.form-grid .hint {
+  margin-top: -4px;
+}
+
+.form-grid .seg {
+  flex-wrap: wrap;
+}
+
+/* The currency is chosen inside the amount box. */
+.field-switch {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  display: flex;
+  gap: 2px;
+}
+
+.field-switch button {
+  width: 30px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.field-switch [aria-pressed='true'] {
+  background: var(--panel-3);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.field .field-switch + input {
+  padding-left: 74px;
+}
+
+.link-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.link-row select {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.link-row .btn {
+  height: 38px;
+}
+
+/* ── Buy price in the item detail ────────────────────────── */
+
+.purchase {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.purchase-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.purchase-line > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.purchase-line strong {
+  display: block;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-line .pnl {
+  text-align: right;
+}
+
+.purchase-note {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.purchase .form-line {
+  margin: 12px 0 0;
+}
+
+.purchase .dlg-actions {
+  margin-top: 14px;
 }
 
 /* ── Buys & sales page ───────────────────────────────────── */
@@ -1738,6 +1866,11 @@ input::placeholder {
 
 .ledger-totals dd.pnl-neg {
   color: var(--err);
+}
+
+/* An empty list has no totals in between. */
+.ledger-title + .asks {
+  margin-top: 16px;
 }
 
 /* Questions: sales that are not counted until you answer. */
@@ -2211,26 +2344,6 @@ input::placeholder {
   outline-offset: -3px;
 }
 
-.ledger-form,
-.ledger-form fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ledger-form fieldset {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  margin: 0;
-  padding: 10px 12px 12px;
-  min-width: 0;
-}
-
-.ledger-form legend {
-  padding: 0 4px;
-  font-weight: 700;
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -2242,10 +2355,6 @@ input::placeholder {
 
 .field label {
   line-height: 18px;
-}
-
-.field-row > .field {
-  flex: 1 1 140px;
 }
 
 .field input,
@@ -2964,6 +3073,45 @@ input::placeholder {
 /* ── Phone: a dialog is the whole screen ─────────────────── */
 
 @media (max-width: 719px) {
+  .form-grid > *,
+  .form-grid > .sixth {
+    grid-column: span 3;
+  }
+
+  .form-grid > .full,
+  .form-grid > .money,
+  .form-grid > .phone-full {
+    grid-column: 1 / -1;
+  }
+
+  .purchase {
+    padding: 12px 0;
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+
+  .purchase-line {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .purchase-line > :first-child {
+    flex: 1 0 calc(100% - 80px);
+  }
+
+  .purchase-line .pnl {
+    order: 3;
+    text-align: left;
+  }
+
+  .link-row {
+    flex-direction: column;
+  }
+
+  .link-row select {
+    flex: none;
+  }
+
   .dlg {
     width: 100%;
     height: 100dvh;

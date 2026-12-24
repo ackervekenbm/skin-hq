@@ -21,6 +21,7 @@ import {
   type PendingRow,
   type PreviewRow,
   type RateSource,
+  isFree,
 } from '../shared/ledger'
 import type { ItemRow } from './db'
 
@@ -489,6 +490,9 @@ export function planImport(
   const floatFits = (value: number | null, float: CsvPurchase['float']) =>
     float != null && hasFloat(value) && Math.abs(value - float.value) <= Math.max(10 ** -float.decimals, 1e-12)
 
+  /** A row you say you didn't buy is not repriced by a line with a price: that line asks. */
+  const keeps = (r: CsvPurchase, l: LedgerRow) => (r.total_cents ?? r.paid_cents ?? 0) > 0 && isFree(l.bought_cents, l.bought_usd_cents)
+
   // ----- What a line writes -----
 
   /** The price of these copies in the file's currency: a total is split to the cent, the first copies get the extra. */
@@ -697,9 +701,9 @@ export function planImport(
     const hits = r.float ? cands.filter((c) => !isSold(c.assetid) && floatFits(c.own_float, r.float)) : cands
     return hits.length === 1 ? hits[0] : undefined
   }
-  const legacy = (c: ItemRow) => {
+  const legacy = (r: CsvPurchase, c: ItemRow) => {
     const old = byAsset.get(c.assetid)
-    return !claimedBy.has(c.assetid) && old?.bought_cents != null && !old.import_key
+    return !claimedBy.has(c.assetid) && old?.bought_cents != null && !old.import_key && !keeps(r, old)
   }
   /** Copies it makes no difference between: no float, and one and the same name. */
   const alike = (copies: ItemRow[]) => copies.every((c) => !hasFloat(c.own_float)) && new Set(copies.map((c) => c.market_hash_name)).size <= 1
@@ -712,9 +716,9 @@ export function planImport(
   /** The priced rows' assets a line could mean. */
   const reach = (r: CsvPurchase): ItemRow[] => {
     const only = exact(r)
-    if (only && legacy(only)) return [only]
+    if (only && legacy(r, only)) return [only]
     const cands = r.assetid || r.float ? [] : candidates(r.key)
-    return alike(cands) ? cands.filter(legacy) : []
+    return alike(cands) ? cands.filter((c) => legacy(r, c)) : []
   }
   const samePrice = (r: CsvPurchase, c: ItemRow) => {
     const old = byAsset.get(c.assetid)!
@@ -744,12 +748,15 @@ export function planImport(
   // ----- Lines whose name is on the list already: you say which row, or that it is new -----
 
   const nameOf = (name: string) => withoutWear(itemKey(name))
+  /** A "didn't buy it" row on a copy the line could mean, whatever the row is called. */
+  const guarded = (r: CsvPurchase, l: LedgerRow) =>
+    keeps(r, l) && l.assetid != null && (r.assetid ? l.assetid === r.assetid : candidates(r.key).some((c) => c.assetid === l.assetid))
   const rowsFor = (r: CsvPurchase): LedgerRow[] =>
     ledger.filter(
       (l) =>
         !paired.has(l.id) &&
         l.kind === (r.kind ?? 'item') &&
-        (r.key ? nameOf(l.name) === withoutWear(r.key) : l.assetid === r.assetid),
+        ((r.key ? nameOf(l.name) === withoutWear(r.key) : l.assetid === r.assetid) || guarded(r, l)),
     )
 
   /** Only a row of the line's own quantity can be the same: a sale is per copy, and is multiplied by the row's. */

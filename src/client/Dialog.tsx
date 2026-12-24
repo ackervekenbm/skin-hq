@@ -25,6 +25,8 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [opener] = useState(() => globalThis.document?.activeElement as HTMLElement | null | undefined)
+  // The opener may be gone after a save ("Add buy price" becomes an amount): its row stays.
+  const [row] = useState(() => opener?.closest?.('tr'))
   useEffect(() => {
     const dialog = ref.current!
     if (!dialog.open) {
@@ -33,9 +35,11 @@ export function Dialog({
       ;(dialog.querySelector<HTMLElement>('[data-focus]') ?? dialog.querySelector('h2'))?.focus()
     }
     return () => {
-      if (!dialog.isConnected) opener?.focus()
+      if (dialog.isConnected) return
+      if (opener?.isConnected) opener.focus()
+      else ((row?.isConnected && row.querySelector<HTMLElement>('.acts button')) || document.querySelector<HTMLElement>('.workspace h2'))?.focus()
     }
-  }, [opener])
+  }, [opener, row])
   return (
     <dialog
       ref={ref}
