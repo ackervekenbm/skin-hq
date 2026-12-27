@@ -52,6 +52,28 @@ const VIEWS = [
 
 type ViewId = (typeof VIEWS)[number]['id']
 
+function ThemePicker({ theme, onPick }: { theme: ThemeId; onPick: (id: ThemeId) => void }) {
+  return (
+    <div className="theme-picker" role="radiogroup" aria-label="UI style">
+      {THEMES.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="radio"
+          aria-checked={theme === t.id}
+          className={`theme-chip${theme === t.id ? ' active' : ''}`}
+          onClick={() => onPick(t.id)}
+        >
+          <span className="theme-swatch" style={{ background: t.bg }}>
+            <span className="theme-swatch-dot" style={{ background: t.accent }} />
+          </span>
+          <span className="theme-label">{t.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [accountName, setAccountName] = useState('')
@@ -673,6 +695,14 @@ export default function App() {
               Sign in
             </button>
           )}
+          {/* For a new user, so the styles are found; not when an old session ran out. */}
+          {status.session?.state !== 'dead' && (
+            <div className="signin-style">
+              <h2>Pick a UI style</h2>
+              <ThemePicker theme={theme} onPick={setTheme} />
+              <p className="hint">You can change it later in Settings.</p>
+            </div>
+          )}
         </section>
       )}
 
@@ -888,23 +918,7 @@ export default function App() {
 
             <section className="settings-sec">
               <span className="settings-heading">UI style</span>
-              <div className="theme-picker" role="radiogroup" aria-label="UI style">
-                {THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === t.id}
-                    className={`theme-chip${theme === t.id ? ' active' : ''}`}
-                    onClick={() => setTheme(t.id)}
-                  >
-                    <span className="theme-swatch" style={{ background: t.bg }}>
-                      <span className="theme-swatch-dot" style={{ background: t.accent }} />
-                    </span>
-                    <span className="theme-label">{t.label}</span>
-                  </button>
-                ))}
-              </div>
+              <ThemePicker theme={theme} onPick={setTheme} />
             </section>
 
             {status?.loggedIn && syncDisplay && (
