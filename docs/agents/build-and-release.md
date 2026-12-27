@@ -68,3 +68,9 @@ arm64 runners, no QEMU) and combined into the multi-arch
   The README banner `docs/banner.png` is rendered the same way by
   `scripts/banner.mjs` (`npm run banner`) from `public/favicon.svg` and the
   Onyx colours, and committed; it shows no item data.
+
+## Screenshots
+
+The README screenshots in `docs/screenshots/` come from `scripts/screenshots.mjs`, which fills an empty database with
+`scripts/seed-demo.ts`.
+The data is made up: never put your own in them. Run it again when a screen in them changes.

@@ -36,6 +36,20 @@ without that step.) No automated 2FA, no maFile.
 - 🎨 **Four styles:** Onyx, Dusk, Ember and Blue.
 - 🔒 **Yours.** One SQLite file on your own machine. Your password is never stored, and your Steam session is encrypted with a key only you have.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/inventory-phone.png" width="250" alt="The inventory on a phone: a skin with its Steam, CSFloat and Skinport prices"><br><sub>Inventory (Onyx)</sub></td>
+    <td align="center"><img src="docs/screenshots/item-phone.png" width="250" alt="One skin on a phone: strategy, what you paid, profit and prices"><br><sub>One skin (Ember)</sub></td>
+    <td align="center"><img src="docs/screenshots/ledger-phone.png" width="250" alt="Buys and sales on a phone: totals and a list of sold skins"><br><sub>Buys &amp; sales (Dusk)</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/inventory-desktop.png" width="900" alt="SkinHQ on a desktop: the inventory with prices per market, grouped by rarity">
+</p>
+
 ## Quick start
 
 You need **Docker**, a Steam account with CS2 items, and the **Steam Mobile**

@@ -14,6 +14,9 @@ Fixes #
   - [ ] README
   - [ ] AGENTS.md
   - [ ] `docs/deploy/`
+- [ ] 🎨 Visuals up to date
+  - [ ] Banner
+  - [ ] Screenshots of changed screens
 - [ ] 🔒 Nothing private
   - [ ] No secrets or session keys
   - [ ] No real account data
