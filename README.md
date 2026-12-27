@@ -33,7 +33,7 @@ without that step.) No automated 2FA, no maFile.
 - 🧭 **Strategies.** Mark a skin (or one copy) as Dump, Premium or Trader, filter on it, and get a Trader price that never goes under what you paid.
 - ⚡ **Never waits on Steam.** Paced background syncs fill a local cache, so the screen opens instantly.
 - 📱 **On your phone too.** Add it to your home screen and it opens full screen with its own icon.
-- 🎨 **Four styles:** Onyx, Dusk, Ember and Blue.
+- 🎨 **Four styles:** Onyx, Dusk, Ember and Blue. Pick one when you sign in, and change it later in **Settings**.
 - 🔒 **Yours.** One SQLite file on your own machine. Your password is never stored, and your Steam session is encrypted with a key only you have.
 
 ## Screenshots
