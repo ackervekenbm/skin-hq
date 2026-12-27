@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/ackervekenbm/skin-hq/actions/workflows/ci.yml"><img src="https://github.com/ackervekenbm/skin-hq/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/ackervekenbm/skin-hq/actions/workflows/docker-build.yml"><img src="https://github.com/ackervekenbm/skin-hq/actions/workflows/docker-build.yml/badge.svg?branch=main" alt="Docker image"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey" alt="License: all rights reserved"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later"></a>
   <a href="https://github.com/ackervekenbm/skin-hq/pkgs/container/skin-hq"><img src="https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white" alt="Image on GHCR"></a>
 </p>
 
@@ -342,8 +342,7 @@ details are in [AGENTS.md](AGENTS.md).
 
 ## License
 
-Copyright © 2026 Bram Van Den Ackerveken. All rights reserved.
-
-There is no open-source license: you can read the code, but not reuse it.
+SkinHQ is free software under the
+[GNU Affero General Public License v3.0 or later](LICENSE).
 
 SkinHQ is not affiliated with or endorsed by Valve or Steam.

@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Every tracked source file must start with the copyright header (after a
 // shebang). `--fix` adds it where it is missing. Run by `npm run lint`.
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { argv, exit, stderr } from 'node:process';
 
 const COPYRIGHT = 'Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)';
-const SPDX = 'All rights reserved.';
+const SPDX = 'SPDX-License-Identifier: AGPL-3.0-or-later';
 
 function headerFor(path) {
   return path.endsWith('.css') ? `/* ${COPYRIGHT}\n   ${SPDX} */\n` : `// ${COPYRIGHT}\n// ${SPDX}\n`;

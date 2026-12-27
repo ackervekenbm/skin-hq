@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Renders the app icons from the SVG below into public/. Run after changing
 // the design: `npm run icons`, then commit the PNGs.

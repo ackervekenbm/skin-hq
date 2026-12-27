@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
 import { gotOf, isNotBought, estimateEur, euroOrDash, formatDay, groupChoices, hasNoFloat, importCounts, ledgerBody, parseDay, profitOf, refreshedMessage, switchCurrency, typedCents, typedDay, viewRows, type LedgerFields, type ViewRow } from '../src/client/ledgerView'

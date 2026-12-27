@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { listItems, listMyListings, type PriceSnapshotRow } from './db'
 import { bestFromPrices, csfloatNetFromPrice, skinportNetFromPrice, steamNetFromBuyerPrice, type BestCashOut, type Venue } from './fees'

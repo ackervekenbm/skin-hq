@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
 import { canCancel, canSell, cardTime, itemState, ITEM_STATE_LABEL, resolvedSells, stateTone, type ListingStateInput } from '../src/client/itemState'

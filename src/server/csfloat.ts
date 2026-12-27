@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The one way SkinHQ talks to CSFloat: price lookups and sales (price.ts), the
 // stall/trades poller and the selling routes (csfloatSelling.ts) all go

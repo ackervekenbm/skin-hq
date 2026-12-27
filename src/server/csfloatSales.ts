@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // CSFloat sales on the buys & sales list: what the trades read by the poller
 // (csfloatSelling.ts) add to it, and the "is this the same sale?" link.

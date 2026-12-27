@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { latestPriceSnapshots, type SaleInput } from './db'
 import { FX_EUR_USD, usdToEurCents } from './fees'

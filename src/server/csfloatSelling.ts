@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Selling on CSFloat: list and delist from SkinHQ, and keep csfloat_listings in
 // step with your stall and your sales there.

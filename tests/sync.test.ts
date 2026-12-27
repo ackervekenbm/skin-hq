@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { ItemRow, MyListingRow, PendingListingRow, PriceSnapshotRow, PurchaseRow, StrategyRow } from '../src/server/db'
