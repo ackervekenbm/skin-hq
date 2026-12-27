@@ -971,7 +971,7 @@ export default function App() {
                 </dd>
                 <dt>Feedback</dt>
                 <dd>
-                  <a href={`https://github.com/${__REPO__}/issues`} target="_blank" rel="noopener noreferrer">
+                  <a href={`https://github.com/${__REPO__}/issues/new?template=bug.yml&version=${__BUILD_SHA__}`} target="_blank" rel="noopener noreferrer">
                     Report an issue
                   </a>
                 </dd>
