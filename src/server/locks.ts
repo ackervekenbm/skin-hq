@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // When a temporarily locked item can be sold on the Market. Steam puts the
 // date in the owner's item text, "Tradable/Marketable After …", either as a

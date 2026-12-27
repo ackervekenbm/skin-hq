@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Decodes the Steam Market order book of one item, as the React market loads
 // it: GET /market/orderbook?q=Load&qp=[<appid>,"<market_hash_name>"] with

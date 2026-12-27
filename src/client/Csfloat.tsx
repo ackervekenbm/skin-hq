@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Selling on CSFloat from the detail view, and the to-do lines for CSFloat
 // sales (you send the trade offer yourself, on CSFloat with its extension).

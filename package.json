@@ -1,6 +1,7 @@
 {
   "name": "skin-hq",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "version": "0.1.0",
   "description": "Local workspace for managing and selling your CS2 inventory on the Steam Market",
   "type": "module",

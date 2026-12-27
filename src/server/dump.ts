@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Dump: sell copies of one item into the highest Steam buy orders. A quote
 // reads the order book and says what you would get; the dump reads it again,

@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // No test may reach the network: a test that needs fetch stubs it (vi.stubGlobal).
 // Only the loopback server a test starts itself (app.test.ts) is let through.

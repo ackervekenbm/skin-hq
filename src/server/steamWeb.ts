@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Steam Community web session: a cookie jar fed by steam-session's web
 // cookies, and the few steamcommunity.com requests the app makes with it

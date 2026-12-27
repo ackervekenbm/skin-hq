@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Purchase-price import: reads a CSV export of a spreadsheet and plans which
 // inventory item each row belongs to. Pure (no db): the route feeds it the

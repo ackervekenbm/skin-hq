@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Euro amounts as people type them ("12,50", "€ 1.234,56"), for the sell box
 // and the purchase-price import.

@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Renders the README banner to docs/banner.png (860x300, at 2x) in the default
 // Onyx theme, with the app icon from public/favicon.svg. Run `npm run banner`

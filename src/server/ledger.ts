@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Buys & sales: derived status and totals, the euros of a dollar buy, and the
 // recompute after a deposit changes. The first half is pure; the rest does I/O.

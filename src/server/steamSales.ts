@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Steam sales the page asks about: Steam has no sales history SkinHQ can read, so
 // a listing that is gone with its item (db.ts gone_listings) is only a guess, and

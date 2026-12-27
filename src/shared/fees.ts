@@ -1,5 +1,5 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
-// All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Seller/buyer fee math for the Steam, CSFloat and Skinport markets, and which
 // of them nets the most (bestCashOut). Sources sit next to each constant.
