@@ -40,6 +40,8 @@ The [prebuilt image](docker-image.md), run from OMV's web UI. No SSH needed.
            max-size: "10m"
            max-file: "3"
        restart: unless-stopped
+       # A sell or relist under way is finished first; Docker's own limit is 10 seconds.
+       stop_grace_period: 3m
    ```
 
 4. **Environment**: the key, one per line, no quotes. Add an optional
