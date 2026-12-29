@@ -72,7 +72,7 @@ docker run -d --name skin-hq \
   -e SKINHQ_SESSION_KEY=<the key> \
   -v skin-hq-data:/app/data \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-  --restart unless-stopped --stop-timeout 180 \
+  --restart unless-stopped --stop-timeout 300 \
   ghcr.io/ackervekenbm/skin-hq:latest
 ```
 

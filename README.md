@@ -60,7 +60,7 @@ echo "SKINHQ_SESSION_KEY=$(openssl rand -hex 32)" > skin-hq.env
 docker run -d --name skin-hq -p 8090:3000 -v skin-hq-data:/app/data \
   --env-file skin-hq.env \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-  --restart unless-stopped --stop-timeout 180 ghcr.io/ackervekenbm/skin-hq:latest
+  --restart unless-stopped --stop-timeout 300 ghcr.io/ackervekenbm/skin-hq:latest
 ```
 
 Open <http://localhost:8090> and sign in with your Steam account name and

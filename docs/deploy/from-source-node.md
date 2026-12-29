@@ -71,7 +71,7 @@ StateDirectory=skin-hq
 StateDirectoryMode=0700
 ExecStart=/usr/bin/node dist-server/index.js
 # A sell or relist under way is finished first.
-TimeoutStopSec=180
+TimeoutStopSec=300
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
