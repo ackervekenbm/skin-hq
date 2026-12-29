@@ -4,9 +4,11 @@
 // Fills DATA_DIR with a made-up inventory for the README screenshots:
 //   DATA_DIR=<folder> npx tsx scripts/seed-demo.ts
 // Prices, floats and purchases are invented and belong to no account.
-import { db, insertLedger, insertPriceSnapshot, replaceMyListings, setStrategy, upsertItems, upsertPurchases } from '../src/server/db'
-
 if (!process.env.DATA_DIR) throw new Error('Set DATA_DIR to an empty folder: this must never touch your own inventory')
+
+// Loaded after the check above: importing it opens (and creates) the database.
+const { db, insertLedger, insertPriceSnapshot, listItems, listLedger, replaceMyListings, setStrategy, upsertItems, upsertPurchases } = await import('../src/server/db')
+if (listItems().length || listLedger().length) throw new Error(`${process.env.DATA_DIR} already holds an inventory or buys and sales: use an empty folder`)
 
 const now = new Date()
 const day = (ago: number) => new Date(now.getTime() - ago * 86_400_000).toISOString().slice(0, 10)
@@ -68,3 +70,6 @@ for (const [name, float_value, bought_cents, sold_cents, ago, sold_on] of sold) 
   })
 }
 db.close()
+
+// Makes this file a module, for the await above.
+export {}
