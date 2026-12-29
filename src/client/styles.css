@@ -46,7 +46,7 @@
 }
 
 /* The page behind a dialog or overlay stays where it is. */
-html:has(dialog[open], .modal, .settings-overlay) {
+html:has(dialog[open]) {
   overflow: hidden;
 }
 
@@ -351,14 +351,11 @@ input::placeholder {
   border-top: 1px solid var(--border);
 }
 
-/* All four next to each other, also on a phone */
 .signin-style .theme-picker {
-  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .signin-style .theme-chip {
-  width: auto;
   padding-inline: 2px;
 }
 
@@ -638,7 +635,7 @@ input::placeholder {
   padding: 2px 9px;
   background: var(--panel-3);
   border: 1px solid var(--border);
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 88%, var(--text));
   text-transform: uppercase;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -911,22 +908,34 @@ input::placeholder {
 
 /* ── Detail view (centered overlay) ──────────────────────── */
 
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
+/* The <dialog> itself is the dimmed area around the card; Settings below uses it too. */
+.modal,
+.settings-overlay {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: inherit;
   background: var(--scrim);
   backdrop-filter: blur(2px);
+  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) calc(20px + env(safe-area-inset-bottom)) var(--gutter-l);
 }
 
-.modal {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) calc(20px + env(safe-area-inset-bottom)) var(--gutter-l);
+.modal::backdrop,
+.settings-overlay::backdrop {
+  background: none;
+}
+
+.modal[open],
+.settings-overlay[open] {
+  display: grid;
+  place-items: center;
+}
+
+.modal h2:focus,
+.settings-overlay h2:focus {
+  outline: none;
 }
 
 .modal-panel {
@@ -1058,15 +1067,7 @@ input::placeholder {
 /* ── Settings ────────────────────────────────────────────── */
 
 .settings-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: var(--scrim);
   backdrop-filter: blur(6px);
-  display: grid;
-  place-items: center;
-  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) calc(20px + env(safe-area-inset-bottom)) var(--gutter-l);
-  overflow-y: auto;
   overscroll-behavior: contain;
 }
 
@@ -1155,9 +1156,10 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
+/* All four next to each other, also on a phone. */
 .theme-picker {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 74px));
   gap: 8px;
 }
 
@@ -1171,7 +1173,6 @@ input::placeholder {
   background: var(--panel-2);
   border: 1px solid var(--border);
   color: var(--muted);
-  width: 74px;
   cursor: pointer;
 }
 
