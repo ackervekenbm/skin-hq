@@ -378,6 +378,7 @@ input::placeholder {
 }
 
 .hint {
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12.5px;
   margin: 0;
@@ -2172,6 +2173,11 @@ input::placeholder {
 
 .ledger-none .btn {
   margin: 0 4px;
+}
+
+.ledger-failed span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ledger-failed {

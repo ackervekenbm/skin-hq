@@ -97,6 +97,7 @@ export default function App() {
   const [dockOpen, setDockOpen] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const retry = async (load: () => Promise<unknown>) => {
+    if (retrying) return
     setRetrying(true)
     await load()
     setRetrying(false)
@@ -464,6 +465,7 @@ export default function App() {
             // The server restarted (in-memory counter reset): clear any stale
             // progress state and reload so timestamps match the live server.
             setSyncStatus(null)
+            setDismissed({ run: 0, errors: [] })
             await loadGrid()
           }
         }
@@ -661,7 +663,7 @@ export default function App() {
       {!status && unreachable && (
         <div className="ledger-failed" role="alert">
           <span>SkinHQ's server can't be reached: {unreachable}</span>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={retrying} onClick={() => void retry(loadStatus)}>
+          <button type="button" className="btn btn-ghost btn-sm" aria-disabled={retrying} onClick={() => void retry(loadStatus)}>
             {retrying ? 'Trying…' : 'Try again'}
           </button>
         </div>
@@ -844,7 +846,7 @@ export default function App() {
         {!grid && gridError && (
           <div className="ledger-failed" role="alert">
             <span>Your inventory could not be loaded: {gridError}</span>
-            <button type="button" className="btn btn-ghost btn-sm" disabled={retrying} onClick={() => void retry(loadGrid)}>
+            <button type="button" className="btn btn-ghost btn-sm" aria-disabled={retrying} onClick={() => void retry(loadGrid)}>
               {retrying ? 'Trying…' : 'Try again'}
             </button>
           </div>
