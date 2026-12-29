@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Deposit } from '../shared/ledger'
-import { postJson } from './api'
+import { newFormId, postJson } from './api'
 import { Dialog } from './Dialog'
 import { BinIcon, DateField, Field, PencilIcon } from './Fields'
 import { centsToEuros, formatEuro, formatUsd } from './format'
@@ -20,14 +20,14 @@ const focus = (selector: string) => document.querySelector<HTMLElement>(selector
 export function Deposits({ deposits, onChanged, onClose }: { deposits: Deposit[]; onChanged: () => void; onClose: () => void }) {
   const [f, setF] = useState(EMPTY)
   // A new round starts the form afresh, and with it the typed date.
-  const [round, setRound] = useState(0)
+  const [round, setRound] = useState(newFormId)
   const [asked, setAsked] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ text: string; field?: FieldName } | null>(null)
 
   const show = (next: typeof EMPTY, ask: number | null = null) => {
     setF(next)
-    setRound((r) => r + 1)
+    setRound(newFormId())
     setAsked(ask)
     setError(null)
   }
@@ -65,7 +65,7 @@ export function Deposits({ deposits, onChanged, onClose }: { deposits: Deposit[]
     if (field) {
       setError({ text: field === 'date' ? (f.dateError ?? NO_DATE) : 'Type an amount like 100,00.', field })
       focus(`#deposit-${field}`)
-    } else void send('/api/deposits', { id: f.id, deposited_at: f.date, eur_cents: eur, usd_cents: usd }, '#deposit-date')
+    } else void send('/api/deposits', { form: round, id: f.id, deposited_at: f.date, eur_cents: eur, usd_cents: usd }, '#deposit-date')
   }
 
   const sorted = [...deposits].sort((a, b) => b.deposited_at.localeCompare(a.deposited_at) || b.id - a.id)

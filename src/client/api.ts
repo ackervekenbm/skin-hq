@@ -11,4 +11,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return body
 }
 
+/** Names one add form: sent again after a lost answer, the server knows it is the same one. (`crypto.randomUUID` needs HTTPS.) */
+export const newFormId = (): string => `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 export const postJson = <T>(path: string, body: unknown): Promise<T> => api<T>(path, { method: 'POST', body: JSON.stringify(body) })
