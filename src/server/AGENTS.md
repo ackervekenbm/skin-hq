@@ -210,8 +210,8 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   look-alike that can't take it is returned as a hint). No rate means no row; the next poll retries.
   `POST /api/ledger` updates carry the row's `updated_at` and get 409 when it
   moved on; the `ledger_touched` trigger makes every write change it.
-  `POST /api/purchase` does the same with `seen` (the grid's `purchase.updated_at`, null without a purchase).
-  Add forms send a `form` id: the same id again changes the row or deposit it made.
+  `POST /api/purchase` does the same with `seen` (the grid's `purchase.updated_at` or `notes_updated_at`, null
+  without either). Add forms send a `form` id: the same form with the same content again adds nothing.
 - `src/server/steamSales.ts` — possible Steam sales, confirm-only (Steam has no
   sales history readable here). `replaceMyListings` remembers in `gone_listings`
   each listing that is missing from a complete read of the same account

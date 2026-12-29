@@ -25,7 +25,7 @@ export function PurchaseEditor({
   item,
   onSaved,
 }: {
-  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string }
+  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string; notes_updated_at?: string }
   onSaved: () => void
 }) {
   const purchase = item.purchase ?? null
@@ -67,7 +67,7 @@ export function PurchaseEditor({
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
     setNotes(purchase?.notes ?? item.purchase_notes ?? '')
-    setSeen(purchase?.updated_at ?? null)
+    setSeen(purchase?.updated_at ?? item.notes_updated_at ?? null)
     const opening = gotOf(purchase?.paid_cents, paidUsd, purchase?.source)
     setGot(opening)
     setProblem(null)

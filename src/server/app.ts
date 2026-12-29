@@ -292,15 +292,18 @@ export function createApp(): Express {
     res.status(r.status).json(r.body)
   })
 
-  // What each add form made, by the id it sent: a retry after a lost answer
-  // changes that row instead of adding a second one.
+  // The row each add form made, by all that it sent (its `form` id with it): the
+  // same again is a retry after a lost answer, and adds nothing. A changed form
+  // adds a row: writing over the first one could undo what happened to it since.
   // shortcut: in memory, so a retry across a restart still adds twice; store the id when that happens.
-  const added = new Map<string, number>()
-  const formId = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null)
+  const addedRows = new Map<string, number>()
+  const addedDeposits = new Map<string, number>()
+  // The last buy price saved per item: that same save sent again is no conflict with itself.
+  const lastSaves = new Map<string, { sent: string; version: string | null }>()
 
   // Set or clear (paid_cents: null) what you paid for one item. With
   // paid_usd_cents, paid_cents is optional: left out, the euros are worked out.
-  // `seen` is the purchase's updated_at the form was opened on, null without one.
+  // `seen` is the updated_at of the price (or notes) the form was opened on, null without one.
   app.post('/api/purchase', async (req, res) => {
     const { assetid, paid_cents, paid_usd_cents, paid_at, source, notes, seen } = req.body as Record<string, unknown>
     if (!isSteamId(assetid)) {
@@ -313,15 +316,27 @@ export function createApp(): Express {
       return
     }
     // Saved over a newer purchase, a date or note added elsewhere would be gone.
+    const version = () => listLedger().find((r) => r.assetid === assetid && (r.bought_cents != null || r.notes))?.updated_at ?? null
+    const sent = JSON.stringify(req.body)
+    const saved = () => {
+      lastSaves.set(assetid, { sent, version: version() })
+      res.json({ purchase: getPurchase(assetid) ?? null })
+    }
     const stale = () => {
-      if (seen === undefined || (getPurchase(assetid)?.updated_at ?? null) === seen) return false
+      const now = version()
+      if (seen === undefined || now === seen) return false
+      const last = lastSaves.get(assetid)
+      if (last?.sent === sent && last.version === now) {
+        saved()
+        return true
+      }
       res.status(409).json({ error: 'this buy price changed meanwhile: cancel and open it again' })
       return true
     }
     if (stale()) return
     if (paid_cents === null && paid_usd_cents == null) {
       deletePurchase(assetid)
-      res.json({ purchase: null })
+      saved()
       return
     }
     const eur = cents(paid_cents)
@@ -364,7 +379,7 @@ export function createApp(): Express {
         origin: 'manual',
       },
     ])
-    res.json({ purchase: getPurchase(assetid) })
+    saved()
   })
 
   // The list shows also when the Steam questions can't be worked out.
@@ -493,15 +508,15 @@ export function createApp(): Express {
       notes,
       origin: 'manual',
     } as const
-    const form = formId(body.form)
-    const again = id ?? (form ? added.get(form) : undefined)
-    if (again !== undefined && getLedger(again)) {
-      updateLedger(again, row)
-      res.json({ id: again })
+    if (id !== undefined) {
+      updateLedger(id, row)
+      res.json({ id })
       return
     }
-    const made = insertLedger(row)
-    if (form) added.set(form, made)
+    const sent = JSON.stringify(body)
+    const before = addedRows.get(sent)
+    const made = before !== undefined && getLedger(before) ? before : insertLedger(row)
+    if (body.form) addedRows.set(sent, made)
     res.json({ id: made })
   })
 
@@ -562,7 +577,6 @@ export function createApp(): Express {
 
   app.post('/api/deposits', async (req, res) => {
     const { id, deposited_at, eur_cents, usd_cents } = req.body as Record<string, unknown>
-    const form = formId(req.body.form)
     const date = pastDate(deposited_at)
     const eur = cents(eur_cents, 1)
     const usd = cents(usd_cents, 1)
@@ -579,9 +593,11 @@ export function createApp(): Express {
       return
     }
     await changeDeposits(() => {
-      const again = id ?? (form ? added.get(form) : undefined)
-      const saved = saveDeposit({ id: listDeposits().some((d) => d.id === again) ? again : undefined, deposited_at: date, eur_cents: eur, usd_cents: usd })
-      if (form) added.set(form, saved)
+      const sent = JSON.stringify(req.body)
+      const before = addedDeposits.get(sent)
+      if (id === undefined && listDeposits().some((d) => d.id === before)) return
+      const made = saveDeposit({ id, deposited_at: date, eur_cents: eur, usd_cents: usd })
+      if (id === undefined && req.body.form) addedDeposits.set(sent, made)
     })
     res.json({ saved: true })
   })

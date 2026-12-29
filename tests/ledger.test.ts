@@ -167,6 +167,38 @@ describe('/api/purchase in dollars', () => {
     expect(db.getPurchase('11')).toMatchObject({ paid_cents: 200, source: 'Shop' })
   })
 
+  it('takes the same save again after a lost answer, but not over a newer one', async () => {
+    db.upsertItems([item('14')])
+    const mine = { assetid: '14', paid_cents: 100, seen: null }
+    await post('/api/purchase', mine)
+    expect((await post('/api/purchase', mine)).status).toBe(200)
+    await post('/api/purchase', { ...mine, paid_cents: 200, seen: db.getPurchase('14')!.updated_at })
+    expect((await post('/api/purchase', mine)).status).toBe(409)
+    const clear = { assetid: '14', paid_cents: null, seen: db.getPurchase('14')!.updated_at }
+    expect((await post('/api/purchase', clear)).status).toBe(200)
+    expect((await post('/api/purchase', clear)).status).toBe(200)
+  })
+
+  it('refuses a dollar price when another one was saved while it waited for the rate', async () => {
+    db.upsertItems([item('15')])
+    fx.history = { '2026-03-05': 1.25 }
+    const save = { assetid: '15', paid_usd_cents: 1000, paid_at: '2026-03-05', seen: null }
+    fx.during = () => {
+      db.upsertPurchases([{ assetid: '15', market_hash_name: 'x', float_value: null, paid_cents: 777, paid_at: null, source: null, notes: 'newer', origin: 'manual' }])
+    }
+    expect((await post('/api/purchase', save)).status).toBe(409)
+    expect(db.getPurchase('15')).toMatchObject({ paid_cents: 777, notes: 'newer' })
+  })
+
+  it('protects newer notes on a row without a price too', async () => {
+    db.upsertItems([item('16')])
+    await post('/api/purchase', { assetid: '16', paid_cents: 100, notes: 'old' })
+    await post('/api/purchase', { assetid: '16', paid_cents: null })
+    const row = db.listLedger().find((r) => r.assetid === '16')!
+    expect((await post('/api/purchase', { assetid: '16', paid_cents: 5, notes: 'old', seen: null })).status).toBe(409)
+    expect((await post('/api/purchase', { assetid: '16', paid_cents: 5, notes: 'old', seen: row.updated_at })).status).toBe(200)
+  })
+
   it('clearing keeps a row that still has a sale or notes', async () => {
     db.upsertItems([item('12'), item('13')])
     await post('/api/purchase', { assetid: '12', paid_cents: 100 })
@@ -482,13 +514,28 @@ describe('import keys', () => {
 describe('an add form sent twice', () => {
   const buy = { kind: 'item', name: 'Invented Knife', qty: 1, bought_cents: 100 }
 
-  it('changes the row it made instead of adding another', async () => {
+  it('adds one row, keeps what happened to it since, and adds another when the form changed', async () => {
     const first = await (await post('/api/ledger', { ...buy, form: 'a' })).json()
-    expect(await (await post('/api/ledger', { ...buy, bought_cents: 150, form: 'a' })).json()).toEqual(first)
-    expect(db.listLedger()).toMatchObject([{ bought_cents: 150 }])
+    expect((await edit(first.id, { bought_cents: 100, sold_cents: 5000, sold_at: '2026-03-09', sold_on: 'Shop', notes: 'sold it' })).status).toBe(200)
+    expect(await (await post('/api/ledger', { ...buy, form: 'a' })).json()).toEqual(first)
+    expect(db.listLedger()).toMatchObject([{ sold_cents: 5000, notes: 'sold it' }])
+    await post('/api/ledger', { ...buy, bought_cents: 150, form: 'a' })
     await post('/api/ledger', { ...buy, form: 'b' })
     await post('/api/ledger', buy)
-    expect(db.listLedger()).toHaveLength(3)
+    await post('/api/ledger', buy)
+    expect(db.listLedger()).toHaveLength(5)
+  })
+
+  it('adds one row when the retry overtakes a first request that waits for the rate', async () => {
+    fx.history = { '2026-03-05': 1.25 }
+    const usd = { ...buy, bought_cents: undefined, bought_usd_cents: 1000, bought_at: '2026-03-05', form: 'slow' }
+    let retry: Promise<Response> | undefined
+    fx.during = () => {
+      retry = post('/api/ledger', usd)
+    }
+    await post('/api/ledger', usd)
+    expect((await retry!).status).toBe(200)
+    expect(db.listLedger()).toHaveLength(1)
   })
 
   it('adds one deposit, and a new one after that one was deleted', async () => {
