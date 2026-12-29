@@ -162,6 +162,10 @@ export function formatClock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
 }
 
+/** A moment on your own clock, day first whatever the browser's language: "27 Nov 2026, 14:05". */
+export const formatMoment = (iso: string): string =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
 /** How long until a locked item unlocks: "in 3 days", "in 5 h", "in 12 min", "any moment now". */
 export function formatUnlock(iso: string, now = Date.now()): string {
   const min = Math.ceil((new Date(iso).getTime() - now) / 60_000)

@@ -74,12 +74,16 @@ export interface GridItem {
     paid_at: string | null
     source: string | null
     notes: string | null
+    /** Sent back with an edit, so a newer one is never overwritten. */
+    updated_at: string
     /** Only for a purchase in US dollars. */
     paid_usd_cents?: number
     rate_source?: RateSource | null
   } | null
   /** Notes kept on an item that has no purchase price. */
   purchase_notes?: string
+  /** With purchase_notes: what purchase.updated_at is for a price. */
+  notes_updated_at?: string
   /** What it recently sold for (SoldView.primary); null unless CSFloat has sales for it. */
   sold: SoldReference | null
   /** This asset on CSFloat (prices in USD cents, what the buyer pays); null when it isn't. */
@@ -688,7 +692,7 @@ export function buildGrid(): GridResponse {
   const pendingById = pendingByAssetId()
   const purchases = new Map(listPurchases().map((p) => [p.assetid, p]))
   // Notes of rows without a price: not a purchase, but the detail view still shows them.
-  const notes = new Map(listLedger().flatMap((r) => (r.assetid && r.notes ? [[r.assetid, r.notes] as const] : [])))
+  const noted = new Map(listLedger().flatMap((r) => (r.assetid && r.notes ? [[r.assetid, { purchase_notes: r.notes, notes_updated_at: r.updated_at }] as const] : [])))
   const csfloatRows = listCsfloatListings()
   const onCsfloat = new Map(csfloatRows.map((r) => [r.assetid, r]))
   // Steam reports marketable=0 for items that left the active inventory
@@ -764,10 +768,11 @@ export function buildGrid(): GridResponse {
               paid_at: bought.paid_at,
               source: bought.source,
               notes: bought.notes,
+              updated_at: bought.updated_at,
               ...(bought.paid_usd_cents != null && { paid_usd_cents: bought.paid_usd_cents, rate_source: bought.rate_source }),
             }
           : null,
-        ...(!bought && notes.has(i.assetid) && { purchase_notes: notes.get(i.assetid) }),
+        ...(!bought && noted.get(i.assetid)),
         // Steam's 24 h median is already on the card; a sold line only with CSFloat sales.
         sold: sold.get(i.assetid)?.csfloat ? (sold.get(i.assetid)?.primary ?? null) : null,
         csfloat: csf ? { state: csf.state, price_usd_cents: csf.price_usd_cents, listing_id: csf.listing_id, external: csf.external === 1 } : null,
