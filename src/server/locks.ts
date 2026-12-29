@@ -29,8 +29,9 @@ function fromText(text: string, now: Date): Date | null {
     if (m < 0) return null
     const h = (Number(hour) % 12) + (meridian.toLowerCase() === 'pm' ? 12 : 0)
     const at = (year: number) => new Date(Date.UTC(year, m, Number(day), h, Number(minute)))
-    const date = at(now.getUTCFullYear())
-    return date.getTime() < now.getTime() ? at(now.getUTCFullYear() + 1) : date
+    // The text has no year. Steam can still show a date that has just passed: that one is not next year's.
+    const year = now.getUTCFullYear()
+    return [at(year - 1), at(year), at(year + 1)].find((d) => d.getTime() > now.getTime() - 30 * 86_400_000)!
   }
   const legacy = /^(\w+) (\d{1,2}), (\d{4}) \((\d{1,2}):(\d{2}):(\d{2})\)/.exec(text.slice(PREFIX.length))
   if (!legacy) return null
