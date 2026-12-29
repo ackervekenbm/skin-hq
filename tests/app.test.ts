@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
@@ -42,6 +42,22 @@ describe('createApp', () => {
   it('tells browsers never to show it inside another page, also when it refuses the request', async () => {
     for (const res of [await fetch(`${base}/api/health`), await post('/api/sell', {}, { 'Sec-Fetch-Site': 'cross-site' })]) {
       expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+    }
+  })
+
+  it('answers any other path with the app, also when installed under a dot folder', async () => {
+    const home = `${dir}/.local/skin-hq`
+    mkdirSync(`${home}/dist`, { recursive: true })
+    writeFileSync(`${home}/dist/index.html`, 'the app')
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(home)
+    const other = createApp().listen(0, '127.0.0.1')
+    cwd.mockRestore()
+    try {
+      await new Promise((resolve) => other.once('listening', resolve))
+      const res = await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/some/page`)
+      expect([res.status, await res.text()]).toEqual([200, 'the app'])
+    } finally {
+      other.close()
     }
   })
 
