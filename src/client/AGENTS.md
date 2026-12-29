@@ -16,8 +16,9 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
   the pure `ledgerView.ts`, which also turns the form into the request body and
   reads typed dates. Dialogs are `Dialog.tsx`, a native modal `<dialog>` (focus
   trap and Escape come with it; `locked` holds it open while a save is on its
-  way); the page behind it, behind Settings and behind the detail view does not
-  scroll (`html:has(...)` in `styles.css`). `PurchaseImport.tsx` is the Import
+  way). Settings and the detail view are its `Overlay`, a `<dialog>` whose card
+  scrolls as a whole. The page behind any of them does not scroll
+  (`html:has(...)` in `styles.css`). `PurchaseImport.tsx` is the Import
   dialog (state and requests), `ImportPreview.tsx` its Decide / Ready / Left out
   views and `ImportMatch.tsx` the lines it couldn't place, with a radio button
   per answer (the pick values, `acceptAll`, `groupChoices` and `importCounts`
@@ -33,13 +34,13 @@ The React UI. Prices and strategy rules are in `src/shared/AGENTS.md`.
 
 ## UI rules
 
-- Every dialog uses `Dialog`: fixed head, `.dlg-body` scrolls, actions in `.dlg-foot`. Its size does not depend on its content.
+- Every dialog uses `Dialog` (Settings and the detail view: its `Overlay`): fixed head, `.dlg-body` scrolls, actions in `.dlg-foot`. Its size does not depend on its content.
 - Footer order: destructive action or summary left, Cancel, then the one filled button. One filled button per view.
 - "One of several" (filters, views, currency) is `.seg` with `aria-pressed`, never a filled button.
 - Fields come from `Fields.tsx`: visible label above, 38px box, currency inside the box. No placeholder as a label.
   `.form-grid` (six columns: `half`, `full`, `sixth`, `money`, `phone-full`) lays forms out. A form is `noValidate`: `firstInvalid` and `ledgerBody` name the field, which is focused and marked, with the message above the buttons.
 - A price of 0 on an item is "not bought" (`gotOf`/`gotSource`, `HowYouGotIt` and `CameFrom`, `NOT_BOUGHT`): the typed price stays in state, the save sends 0 euros and no dollars. An empty price is unknown, never 0.
-- Dates: show with `formatDay`, type with `DateField`. Never `type="date"` or `toLocaleDateString([])`.
+- Dates: show with `formatDay`, a moment with `formatMoment`, type with `DateField`. Never `type="date"` or `toLocaleDateString([])`.
 - Amounts and floats in tables: right-aligned, tabular figures, no wrapping; unknown is a muted dash.
 - Up to about eight answers: show them as options, not in a select. Say why an option is disabled.
 - Nothing moves or disappears while someone works through a list; show progress and a "next" button.

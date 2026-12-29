@@ -31,6 +31,8 @@ judging impact:
 - **Steam credentials** are sent only to Steam; the password is never stored.
 - **Session cookies** are encrypted at rest with `SKINHQ_SESSION_KEY`, which
   lives only in the environment (`.env`), never in the repo or the image.
+  Outside production, without that variable, the app makes a key and keeps it
+  in `data/.dev-session-key`, next to the database.
 - **The database** (SQLite in `/app/data`) holds the inventory, listing and
   price cache, your purchase prices and strategies, and the encrypted session.
 
