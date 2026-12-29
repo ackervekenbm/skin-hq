@@ -275,7 +275,7 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
                         {now < at(p.checks_at)
                           ? `The app asks Steam whether it went through in ${formatClock(at(p.checks_at) - now)}`
                           : 'The app is checking with Steam'}
-                        , and stops waiting in {formatClock(at(p.gives_up_at) - now)}.
+                        {now < at(p.gives_up_at) ? `, and stops waiting in ${formatClock(at(p.gives_up_at) - now)}.` : ', and waits until it gets an answer.'}
                       </>
                     )}
                   </>

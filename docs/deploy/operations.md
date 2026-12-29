@@ -18,7 +18,7 @@ key; leaving one out, or empty, keeps the default.
 | `SYNC_PRICE_429_ABORT` | `3` | The price phase stops after this many "too many requests" answers from Steam (or failed connections to it) in a row, and picks up on the next sync |
 | `SKINHQ_PROBE_TTL_MS` | `600000` (10 min) | How often an idle app checks whether Steam still accepts the session |
 | `SKINHQ_DECLINE_GRACE_MS` | `90000` (90 s) | How long a sell waits for your phone confirmation before the app asks Steam whether it went through |
-| `SKINHQ_PENDING_TTL_MS` | `1800000` (30 min) | After this, a sell that was never confirmed or declined stops blocking the item |
+| `SKINHQ_PENDING_TTL_MS` | `1800000` (30 min) | After this, a sell that was never confirmed or declined stops blocking the item, once Steam has answered that it is not listed |
 | `SKINHQ_CSFLOAT_POLL_MIN` | `5` | With a CSFloat key: minutes between reads of your CSFloat listings and sales (2 requests), so a listing made on the CSFloat website or a sale there stops SkinHQ from selling that item on Steam. Doubles after a rate limit, up to an hour. `0`: only with each sync |
 | `SKINHQ_RELIST_GAP_MS` | `1500` | Pause between cancelling the old listing and placing the new one when you relist |
 | `FX_EUR_USD` | `1.1` | How many USD one EUR buys. Only a fallback: CSFloat's dollar prices are converted to euros at the European Central Bank's daily rate, and this is used while that can't be fetched |

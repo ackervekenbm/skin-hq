@@ -120,6 +120,22 @@ describe('the approval watcher', () => {
     expect(states()).toEqual([['A1', 'awaiting']])
   })
 
+  it('never forgets a sell while Steam does not answer, asks less often, and settles it with the first answer', async () => {
+    steam.getMyListings.mockRejectedValue(new Error('HTTP error 429'))
+    await vi.advanceTimersByTimeAsync(31 * 60_000)
+    expect(states()).toEqual([['A1', 'awaiting']])
+    steam.getMyListings.mockClear()
+    steam.activeSellability.mockClear()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(states()).toEqual([['A1', 'awaiting']])
+    expect(steam.getMyListings.mock.calls.length).toBeLessThanOrEqual(13)
+    expect(steam.activeSellability.mock.calls.length).toBeLessThanOrEqual(13)
+    steam.getMyListings.mockResolvedValue({ total: 1, listings: [{ listingid: 'L1', assetid: 'A1', market_hash_name: 'AK', price_cents: 100 }] })
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    expect(states()).toEqual([])
+    expect(db.listMyListings()).toMatchObject([{ listingid: 'L1', assetid: 'A1' }])
+  })
+
   it('asks Steam about a sell from before a long stop, before it gives up on it', async () => {
     db.db.prepare("UPDATE pending_listings SET created_at = '2026-01-01T00:00:00.000Z'").run()
     await vi.advanceTimersByTimeAsync(60_000) // ends the loop beforeEach started
