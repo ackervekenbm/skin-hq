@@ -23,6 +23,7 @@ import {
 } from './db'
 import { assetOf, CSFLOAT_API, centsOf, csfloatCooldownMs, csfloatRequest, rowsOf, textOf, type CSFloatAnswer } from './csfloat'
 import { recordCsfloatSales } from './csfloatSales'
+import { MAX_TIMER_MIN, numEnv } from './env'
 import { cachedEurUsd, eurUsdRate, registeredSnapshots } from './price'
 import { underpriced } from '../shared/fees'
 import { isSteamId } from './guard'
@@ -458,7 +459,7 @@ export function csfloatGrid(rows: CsfloatListingRow[]): CsfloatGrid | null {
 
 // ── Watch loop ─────────────────────────────────────────────────────────────
 
-const POLL_MIN = Number(process.env.SKINHQ_CSFLOAT_POLL_MIN || 5)
+const POLL_MIN = numEnv('SKINHQ_CSFLOAT_POLL_MIN', 5, MAX_TIMER_MIN)
 const MAX_DELAY_MS = 60 * 60_000
 
 /** The wait before the next poll: the base after a success, doubled on a 429, the cap after a rejected key, the rest of a pause. */

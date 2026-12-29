@@ -5,13 +5,14 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
+// At start, not at the first use: reading the stored session without a key would clear it.
+if (process.env.NODE_ENV === 'production' && !process.env.SKINHQ_SESSION_KEY) {
+  throw new Error('SKINHQ_SESSION_KEY is required in production; see .env.example')
+}
+
 function loadKey(): Buffer {
   const fromEnv = process.env.SKINHQ_SESSION_KEY
   if (fromEnv) return createHash('sha256').update(fromEnv).digest()
-
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('SKINHQ_SESSION_KEY is required in production; see .env.example')
-  }
 
   const keyFile = path.resolve(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'), '.dev-session-key')
   try {
