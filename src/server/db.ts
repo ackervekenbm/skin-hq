@@ -908,12 +908,13 @@ export function listDeposits(): Deposit[] {
   return db.prepare('SELECT * FROM deposits ORDER BY deposited_at, id').all() as Deposit[]
 }
 
-/** Adds a deposit, or replaces the one with this id. */
-export function saveDeposit(d: Omit<Deposit, 'id'> & { id?: number }): void {
-  db.prepare(
+/** Adds a deposit, or replaces the one with this id. Returns its id. */
+export function saveDeposit(d: Omit<Deposit, 'id'> & { id?: number }): number {
+  const { lastInsertRowid } = db.prepare(
     `INSERT INTO deposits (id, deposited_at, eur_cents, usd_cents) VALUES (@id, @deposited_at, @eur_cents, @usd_cents)
      ON CONFLICT(id) DO UPDATE SET deposited_at = excluded.deposited_at, eur_cents = excluded.eur_cents, usd_cents = excluded.usd_cents`,
   ).run({ ...d, id: d.id ?? null })
+  return d.id ?? Number(lastInsertRowid)
 }
 
 export function deleteDeposit(id: number): void {

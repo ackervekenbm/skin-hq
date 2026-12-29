@@ -4,7 +4,7 @@
 import { useId, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Deposit, LedgerKind } from '../shared/ledger'
-import { postJson } from './api'
+import { newFormId, postJson } from './api'
 import { Dialog } from './Dialog'
 import { CameFrom, DateField, Field, HowYouGotIt, MoneyField } from './Fields'
 import { centsToEuros, formatEuro, formatFloat } from './format'
@@ -55,6 +55,7 @@ export function LedgerForm({
     ...gotOf(row?.bought_cents, row?.bought_usd_cents, row?.source),
   }))
   const set = (patch: Partial<typeof f>) => setF((prev) => ({ ...prev, ...patch }))
+  const [formId] = useState(newFormId)
   const [busy, setBusy] = useState(false)
   // What is wrong, and the name of the field it is about (a server refusal has none).
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null)
@@ -97,7 +98,7 @@ export function LedgerForm({
     if ('error' in result) {
       flushSync(() => setProblem({ text: result.error, field: result.field }))
       ;(form.elements.namedItem(result.field) as HTMLElement | null)?.focus()
-    } else void send('/api/ledger', result.body)
+    } else void send('/api/ledger', { ...result.body, form: formId })
   }
 
   return (

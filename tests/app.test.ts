@@ -122,7 +122,7 @@ describe('purchase routes', () => {
     const res = await post('/api/purchase', { assetid: '101', paid_cents: 0, paid_at: '2026-03-04', source: '  Drop ', notes: '' })
     expect(await res.json()).toMatchObject({ purchase: { paid_cents: 0, paid_at: '2026-03-04', source: 'Drop', notes: null, origin: 'manual', float_value: 0.2 } })
     const grid = await (await fetch(`${base}/api/grid`)).json()
-    expect(grid.items.find((i: { assetid: string }) => i.assetid === '101').purchase).toEqual({ paid_cents: 0, paid_at: '2026-03-04', source: 'Drop', notes: null })
+    expect(grid.items.find((i: { assetid: string }) => i.assetid === '101').purchase).toEqual({ paid_cents: 0, paid_at: '2026-03-04', source: 'Drop', notes: null, updated_at: expect.any(String) })
     expect(grid.portfolio).toMatchObject({ withPurchase: 1, costCents: 0 })
     expect(await (await post('/api/purchase', { assetid: '101', paid_cents: null })).json()).toEqual({ purchase: null })
   })
