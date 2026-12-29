@@ -67,7 +67,8 @@ server {
 ## Tailscale
 
 On a tailnet, `tailscale serve --bg 8090` gives the app an HTTPS address on
-your `*.ts.net` name, reachable from your own devices only. Never use
+your `*.ts.net` name, reachable from your own devices only. Put that name in
+`SKINHQ_ALLOWED_HOSTS` too, or SkinHQ answers with 421. Never use
 `tailscale funnel`: that puts it on the internet.
 
 ## Next
