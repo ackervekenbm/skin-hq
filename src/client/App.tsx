@@ -6,7 +6,7 @@ import { CSFLOAT_OFF, eurosToCents, formatAutoSyncMin, formatEuro, formatMoment,
 import { api } from './api'
 import { PortfolioBar } from './PortfolioBar'
 import { ItemCard } from './ItemCard'
-import { DetailModal } from './DetailModal'
+import { DetailModal, type SellAction } from './DetailModal'
 import { dismissError, shownErrors } from './syncErrors'
 import { Overlay } from './Dialog'
 import { LedgerPage } from './LedgerPage'
@@ -89,6 +89,8 @@ function ThemePicker({ theme, onPick }: { theme: ThemeId; onPick: (id: ThemeId) 
   )
 }
 
+const without = <T,>(record: Record<string, T>, key: string) => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
+
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [accountName, setAccountName] = useState('')
@@ -117,7 +119,15 @@ export default function App() {
     setRetrying(false)
   }
   const [dismissed, setDismissed] = useState({ run: 0, errors: [] as string[] })
-  const [sellingIds, setSellingIds] = useState<string[]>([])
+  // Per item: what is on its way to Steam, and why the last try failed (the detail view covers the log).
+  const [sending, setSending] = useState<Record<string, SellAction>>({})
+  const [refused, setRefused] = useState<Record<string, string>>({})
+  const clearRefused = (assetid: string) => setRefused((prev) => without(prev, assetid))
+  const begin = (item: GridItem, what: SellAction) => {
+    setSending((prev) => ({ ...prev, [item.assetid]: what }))
+    clearRefused(item.assetid)
+  }
+  const end = (item: GridItem) => setSending((prev) => without(prev, item.assetid))
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
     let saved: string | null = null
@@ -293,7 +303,8 @@ export default function App() {
     setGrid(null)
     setGridError(null)
     setDetail(null)
-    setSellingIds([])
+    setSending({})
+    setRefused({})
     pushLog('ok', 'Logged out')
     return true
   }
@@ -335,7 +346,10 @@ export default function App() {
     }
   }, [refreshGrid])
 
-  const closeDetail = useCallback(() => setDetail(null), [])
+  const closeDetail = () => {
+    if (detail) clearRefused(detail.assetid)
+    setDetail(null)
+  }
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -482,14 +496,19 @@ export default function App() {
     }
   }, [status?.loggedIn, syncWatching, loadGrid, refreshGrid, pushLog])
 
+  function fail(item: GridItem, what: SellAction, text: string) {
+    pushLog('err', `${what} ${item.name}: ${text}`)
+    setRefused((prev) => ({ ...prev, [item.assetid]: text }))
+  }
+
   async function doSell(item: GridItem, retryCents?: number) {
-    if (!canSell(item) || sellingIds.includes(item.assetid)) return
+    if (!canSell(item) || sending[item.assetid]) return
     const priceCents = retryCents ?? eurosToCents(sellPrices[item.assetid] ?? '')
     if (priceCents == null) {
-      pushLog('err', `sell ${item.name}: enter a positive price in euros (e.g. 12,50 or 1234,50)`)
+      fail(item, 'sell', 'Enter a positive price in euros (e.g. 12,50 or 1234,50)')
       return
     }
-    setSellingIds((prev) => [...prev, item.assetid])
+    begin(item, 'sell')
     try {
       const r = await api<{ success: boolean; needs_mobile_confirmation: boolean; message?: string }>('/api/sell', {
         method: 'POST',
@@ -506,18 +525,19 @@ export default function App() {
       } else if (r.success) {
         pushLog('ok', `sell ${item.name} @ ${formatEuro(priceCents)}: listed`)
       } else {
-        pushLog('err', `sell ${item.name}: ${r.message ?? 'Steam refused the listing'}`)
+        fail(item, 'sell', r.message ?? 'Steam refused the listing')
       }
     } catch (err) {
-      pushLog('err', `sell ${item.name}: ${(err as Error).message}`)
+      fail(item, 'sell', (err as Error).message)
     } finally {
-      setSellingIds((prev) => prev.filter((id) => id !== item.assetid))
+      end(item)
     }
   }
 
   // One log line per copy, with the price, so a listing that shows up later at that price can be traced.
   async function dumpDone(results: DumpResult[], name: string) {
     for (const r of results) {
+      clearRefused(r.assetid)
       if (r.status === 'listed') {
         knownPending.current.add(r.assetid)
         pushLog('warn', `dump ${name} (${r.assetid}) @ ${formatEuro(r.net_cents)}, buyers pay ${formatEuro(r.bid_cents)}: approve it in Steam Mobile`)
@@ -530,13 +550,13 @@ export default function App() {
   // Repricing a listed item: Steam has no relist, so the server cancels the
   // listing and sells again at the new price (approved in Steam Mobile again).
   async function doRelist(item: GridItem) {
-    if (!item.listing || sellingIds.includes(item.assetid)) return
+    if (!item.listing || sending[item.assetid]) return
     const priceCents = eurosToCents(sellPrices[item.assetid] ?? '')
     if (priceCents == null) {
-      pushLog('err', `relist ${item.name}: enter a positive price in euros (e.g. 12,50 or 1234,50)`)
+      fail(item, 'relist', 'Enter a positive price in euros (e.g. 12,50 or 1234,50)')
       return
     }
-    setSellingIds((prev) => [...prev, item.assetid])
+    begin(item, 'relist')
     try {
       const r = await api<{ step: 'cancel' | 'sell'; success: boolean; needs_mobile_confirmation?: boolean; message?: string }>(
         '/api/relist',
@@ -549,25 +569,30 @@ export default function App() {
           `relist ${item.name} @ ${formatEuro(priceCents)}: old listing cancelled${r.needs_mobile_confirmation ? ', approve the new one in Steam Mobile' : ', listed'}`,
         )
       } else {
-        pushLog('err', `relist ${item.name}: ${r.message ?? 'failed'}`)
+        fail(item, 'relist', r.message ?? 'Steam refused to relist it')
       }
     } catch (err) {
-      pushLog('err', `relist ${item.name}: ${(err as Error).message}`)
+      fail(item, 'relist', (err as Error).message)
     } finally {
       // Also after an error: a proxy can give up while the server still finishes.
       await refreshGrid()
-      setSellingIds((prev) => prev.filter((id) => id !== item.assetid))
+      end(item)
     }
   }
 
-  async function doCancel(listingid: string) {
+  async function doCancel(item: GridItem) {
+    const listingid = item.listing?.listingid
+    if (!listingid || sending[item.assetid]) return
+    begin(item, 'cancel')
     try {
       const r = await api<{ success: boolean; message?: string }>('/api/cancel', { method: 'POST', body: JSON.stringify({ listingid }) })
-      pushLog(r.success ? 'ok' : 'err', `cancel ${listingid}: ${r.success ? 'done' : (r.message ?? 'failed')}`)
+      if (r.success) pushLog('ok', `cancel ${item.name}: done`)
+      else fail(item, 'cancel', r.message ?? 'Steam refused to cancel the listing')
     } catch (err) {
-      pushLog('err', `cancel: ${(err as Error).message}`)
+      fail(item, 'cancel', (err as Error).message)
     } finally {
       await refreshGrid()
+      end(item)
     }
   }
 
@@ -758,11 +783,16 @@ export default function App() {
             item={detail}
             grid={grid}
             ask={sellPrices[detail.assetid] ?? ''}
-            onAsk={(text) => setSellPrices((prev) => ({ ...prev, [detail.assetid]: text }))}
-            sending={sellingIds.includes(detail.assetid)}
+            onAsk={(text) => {
+              clearRefused(detail.assetid)
+              setSellPrices((prev) => ({ ...prev, [detail.assetid]: text }))
+            }}
+            sending={sending[detail.assetid]}
             onSell={(i, cents) => void doSell(i, cents)}
             onRelist={(i) => void doRelist(i)}
-            onCancel={(id) => void doCancel(id)}
+            onCancel={(i) => void doCancel(i)}
+            refused={refused[detail.assetid]}
+            clearRefused={() => clearRefused(detail.assetid)}
             onDumped={(r, name) => void dumpDone(r, name)}
             onSaved={() => void loadGrid()}
             onClose={closeDetail}
