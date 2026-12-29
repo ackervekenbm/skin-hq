@@ -189,18 +189,21 @@ export function ensureReconciler(): void {
   if (loop) return
   const run = (async () => {
     let readAt = 0
+    let read: { ok: boolean } = { ok: true }
     for (let attempt = 0; ; attempt++) {
       if (listPendingListings().length === 0) return
       await sleep(Math.min(RECONCILE_MAX_DELAY_MS, RECONCILE_MIN_DELAY_MS * RECONCILE_BACKOFF ** attempt))
       // A declined sell also counts when it is on CSFloat now (a late approval would sell it twice) or about to be forgotten.
-      const watch = listPendingListings().some((p) => p.state === 'awaiting' || getCsfloatListing(p.assetid))
-      if (watch || pendingPast(Date.now() - PENDING_TTL_MS).length > 0 || Date.now() - readAt >= DECLINED_RECHECK_MS) {
+      const expired = pendingPast(Date.now() - PENDING_TTL_MS)
+      const watch = listPendingListings().some((p) => !expired.includes(p.assetid) && (p.state === 'awaiting' || getCsfloatListing(p.assetid)))
+      // Past its time and Steam does not answer (or you are signed out): ask again, but not every 20 seconds for days.
+      if (watch || (expired.length > 0 && read.ok) || Date.now() - readAt >= DECLINED_RECHECK_MS) {
         readAt = Date.now()
         // Never rejects: failures come back as { ok: false }.
-        await refreshListings()
+        read = await refreshListings()
       }
-      // After the read: a sell approved while the app was stopped is a listing, not expired.
-      pruneExpiredPending()
+      // Only after a read that worked: a sell approved while the app was stopped is a listing, not expired.
+      if (read.ok) pruneExpiredPending()
       try {
         await markDeclined()
       } catch (err) {
