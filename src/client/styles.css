@@ -378,6 +378,7 @@ input::placeholder {
 }
 
 .hint {
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12.5px;
   margin: 0;
@@ -2174,6 +2175,11 @@ input::placeholder {
   margin: 0 4px;
 }
 
+.ledger-failed span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ledger-failed {
   display: flex;
   align-items: center;
@@ -2184,6 +2190,10 @@ input::placeholder {
   border: 1px solid color-mix(in srgb, var(--err) 45%, transparent);
   border-radius: 8px;
   color: var(--err);
+}
+
+.ledger-failed .btn {
+  flex: none;
 }
 
 @media (min-width: 960px) {
