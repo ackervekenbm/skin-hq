@@ -4,12 +4,14 @@
 // Selling on CSFloat from the detail view, and the to-do lines for CSFloat
 // sales (you send the trade offer yourself, on CSFloat with its extension).
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { postJson } from './api'
 import { formatEuro, formatUsd, relTime } from './format'
 import { csfloatNetFromPrice, underpriced } from '../shared/fees'
 import { usdToCents } from '../shared/money'
 import type { CsfloatGrid, CsfloatTodo } from '../server/csfloatSelling'
+import { hideSale, parseHidden, shownSales } from './hiddenSales'
 import type { GridItem } from '../server/sync'
 
 const TRADES_URL = 'https://csfloat.com/trades'
@@ -161,11 +163,38 @@ export function CsfloatBox({ item, info, log, refresh }: Props) {
   )
 }
 
+const HIDDEN = 'skin-hq-hidden-sales'
+const readHidden = (): string[] => {
+  try {
+    return parseHidden(localStorage.getItem(HIDDEN))
+  } catch {
+    return [] // storage blocked
+  }
+}
+
 /** One line per CSFloat sale to deliver, or per listing that needs you (red). */
-export function CsfloatTodoBanner({ todo }: { todo: CsfloatTodo[] }) {
+export function CsfloatTodoBanner({ todo: all }: { todo: CsfloatTodo[] }) {
+  const [hidden, setHidden] = useState(readHidden)
+  const box = useRef<HTMLDivElement>(null)
+  const hiddenAt = useRef(-Infinity)
+  const todo = shownSales(all, hidden)
+  const hide = (t: CsfloatTodo, at: number) => {
+    // The next line moves up under the pointer: a double click must not hide that one too.
+    if (at - hiddenAt.current < 500) return
+    hiddenAt.current = at
+    // Read again: another tab may have hidden one too.
+    const next = hideSale(all, [...new Set([...hidden, ...readHidden()])], t)
+    flushSync(() => setHidden(next))
+    ;(box.current ?? document.querySelector<HTMLElement>('main h2'))?.focus()
+    try {
+      localStorage.setItem(HIDDEN, JSON.stringify(next))
+    } catch {
+      /* storage blocked: hidden until a reload */
+    }
+  }
   if (!todo.length) return null
   return (
-    <div className="csfloat-todo" role="status">
+    <div ref={box} className="csfloat-todo" role="status" tabIndex={-1}>
       {todo.map((t) => (
         <p key={t.assetid} className={`hint ${t.conflict ? 'hint-err' : 'hint-warn'}`}>
           {t.conflict
@@ -181,6 +210,11 @@ export function CsfloatTodoBanner({ todo }: { todo: CsfloatTodo[] }) {
                 Buyer's trade link
               </a>
             </>
+          )}
+          {!t.conflict && (
+            <button type="button" className="btn btn-ghost btn-sm" aria-label={`Trade sent, hide this: ${t.name}`} onClick={(e) => hide(t, e.timeStamp)}>
+              Trade sent, hide this
+            </button>
           )}
         </p>
       ))}
