@@ -73,6 +73,8 @@ export interface GridItem {
     paid_at: string | null
     source: string | null
     notes: string | null
+    /** Sent back with an edit, so a newer one is never overwritten. */
+    updated_at: string
     /** Only for a purchase in US dollars. */
     paid_usd_cents?: number
     rate_source?: RateSource | null
@@ -763,6 +765,7 @@ export function buildGrid(): GridResponse {
               paid_at: bought.paid_at,
               source: bought.source,
               notes: bought.notes,
+              updated_at: bought.updated_at,
               ...(bought.paid_usd_cents != null && { paid_usd_cents: bought.paid_usd_cents, rate_source: bought.rate_source }),
             }
           : null,

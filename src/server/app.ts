@@ -292,10 +292,17 @@ export function createApp(): Express {
     res.status(r.status).json(r.body)
   })
 
+  // What each add form made, by the id it sent: a retry after a lost answer
+  // changes that row instead of adding a second one.
+  // shortcut: in memory, so a retry across a restart still adds twice; store the id when that happens.
+  const added = new Map<string, number>()
+  const formId = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : null)
+
   // Set or clear (paid_cents: null) what you paid for one item. With
   // paid_usd_cents, paid_cents is optional: left out, the euros are worked out.
+  // `seen` is the purchase's updated_at the form was opened on, null without one.
   app.post('/api/purchase', async (req, res) => {
-    const { assetid, paid_cents, paid_usd_cents, paid_at, source, notes } = req.body as Record<string, unknown>
+    const { assetid, paid_cents, paid_usd_cents, paid_at, source, notes, seen } = req.body as Record<string, unknown>
     if (!isSteamId(assetid)) {
       res.status(400).json({ error: 'a numeric assetid is required' })
       return
@@ -305,6 +312,13 @@ export function createApp(): Express {
       res.status(404).json({ error: 'not in your inventory' })
       return
     }
+    // Saved over a newer purchase, a date or note added elsewhere would be gone.
+    const stale = () => {
+      if (seen === undefined || (getPurchase(assetid)?.updated_at ?? null) === seen) return false
+      res.status(409).json({ error: 'this buy price changed meanwhile: cancel and open it again' })
+      return true
+    }
+    if (stale()) return
     if (paid_cents === null && paid_usd_cents == null) {
       deletePurchase(assetid)
       res.json({ purchase: null })
@@ -333,6 +347,8 @@ export function createApp(): Express {
       // A row without a price keeps its date when none is sent (upsertPurchases).
       const kept = old && old.bought_cents == null ? old.bought_at : null
       paid = await dollarBuy(usd, date ?? kept ?? old?.created_at.slice(0, 10) ?? today(), eur, old)
+      // Again: the rate lookup takes a while.
+      if (stale()) return
     }
     upsertPurchases([
       {
@@ -477,11 +493,16 @@ export function createApp(): Express {
       notes,
       origin: 'manual',
     } as const
-    if (id === undefined) res.json({ id: insertLedger(row) })
-    else {
-      updateLedger(id, row)
-      res.json({ id })
+    const form = formId(body.form)
+    const again = id ?? (form ? added.get(form) : undefined)
+    if (again !== undefined && getLedger(again)) {
+      updateLedger(again, row)
+      res.json({ id: again })
+      return
     }
+    const made = insertLedger(row)
+    if (form) added.set(form, made)
+    res.json({ id: made })
   })
 
   // Say what a CSFloat sale is: the same as another row (or the sale of that
@@ -541,6 +562,7 @@ export function createApp(): Express {
 
   app.post('/api/deposits', async (req, res) => {
     const { id, deposited_at, eur_cents, usd_cents } = req.body as Record<string, unknown>
+    const form = formId(req.body.form)
     const date = pastDate(deposited_at)
     const eur = cents(eur_cents, 1)
     const usd = cents(usd_cents, 1)
@@ -556,7 +578,11 @@ export function createApp(): Express {
       res.status(404).json({ error: 'this deposit no longer exists' })
       return
     }
-    await changeDeposits(() => saveDeposit({ id, deposited_at: date, eur_cents: eur, usd_cents: usd }))
+    await changeDeposits(() => {
+      const again = id ?? (form ? added.get(form) : undefined)
+      const saved = saveDeposit({ id: listDeposits().some((d) => d.id === again) ? again : undefined, deposited_at: date, eur_cents: eur, usd_cents: usd })
+      if (form) added.set(form, saved)
+    })
     res.json({ saved: true })
   })
 
