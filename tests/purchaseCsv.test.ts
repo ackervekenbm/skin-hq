@@ -856,3 +856,14 @@ describe("a row you say you didn't buy", () => {
     expect(nrs(`name,price\n${SKIN},5`, copies(1), free({ bought_cents: 100 })).writes).toMatchObject([{ id: 7, paid_cents: 500 }])
   })
 })
+
+it('plans a big sheet against a big list without holding up the server', () => {
+  const names = Array.from({ length: 2000 }, (_, i) => `Skin ${i} (Field-Tested)`)
+  const list = names.map((name, i) => listRow({ id: i + 1, name, bought_cents: 5 }))
+  const started = performance.now()
+  const { choices } = plan('name,price\n' + names.map((n) => `${n},1.50`).join('\n'), [], [], list)
+  expect(choices).toHaveLength(2000)
+  expect(choices[7].same?.map((r) => r.id)).toEqual([8])
+  // Well under a second; it took 9 s when every line worked out the name of every row again.
+  expect(performance.now() - started).toBeLessThan(4000)
+})
