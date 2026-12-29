@@ -7,7 +7,7 @@ Part of the [deployment guides](README.md).
 All settings are environment variables. All are optional except the session
 key; leaving one out, or empty, keeps the default. So does a number that isn't
 one (`30m`), is below 0 or is too large; the log then has a `[settings]` line
-about it. To turn something off, use `0`. The
+about it. The
 production server does not start without the session key.
 
 | Variable | Default | What it does |
