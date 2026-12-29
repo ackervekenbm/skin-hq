@@ -32,8 +32,8 @@ import { sleep } from './sleep'
 //                              +--rejected/expired--> declined  (item is sellable again)
 //
 // The pending row is what the UI renders as "awaiting approval". It is dropped
-// as soon as the asset shows up in a listing, or once the whole window passes
-// without one. Nothing here waits for a full sync — the grid reflects a sell
+// as soon as the asset shows up in a listing, or once the whole window has passed
+// and Steam's answer holds none. Nothing here waits for a full sync — the grid reflects a sell
 // within seconds of the mobile approval instead of up to an hour.
 
 // Backoff between reconcile passes. The first passes are tight so the common
@@ -52,7 +52,7 @@ const DECLINED_RECHECK_MS = 5 * 60_000
 // almost certainly never committed to the market.
 const DECLINE_GRACE_MS = Number(process.env.SKINHQ_DECLINE_GRACE_MS || 90_000)
 
-// Absolute lifetime of a pending sell. Bounds the "awaiting approval" state so
+// Lifetime of a pending sell, until the next answer from Steam. Bounds the "awaiting approval" state so
 // a confirmation that is neither approved nor rejected stops blocking the item.
 const PENDING_TTL_MS = Number(process.env.SKINHQ_PENDING_TTL_MS || 30 * 60_000)
 
@@ -201,13 +201,13 @@ export function ensureReconciler(): void {
         readAt = Date.now()
         // Never rejects: failures come back as { ok: false }.
         read = await refreshListings()
-      }
-      // Only after a read that worked: a sell approved while the app was stopped is a listing, not expired.
-      if (read.ok) pruneExpiredPending()
-      try {
-        await markDeclined()
-      } catch (err) {
-        console.warn('[listings] decline check failed:', (err as Error).message)
+        // Only after a read that worked: a sell approved while the app was stopped is a listing, not expired.
+        if (read.ok) pruneExpiredPending()
+        try {
+          await markDeclined()
+        } catch (err) {
+          console.warn('[listings] decline check failed:', (err as Error).message)
+        }
       }
     }
   })()
