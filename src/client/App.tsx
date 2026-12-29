@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CSFLOAT_OFF, eurosToCents, formatAutoSyncMin, formatEuro, relTime } from './format'
+import { CSFLOAT_OFF, eurosToCents, formatAutoSyncMin, formatEuro, formatMoment, relTime } from './format'
 import { api } from './api'
 import { PortfolioBar } from './PortfolioBar'
 import { ItemCard } from './ItemCard'
 import { DetailModal } from './DetailModal'
+import { dismissError, shownErrors } from './syncErrors'
+import { Overlay } from './Dialog'
 import { LedgerPage } from './LedgerPage'
 import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
@@ -54,13 +56,26 @@ type ViewId = (typeof VIEWS)[number]['id']
 
 function ThemePicker({ theme, onPick }: { theme: ThemeId; onPick: (id: ThemeId) => void }) {
   return (
-    <div className="theme-picker" role="radiogroup" aria-label="UI style">
+    <div
+      className="theme-picker"
+      role="radiogroup"
+      aria-label="UI style"
+      onKeyDown={(e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+        if (!step || e.altKey || e.ctrlKey || e.metaKey) return
+        e.preventDefault()
+        const at = (THEMES.findIndex((t) => t.id === theme) + step + THEMES.length) % THEMES.length
+        onPick(THEMES[at].id)
+        ;(e.currentTarget.children[at] as HTMLElement).focus()
+      }}
+    >
       {THEMES.map((t) => (
         <button
           key={t.id}
           type="button"
           role="radio"
           aria-checked={theme === t.id}
+          tabIndex={theme === t.id ? 0 : -1}
           className={`theme-chip${theme === t.id ? ' active' : ''}`}
           onClick={() => onPick(t.id)}
         >
@@ -82,7 +97,10 @@ export default function App() {
   const [needsCode, setNeedsCode] = useState<'email' | 'mobile' | null>(null)
   const [pendingApproval, setPendingApproval] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
+  // Why the last status poll failed; what is on screen stays.
+  const [unreachable, setUnreachable] = useState<string | null>(null)
   const [grid, setGrid] = useState<GridResponse | null>(null)
+  const [gridError, setGridError] = useState<string | null>(null)
   const [gridLoading, setGridLoading] = useState(false)
   const [grouping, setGrouping] = useState(true)
   const [query, setQuery] = useState('')
@@ -91,7 +109,14 @@ export default function App() {
   const [sellPrices, setSellPrices] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<GridItem | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
-  const [dismissedErrors, setDismissedErrors] = useState<string[]>([])
+  const [retrying, setRetrying] = useState(false)
+  const retry = async (load: () => Promise<unknown>) => {
+    if (retrying) return
+    setRetrying(true)
+    await load()
+    setRetrying(false)
+  }
+  const [dismissed, setDismissed] = useState({ run: 0, errors: [] as string[] })
   const [sellingIds, setSellingIds] = useState<string[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
@@ -118,21 +143,22 @@ export default function App() {
     setLog((prev) => [...prev.slice(-30), { kind, text }])
   }, [])
 
-  const fetchStatus = useCallback(async (): Promise<AuthStatus | null> => {
+  // Without an answer the last known status stays: clearing it would close the page, and with it a form you are typing in.
+  const loadStatus = useCallback(async () => {
     try {
-      return await api<AuthStatus>('/api/auth/status')
+      setStatus(await api<AuthStatus>('/api/auth/status'))
+      setUnreachable(null)
     } catch (err) {
-      pushLog('err', `status: ${(err as Error).message}`)
-      return null
+      setUnreachable((err as Error).message)
     }
-  }, [pushLog])
+  }, [])
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void fetchStatus().then(setStatus)
+      void loadStatus()
     }, 0)
     return () => clearTimeout(timer)
-  }, [fetchStatus])
+  }, [loadStatus])
 
   // Slow cadence while the app is open: a silently-rejected Steam session
   // flips us to logged-out on its own, no reload or manual action needed. The
@@ -140,10 +166,10 @@ export default function App() {
   // hammers Steam.
   useEffect(() => {
     const timer = setInterval(() => {
-      void fetchStatus().then(setStatus)
+      void loadStatus()
     }, 30_000)
     return () => clearInterval(timer)
-  }, [fetchStatus])
+  }, [loadStatus])
 
   // Surface the moment Steam drops a session we previously had, instead of
   // just quietly showing the sign-in form.
@@ -265,8 +291,8 @@ export default function App() {
     setTwoFactorCode('')
     setLoginError(null)
     setGrid(null)
+    setGridError(null)
     setDetail(null)
-    setDismissedErrors([])
     setSellingIds([])
     pushLog('ok', 'Logged out')
     return true
@@ -287,9 +313,11 @@ export default function App() {
         const g = await api<GridResponse>('/api/grid')
         if (seq < f.applied) return null
         f.applied = seq
+        setGridError(null)
         setGrid((prev) => (prev && JSON.stringify(prev) === JSON.stringify(g) ? prev : g))
         return g
       } catch (err) {
+        setGridError((err as Error).message)
         if (!opts?.silent) pushLog('err', `grid: ${(err as Error).message}`)
         return null
       } finally {
@@ -325,18 +353,6 @@ export default function App() {
       /* storage blocked: the page lasts until a reload */
     }
   }, [page])
-
-  useEffect(() => {
-    if (!detail && !settingsOpen) return undefined
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeDetail()
-        setSettingsOpen(false)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [detail, settingsOpen, closeDetail])
 
   async function syncNow() {
     if (!status?.loggedIn) {
@@ -380,8 +396,8 @@ export default function App() {
         } else {
           await refreshGrid({ poll: true })
         }
-      } catch (err) {
-        pushLog('err', `sync status: ${(err as Error).message}`)
+      } catch {
+        /* transient: try again next tick; the status poll says when the server is gone */
       }
     }
     void tick()
@@ -393,6 +409,7 @@ export default function App() {
   }, [watching, loadGrid, refreshGrid, pushLog])
 
   const syncDisplay = syncStatus ?? grid?.sync ?? null
+  const syncErrors = syncDisplay ? shownErrors(syncDisplay, dismissed) : []
   const oldestPrice = (grid?.items ?? []).reduce<string | null>(
     (oldest, i) => (i.pricesSyncedAt && (!oldest || i.pricesSyncedAt < oldest) ? i.pricesSyncedAt : oldest),
     null,
@@ -450,6 +467,7 @@ export default function App() {
             // The server restarted (in-memory counter reset): clear any stale
             // progress state and reload so timestamps match the live server.
             setSyncStatus(null)
+            setDismissed({ run: 0, errors: [] })
             await loadGrid()
           }
         }
@@ -639,6 +657,21 @@ export default function App() {
         </div>
       </header>
 
+      <main>
+      {!status && !unreachable && (
+        <p className="muted" role="status">
+          Loading…
+        </p>
+      )}
+      {!status && unreachable && (
+        <div className="ledger-failed" role="alert">
+          <span>SkinHQ's server can't be reached: {unreachable}</span>
+          <button type="button" className="btn btn-ghost btn-sm" aria-disabled={retrying} onClick={() => void retry(loadStatus)}>
+            {retrying ? 'Trying…' : 'Try again'}
+          </button>
+        </div>
+      )}
+
       {status && !status.loggedIn && page === 'inventory' && (
         <section className="card signin">
           <h2>Sign in to Steam</h2>
@@ -706,47 +739,37 @@ export default function App() {
         </section>
       )}
 
-      {status?.loggedIn && (syncDisplay?.errors ?? []).some((e) => !dismissedErrors.includes(e)) && (
+      {status?.loggedIn && syncDisplay && syncErrors.length > 0 && (
         <div className="toasts">
-          {(syncDisplay?.errors ?? [])
-            .filter((e) => !dismissedErrors.includes(e))
-            .map((e, idx) => (
-              <div className="toast" key={idx}>
-                <span>{e}</span>
-                <button
-                  className="btn btn-icon"
-                  aria-label="Dismiss"
-                  onClick={() => setDismissedErrors((prev) => [...prev, e])}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+          {syncErrors.map((e, idx) => (
+            <div className="toast" key={idx}>
+              <span>{e}</span>
+              <button className="btn btn-icon" aria-label="Dismiss" onClick={() => setDismissed((prev) => dismissError(prev, syncDisplay, e))}>
+                ×
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
       {status?.loggedIn && grid && detail && (
-        <>
-          <div className="scrim" onClick={closeDetail} />
-          <div className="modal" onClick={closeDetail}>
-            <DetailModal
-              key={detail.assetid}
-              item={detail}
-              grid={grid}
-              ask={sellPrices[detail.assetid] ?? ''}
-              onAsk={(text) => setSellPrices((prev) => ({ ...prev, [detail.assetid]: text }))}
-              sending={sellingIds.includes(detail.assetid)}
-              onSell={(i, cents) => void doSell(i, cents)}
-              onRelist={(i) => void doRelist(i)}
-              onCancel={(id) => void doCancel(id)}
-              onDumped={(r, name) => void dumpDone(r, name)}
-              onSaved={() => void loadGrid()}
-              onClose={closeDetail}
-              refreshGrid={refreshGrid}
-              log={pushLog}
-            />
-          </div>
-        </>
+        <Overlay key={detail.assetid} className="modal" label={detail.name} onClose={closeDetail}>
+          <DetailModal
+            item={detail}
+            grid={grid}
+            ask={sellPrices[detail.assetid] ?? ''}
+            onAsk={(text) => setSellPrices((prev) => ({ ...prev, [detail.assetid]: text }))}
+            sending={sellingIds.includes(detail.assetid)}
+            onSell={(i, cents) => void doSell(i, cents)}
+            onRelist={(i) => void doRelist(i)}
+            onCancel={(id) => void doCancel(id)}
+            onDumped={(r, name) => void dumpDone(r, name)}
+            onSaved={() => void loadGrid()}
+            onClose={closeDetail}
+            refreshGrid={refreshGrid}
+            log={pushLog}
+          />
+        </Overlay>
       )}
 
       {/* Your own records: they need no Steam session. */}
@@ -763,11 +786,11 @@ export default function App() {
         {grid?.csfloat && <CsfloatTodoBanner todo={grid.csfloat.todo} />}
         <div className="grid-head">
           <div>
-            <h2>Inventory</h2>
+            <h2 tabIndex={-1}>Inventory</h2>
             <p className="muted counts" aria-live="polite">
-              {`${grid?.counts.inventory ?? 0} owned · ${grid?.counts.marketable ?? 0} marketable · ${grid?.counts.listed ?? 0} listed`}
+              {grid && `${grid.counts.inventory} owned · ${grid.counts.marketable} marketable · ${grid.counts.listed} listed`}
               {!!grid?.counts.csfloat_listed && ` · ${grid.counts.csfloat_listed} on CSFloat`}
-              {!!grid?.counts.pending && ` · ${grid.counts.pending} awaiting approval`}
+              {awaitingCount > 0 && ` · ${awaitingCount} awaiting approval`}
               {!!grid && grid.counts.inventory > grid.counts.marketable && ` · ${grid.counts.inventory - grid.counts.marketable} locked`}
               {filtering && ` · ${view.shown} shown`}
             </p>
@@ -814,10 +837,31 @@ export default function App() {
             </button>
           </div>
         </div>
-        {(!grid || grid.items.length === 0) && (
+        {!grid && !gridError && (
+          <p className="muted" role="status">
+            Loading your inventory…
+          </p>
+        )}
+        {!grid && gridError && (
+          <div className="ledger-failed" role="alert">
+            <span>Your inventory could not be loaded: {gridError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" aria-disabled={retrying} onClick={() => void retry(loadGrid)}>
+              {retrying ? 'Trying…' : 'Try again'}
+            </button>
+          </div>
+        )}
+        {grid && grid.items.length === 0 && (
           <p className="muted">Nothing sellable yet. Hit the sync button at the top to pull your inventory and market prices.</p>
         )}
-        {grid && grid.items.length > 0 && view.shown === 0 && (
+        {grid && grid.items.length > 0 && view.shown === 0 && !filtering && (
+          <p className="muted">
+            Everything you own is still locked.{' '}
+            <button className="btn btn-ghost btn-sm" onClick={() => setStatusFilter('restricted')}>
+              Show locked items
+            </button>
+          </p>
+        )}
+        {grid && grid.items.length > 0 && view.shown === 0 && filtering && (
           <p className="muted">
             Nothing matches.{' '}
             <button
@@ -848,6 +892,8 @@ export default function App() {
       </section>
       )}
 
+      </main>
+
       <footer className="footbar">
         {status?.loggedIn && syncDisplay?.running && (
           <span className="chip prog">
@@ -860,6 +906,11 @@ export default function App() {
             {/* A sync skips prices that are still fresh, so the oldest price can predate the last sync. */}
             synced {relTime(syncDisplay.last.prices)}
             {oldestPrice && ` · oldest price ${relTime(oldestPrice)}`}
+          </span>
+        )}
+        {status && unreachable && (
+          <span className="chip chip-warn" role="status">
+            SkinHQ's server can't be reached
           </span>
         )}
         {status?.loggedIn && status.session?.state === 'throttled' && (
@@ -889,15 +940,15 @@ export default function App() {
       </footer>
 
       {settingsOpen && (
-        <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="Settings" onClick={() => setSettingsOpen(false)}>
-          <div className="settings-card" onClick={(e) => e.stopPropagation()}>
+        <Overlay className="settings-overlay" label="Settings" onClose={() => setSettingsOpen(false)}>
+          <div className="settings-card">
             <button className="btn btn-icon card-close" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
               ×
             </button>
 
             <div className="settings-brand">
               <span className="settings-logo" aria-hidden="true" />
-              <h2>SkinHQ</h2>
+              <h2 tabIndex={-1}>SkinHQ</h2>
               <p className="settings-sub">CS2 listing workspace · local &amp; single-user</p>
             </div>
 
@@ -958,7 +1009,7 @@ export default function App() {
                         {__BUILD_SHA__.slice(0, 7)}
                       </a>
                       {__BUILD_TIME__
-                        ? ` · ${new Date(__BUILD_TIME__).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                        ? ` · ${formatMoment(__BUILD_TIME__)}`
                         : null}
                     </>
                   )}
@@ -994,7 +1045,7 @@ export default function App() {
               </dl>
             </section>
           </div>
-        </div>
+        </Overlay>
       )}
     </div>
   )

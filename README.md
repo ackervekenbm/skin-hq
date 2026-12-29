@@ -292,7 +292,7 @@ each pull request.
 │   ├── ci.yml                     # PR check: type-check, lint, build, tests
 │   └── docker-build.yml           # smoke-test the image, then publish it to GHCR
 ├── .github/dependabot.yml         # weekly dependency-update PRs
-├── vite.config.ts / vitest.config.ts / tsconfig*.json / eslint.config.js
+├── vite.config.ts / vitest.config.ts / tsconfig.json / eslint.config.js
 ├── index.html                     # app shell
 ├── public/                        # favicon, home-screen icons, web app manifest
 ├── scripts/                       # icons, README banner, copyright-header check
@@ -317,6 +317,8 @@ each pull request.
     │   ├── dump.ts                # Dump: sell into the highest buy orders
     │   ├── csfloat.ts             # CSFloat requests: retries, one shared rate-limit pause
     │   ├── csfloatSelling.ts      # sell on CSFloat: list, delist, your stall and sales
+    │   ├── csfloatSales.ts        # CSFloat sales on the buys & sales list
+    │   ├── steamSales.ts          # possible Steam sales, for you to confirm
     │   ├── floats.ts / locks.ts   # item floats, when locked items unlock
     │   ├── guard.ts               # allowed host names, no cross-site writes
     │   └── crypto.ts              # session-cookie encryption
@@ -325,6 +327,7 @@ each pull request.
     │   ├── fees.ts                # market fees, best net
     │   ├── money.ts               # reading typed euro amounts
     │   ├── strategy.ts            # strategies, Dump candidates, the Trader price suggestion
+    │   ├── ledger.ts / dump.ts    # buys & sales types and deposit rates, Dump limits
     │   └── sold.ts                # wear bands, the recently-sold types
     └── vite-env.d.ts              # build-info constants
 ```

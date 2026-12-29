@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { SoldReference, SoldView } from '../shared/sold'
 import { api } from './api'
 import { formatEuro, formatFloat } from './format'
+import { formatDay } from './ledgerView'
 
 function summary(label: string, ref: SoldReference | null) {
   if (!ref) return null
@@ -48,7 +49,7 @@ export function SoldTable({ assetid, empty }: { assetid: string; empty: string }
           <tbody>
             {view.recent.map((s, i) => (
               <tr key={i}>
-                <td>{new Date(s.sold_at).toLocaleDateString()}</td>
+                <td>{formatDay(s.sold_at.slice(0, 10))}</td>
                 <td>{formatEuro(s.price_cents)}</td>
                 <td>{formatFloat(s.float_value)}</td>
                 <td>{s.paint_seed ?? '—'}</td>

@@ -5,7 +5,7 @@ import { memo } from 'react'
 import { bestFromPrices, VENUE_LABEL } from '../shared/fees'
 import type { GridItem } from '../server/sync'
 import { Clock } from './Clock'
-import { baseName, formatEuro, formatClock, formatFloat, formatGridPrice, formatUsd, isStatTrak, marketIcon, parseStickers, wearOf } from './format'
+import { baseName, formatEuro, formatClock, formatFloat, formatGridPrice, formatMoment, formatUsd, isStatTrak, marketIcon, parseStickers, wearOf } from './format'
 import { itemState, ITEM_STATE_LABEL, stateTone } from './itemState'
 import { SoldLine } from './SoldLine'
 import { StrategyTags } from './StrategyNote'
@@ -251,7 +251,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
       <div className="c-foot">
         <p
           className="muted c-synced"
-          title={item.pricesSyncedAt ? `Prices synced ${new Date(item.pricesSyncedAt).toLocaleString()}` : 'No price snapshots yet'}
+          title={item.pricesSyncedAt ? `Prices synced ${formatMoment(item.pricesSyncedAt)}` : 'No price snapshots yet'}
         >
           {state === 'awaiting' ? (
             <span className="pending-note" title="Steam is holding this sell until you approve it in the Steam Mobile app">
@@ -259,7 +259,7 @@ export const ItemCard = memo(function ItemCard({ item, when, eurUsd, onOpen }: P
               {item.pending && <Clock>{(now) => ` · ${formatClock(now - new Date(item.pending!.created_at).getTime())}`}</Clock>}
             </span>
           ) : state === 'restricted' ? (
-            <span title={item.unlocks_at ? `Sellable from ${new Date(item.unlocks_at).toLocaleString()}` : undefined}>
+            <span title={item.unlocks_at ? `Sellable from ${formatMoment(item.unlocks_at)}` : undefined}>
               {when}
             </span>
           ) : (

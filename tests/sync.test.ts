@@ -444,7 +444,7 @@ describe('buildGrid locked and never-sellable items', () => {
     })
     dbMock.listPurchases.mockReturnValue([bought('SELL', 800), bought('LOCK', 500), bought('MEDAL', 99)])
     const grid = buildGrid()
-    expect(grid.items.find((i) => i.assetid === 'SELL')?.purchase).toEqual({ paid_cents: 800, paid_at: '2026-03-04', source: 'Skinport', notes: null })
+    expect(grid.items.find((i) => i.assetid === 'SELL')?.purchase).toEqual({ paid_cents: 800, paid_at: '2026-03-04', source: 'Skinport', notes: null, updated_at: 'T' })
     // €11.50 on Steam nets €10.00; the locked AWP has no price, so its €5 is cost but not P&L; the medal is never shown.
     expect(grid.portfolio).toEqual({
       items: 2, valued: 1, steamNetCents: 1000, bestNetCents: 1000, withPurchase: 2, costCents: 1300, pnlCents: 200, pnlBasisCents: 800,

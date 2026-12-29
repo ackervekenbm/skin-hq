@@ -17,6 +17,7 @@ export interface Purchase {
   notes: string | null
   paid_usd_cents?: number
   rate_source?: string | null
+  updated_at?: string
 }
 
 /** What you paid for one item, its P&L against the best venue, and a form to set or clear it. */
@@ -24,7 +25,7 @@ export function PurchaseEditor({
   item,
   onSaved,
 }: {
-  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string }
+  item: { assetid: string; prices: Record<string, GridPrice>; purchase?: Purchase | null; purchase_notes?: string; notes_updated_at?: string }
   onSaved: () => void
 }) {
   const purchase = item.purchase ?? null
@@ -36,6 +37,8 @@ export function PurchaseEditor({
   const [source, setSource] = useState('')
   const [notes, setNotes] = useState('')
   const [got, setGot] = useState(() => gotOf())
+  // Which version of the purchase the form was opened on: the server refuses a save over a newer one.
+  const [seen, setSeen] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null)
   const errorId = useId()
@@ -64,6 +67,7 @@ export function PurchaseEditor({
     setDate(purchase?.paid_at ?? '')
     setSource(purchase?.source ?? '')
     setNotes(purchase?.notes ?? item.purchase_notes ?? '')
+    setSeen(purchase?.updated_at ?? item.notes_updated_at ?? null)
     const opening = gotOf(purchase?.paid_cents, paidUsd, purchase?.source)
     setGot(opening)
     setProblem(null)
@@ -77,7 +81,7 @@ export function PurchaseEditor({
     setBusy(true)
     setProblem(null)
     try {
-      await postJson('/api/purchase', { assetid: item.assetid, ...body })
+      await postJson('/api/purchase', { assetid: item.assetid, seen, ...body })
       setBusy(false)
       close()
       onSaved()
@@ -87,6 +91,8 @@ export function PurchaseEditor({
         setBusy(false)
       })
       pressed?.focus()
+      // Read it again, so opening the form once more shows the newer one.
+      if ((err as { status?: number }).status === 409) onSaved()
     }
   }
 
