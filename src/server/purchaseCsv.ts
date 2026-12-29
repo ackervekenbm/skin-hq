@@ -972,7 +972,7 @@ export function planImport(
     const options = offers[at]
     let suggest: ImportChoice | undefined
     if (named.length) {
-      const alone = pending.filter((p) => p.same.length && p.w.r.kind === r.kind && withoutWear(p.w.r.key ?? '') === withoutWear(r.key ?? ''))
+      const alone = pending.filter((p) => p.same.length && p.w.r.kind === r.kind && (skinOf.get(p.w) ?? '') === (skinOf.get(w) ?? ''))
       // A sale is never suggested onto an item you still have.
       const kept = r.sold_cents != null && same[0]?.assetid != null && owned.has(same[0].assetid)
       const only = same.length === 1 && alone.length === 1 && !kept ? same[0] : undefined
