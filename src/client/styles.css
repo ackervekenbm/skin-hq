@@ -2186,6 +2186,10 @@ input::placeholder {
   color: var(--err);
 }
 
+.ledger-failed .btn {
+  flex: none;
+}
+
 @media (min-width: 960px) {
   .ledger-scroll {
     overflow: visible; /* a scroller would keep the header row from sticking */
