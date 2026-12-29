@@ -747,17 +747,21 @@ export function planImport(
 
   // ----- Lines whose name is on the list already: you say which row, or that it is new -----
 
-  const nameOf = (name: string) => withoutWear(itemKey(name))
+  // Once per row, not once per line and row: a big file against a big list would hold up the whole server.
+  const nameKeys = new Map(ledger.map((l) => [l.id, withoutWear(itemKey(l.name))]))
+  const skinOf = new Map(work.map((w) => [w, w.r.key && withoutWear(w.r.key)]))
   /** A "didn't buy it" row on a copy the line could mean, whatever the row is called. */
   const guarded = (r: CsvPurchase, l: LedgerRow) =>
     keeps(r, l) && l.assetid != null && (r.assetid ? l.assetid === r.assetid : candidates(r.key).some((c) => c.assetid === l.assetid))
-  const rowsFor = (r: CsvPurchase): LedgerRow[] =>
-    ledger.filter(
+  const rowsFor = (r: CsvPurchase): LedgerRow[] => {
+    const skin = r.key && withoutWear(r.key)
+    return ledger.filter(
       (l) =>
         !paired.has(l.id) &&
         l.kind === (r.kind ?? 'item') &&
-        ((r.key ? nameOf(l.name) === withoutWear(r.key) : l.assetid === r.assetid) || guarded(r, l)),
+        ((r.key ? nameKeys.get(l.id) === skin : l.assetid === r.assetid) || guarded(r, l)),
     )
+  }
 
   /** Only a row of the line's own quantity can be the same: a sale is per copy, and is multiplied by the row's. */
   const fitting = (copies: number, named: LedgerRow[]) => named.filter((l) => l.qty === copies)
@@ -793,7 +797,8 @@ export function planImport(
   // Market sales of the same skin: the file's buys are for the copies you still have, or for those and the sold ones without a buy price.
   for (const key of new Set(unsold.filter((w) => w.open.length).map((w) => w.r.key))) {
     if (!key) continue
-    const ofSkin = (w: Work) => w.open.length > 0 && w.r.key != null && withoutWear(w.r.key) === withoutWear(key)
+    const skin = withoutWear(key)
+    const ofSkin = (w: Work) => w.open.length > 0 && skinOf.get(w) === skin
     const lines = unsold.filter(ofSkin)
     if (!lines.length || lines.some((w) => w.r.key !== key || w.r.assetid || w.r.float)) continue
     const sales = rowsFor(lines[0].r)
