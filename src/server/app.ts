@@ -694,9 +694,9 @@ export function createApp(): Express {
       next()
       return
     }
-    const index = path.join(distDir, 'index.html')
-    if (existsSync(index)) {
-      res.sendFile(index)
+    if (existsSync(path.join(distDir, 'index.html'))) {
+      // By name within the folder: Express refuses a full path with a dot folder in it, like ~/.local.
+      res.sendFile('index.html', { root: distDir })
       return
     }
     next()
