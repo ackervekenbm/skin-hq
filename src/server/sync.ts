@@ -229,8 +229,8 @@ function parseRarity(raw: InventoryRawFields): GridItem['rarity'] {
 const PRICE_DELAY_MS = numEnv('SYNC_PRICE_DELAY_MS', 1000)
 // Steam's price endpoint throttles aggressively (undocumented, burst-based).
 // 6h keeps normal usage comfortably under it; override with SYNC_PRICE_FRESH_MS.
-const PRICE_FRESH_MS = numEnv('SYNC_PRICE_FRESH_MS', 6 * 60 * 60_000)
-const PRICE_429_ABORT = numEnv('SYNC_PRICE_429_ABORT', 3)
+const PRICE_FRESH_MS = numEnv('SYNC_PRICE_FRESH_MS', 6 * 60 * 60_000, Infinity)
+const PRICE_429_ABORT = numEnv('SYNC_PRICE_429_ABORT', 3, Infinity)
 // How often the server auto-syncs on its own (inventory, listings, prices) so
 // an always-on deployment stays current without a manual "Sync now". 0 = no
 // scheduled syncs. Syncs never overlap: a tick that lands while one is running

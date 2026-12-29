@@ -64,7 +64,9 @@ it('does not start without the session key in production, so the stored Steam se
 }, 20_000)
 
 it('says so and uses the default when a number setting is not a number', async () => {
-  const { output } = await start(0, (kill) => kill(), { SKINHQ_PENDING_TTL_MS: '30m', SYNC_INTERVAL_MIN: '99999' })
+  const { output } = await start(0, (kill) => kill(), { SKINHQ_PENDING_TTL_MS: '30m', SYNC_INTERVAL_MIN: '99999', SYNC_PRICE_FRESH_MS: '2592000000' })
   expect(output).toContain('[settings] SKINHQ_PENDING_TTL_MS=30m')
   expect(output).toContain('[settings] SYNC_INTERVAL_MIN=99999')
+  // Thirty days is fine for an age: only a wait has a limit.
+  expect(output).not.toContain('SYNC_PRICE_FRESH_MS')
 }, 20_000)

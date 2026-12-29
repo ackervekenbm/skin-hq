@@ -10,7 +10,7 @@ export function numEnv(name: string, fallback: number, max = MAX_TIMER_MS): numb
   const raw = process.env[name]?.trim()
   if (!raw) return fallback
   const n = Number(raw)
-  if (n >= 0 && n <= max) return n
-  console.warn(`[settings] ${name}=${raw} is not a number from 0 to ${max}: using ${fallback}`)
+  if (Number.isFinite(n) && n >= 0 && n <= max) return n
+  console.warn(`[settings] ${name}=${raw} is not a number ${max < Infinity ? `from 0 to ${max}` : 'of 0 or more'}: using ${fallback}`)
   return fallback
 }
