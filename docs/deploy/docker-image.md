@@ -72,7 +72,7 @@ docker run -d --name skin-hq \
   -e SKINHQ_SESSION_KEY=<the key> \
   -v skin-hq-data:/app/data \
   --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-  --restart unless-stopped \
+  --restart unless-stopped --stop-timeout 300 \
   ghcr.io/ackervekenbm/skin-hq:latest
 ```
 
@@ -86,7 +86,7 @@ docker compose pull && docker compose up -d
 ```
 
 Only the container is replaced; the `skin-hq-data` volume (all your
-data) stays. With `docker run`: `docker pull`, `docker rm -f skin-hq`,
+data) stays. With `docker run`: `docker pull`, `docker stop skin-hq`, `docker rm skin-hq`,
 and the run command again.
 
 ## Pin a version, roll back
