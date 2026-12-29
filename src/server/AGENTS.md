@@ -18,6 +18,8 @@ How the server works and why. Fees and strategy are in `src/shared/AGENTS.md`.
   container (`HOST` env). Exits on SIGTERM (PID 1 in the container),
   after a sell or relist under way (`whenIdle` in `selling.ts`), and fails
   on a taken port (`tests/startup.test.ts` runs it as a process). It stays the tsup entry.
+- `src/server/env.ts` — `numEnv()`: number settings go through it (not a number, or
+  too long for a timer: the default, with a warning), except `PORT` and `FX_EUR_USD`.
 - `src/server/app.ts` — `createApp()`: the guards, every `/api/*` route and
   the built client from `dist/`. `tests/app.test.ts` serves it on a random
   port (`listen(0)` + `fetch`) against a throwaway `DATA_DIR`.
