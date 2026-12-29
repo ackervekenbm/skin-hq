@@ -21,6 +21,12 @@ describe('unlockDate', () => {
     expect(unlockDate(text('Tradable/Marketable After 17 Foo @ 3:00am'), now)).toBeNull()
   })
 
+  it('keeps a date that has just passed in its own year, also over New Year', () => {
+    const at = (value: string, iso: string) => unlockDate(text(`Tradable/Marketable After ${value}`), new Date(iso))
+    expect(at('29 Dec @ 7:00am', '2026-12-29T07:05:00Z')).toBe('2026-12-29T07:00:00.000Z')
+    expect(at('30 Dec @ 7:00am', '2027-01-02T00:00:00Z')).toBe('2026-12-30T07:00:00.000Z')
+  })
+
   it('reads the legacy month-first text in UTC', () => {
     expect(unlockDate(text('Tradable/Marketable After Jul 11, 2025 (2:00:00)'), now)).toBe('2025-07-11T02:00:00.000Z')
     expect(unlockDate(text('Tradable/Marketable After Foo 11, 2025 (2:00:00)'), now)).toBeNull()
