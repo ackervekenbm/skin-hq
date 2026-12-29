@@ -10,6 +10,7 @@ import {
   formatEuro,
   formatAutoSyncMin,
   formatFloat,
+  formatMoment,
   formatGridPrice,
   formatPnl,
   isStatTrak,
@@ -138,6 +139,12 @@ describe('parseStickers', () => {
     expect(parseStickers('[{"name":"Natus Vincere | Katowice 2019","slot":1}]')).toEqual([
       { name: 'Natus Vincere | Katowice 2019', slot: 1 },
     ])
+  })
+})
+
+describe('formatMoment', () => {
+  it('puts the day first whatever the language', () => {
+    expect(formatMoment(new Date(2026, 10, 27, 14, 5).toISOString())).toBe('27 Nov 2026, 14:05')
   })
 })
 
