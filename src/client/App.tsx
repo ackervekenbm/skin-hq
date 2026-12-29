@@ -7,6 +7,7 @@ import { api } from './api'
 import { PortfolioBar } from './PortfolioBar'
 import { ItemCard } from './ItemCard'
 import { DetailModal } from './DetailModal'
+import { dismissError, shownErrors } from './syncErrors'
 import { LedgerPage } from './LedgerPage'
 import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
@@ -94,7 +95,13 @@ export default function App() {
   const [sellPrices, setSellPrices] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState<GridItem | null>(null)
   const [dockOpen, setDockOpen] = useState(false)
-  const [dismissedErrors, setDismissedErrors] = useState<string[]>([])
+  const [retrying, setRetrying] = useState(false)
+  const retry = async (load: () => Promise<unknown>) => {
+    setRetrying(true)
+    await load()
+    setRetrying(false)
+  }
+  const [dismissed, setDismissed] = useState({ run: 0, errors: [] as string[] })
   const [sellingIds, setSellingIds] = useState<string[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
@@ -269,8 +276,8 @@ export default function App() {
     setTwoFactorCode('')
     setLoginError(null)
     setGrid(null)
+    setGridError(null)
     setDetail(null)
-    setDismissedErrors([])
     setSellingIds([])
     pushLog('ok', 'Logged out')
     return true
@@ -312,12 +319,6 @@ export default function App() {
       lastRunCount.current = g.sync.completedRuns ?? null
     }
   }, [refreshGrid])
-
-  // An error you dismissed comes back when a later sync runs into it again.
-  const showSync = useCallback((s: SyncStatus) => {
-    setSyncStatus(s)
-    setDismissedErrors((prev) => prev.filter((e) => s.errors.includes(e)))
-  }, [])
 
   const closeDetail = useCallback(() => setDetail(null), [])
 
@@ -382,7 +383,7 @@ export default function App() {
       try {
         const s = await api<SyncStatus>('/api/sync/status')
         if (cancelled) return
-        showSync(s)
+        setSyncStatus(s)
         if (!s.running) {
           clearInterval(timer) // a slow grid load must not finish twice
           setSyncWatching(false)
@@ -402,9 +403,10 @@ export default function App() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [watching, loadGrid, refreshGrid, showSync, pushLog])
+  }, [watching, loadGrid, refreshGrid, pushLog])
 
   const syncDisplay = syncStatus ?? grid?.sync ?? null
+  const syncErrors = syncDisplay ? shownErrors(syncDisplay, dismissed) : []
   const oldestPrice = (grid?.items ?? []).reduce<string | null>(
     (oldest, i) => (i.pricesSyncedAt && (!oldest || i.pricesSyncedAt < oldest) ? i.pricesSyncedAt : oldest),
     null,
@@ -448,7 +450,7 @@ export default function App() {
         const s = await api<SyncStatus>('/api/sync/status')
         if (cancelled) return
         if (s.running) {
-          showSync(s)
+          setSyncStatus(s)
           await refreshGrid({ silent: true, poll: true })
         } else if (s.completedRuns != null && lastRunCount.current != null) {
           if (s.completedRuns > lastRunCount.current) {
@@ -456,7 +458,6 @@ export default function App() {
             // loadGrid() re-anchors lastRunCount from the fresh grid, so a
             // failed reload leaves the ref untouched and the next tick retries.
             setSyncStatus(null)
-            setDismissedErrors([])
             await loadGrid()
             if (lastRunCount.current === s.completedRuns) pushLog('ok', 'Auto-sync finished')
           } else if (s.completedRuns < lastRunCount.current) {
@@ -475,7 +476,7 @@ export default function App() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [status?.loggedIn, syncWatching, loadGrid, refreshGrid, showSync, pushLog])
+  }, [status?.loggedIn, syncWatching, loadGrid, refreshGrid, pushLog])
 
   async function doSell(item: GridItem, retryCents?: number) {
     if (!canSell(item) || sellingIds.includes(item.assetid)) return
@@ -660,8 +661,8 @@ export default function App() {
       {!status && unreachable && (
         <div className="ledger-failed" role="alert">
           <span>SkinHQ's server can't be reached: {unreachable}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadStatus()}>
-            Try again
+          <button type="button" className="btn btn-ghost btn-sm" disabled={retrying} onClick={() => void retry(loadStatus)}>
+            {retrying ? 'Trying…' : 'Try again'}
           </button>
         </div>
       )}
@@ -733,22 +734,16 @@ export default function App() {
         </section>
       )}
 
-      {status?.loggedIn && (syncDisplay?.errors ?? []).some((e) => !dismissedErrors.includes(e)) && (
+      {status?.loggedIn && syncDisplay && syncErrors.length > 0 && (
         <div className="toasts">
-          {(syncDisplay?.errors ?? [])
-            .filter((e) => !dismissedErrors.includes(e))
-            .map((e, idx) => (
-              <div className="toast" key={idx}>
-                <span>{e}</span>
-                <button
-                  className="btn btn-icon"
-                  aria-label="Dismiss"
-                  onClick={() => setDismissedErrors((prev) => [...prev, e])}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+          {syncErrors.map((e, idx) => (
+            <div className="toast" key={idx}>
+              <span>{e}</span>
+              <button className="btn btn-icon" aria-label="Dismiss" onClick={() => setDismissed((prev) => dismissError(prev, syncDisplay, e))}>
+                ×
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -849,8 +844,8 @@ export default function App() {
         {!grid && gridError && (
           <div className="ledger-failed" role="alert">
             <span>Your inventory could not be loaded: {gridError}</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadGrid()}>
-              Try again
+            <button type="button" className="btn btn-ghost btn-sm" disabled={retrying} onClick={() => void retry(loadGrid)}>
+              {retrying ? 'Trying…' : 'Try again'}
             </button>
           </div>
         )}
