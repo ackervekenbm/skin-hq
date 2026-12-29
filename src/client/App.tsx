@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { CSFLOAT_OFF, eurosToCents, formatAutoSyncMin, formatEuro, formatMoment, relTime } from './format'
 import { api } from './api'
 import { PortfolioBar } from './PortfolioBar'
@@ -9,6 +10,7 @@ import { ItemCard } from './ItemCard'
 import { DetailModal } from './DetailModal'
 import { dismissError, shownErrors } from './syncErrors'
 import { Overlay } from './Dialog'
+import { Field } from './Fields'
 import { LedgerPage } from './LedgerPage'
 import type { DumpResult } from '../shared/dump'
 import { filterItems, STATUS_FILTERS, STRATEGY_FILTERS, type StatusFilter, type StrategyFilter } from './filter'
@@ -191,6 +193,8 @@ export default function App() {
       pushLog('err', `sync: ${(err as Error).message}`)
     }
   }
+
+  const [signingIn, setSigningIn] = useState(false)
 
   async function doLogin() {
     setLoginError(null)
@@ -593,6 +597,12 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [loadGrid, status?.loggedIn])
 
+  const loginProblem = loginError && (
+    <p className="hint hint-err" role="alert">
+      {loginError}
+    </p>
+  )
+
   return (
     <div className="app">
       <header className="appbar">
@@ -673,24 +683,40 @@ export default function App() {
       )}
 
       {status && !status.loggedIn && page === 'inventory' && (
-        <section className="card signin">
-          <h2>Sign in to Steam</h2>
+        <form
+          className="card signin"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (signingIn) return
+            const pressed = document.activeElement as HTMLElement | null
+            setSigningIn(true)
+            void (needsCode != null ? submitCode() : doLogin()).finally(() => {
+              flushSync(() => setSigningIn(false))
+              // The button was disabled meanwhile, which drops the focus.
+              if (document.activeElement === document.body) (pressed?.isConnected ? pressed : document.querySelector<HTMLElement>('.signin h2'))?.focus()
+            })
+          }}
+        >
+          <h2 tabIndex={-1}>Sign in to Steam</h2>
           {status.session?.state === 'dead' && <p className="hint hint-err">Steam session expired — sign in again.</p>}
-          {loginError && <p className="hint hint-err">{loginError}</p>}
-          <input
-            placeholder="Steam account name"
+          <Field
+            label="Steam account name"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             value={accountName}
-            onChange={(e) => {
-              setAccountName(e.target.value)
+            onText={(v) => {
+              setAccountName(v)
               setLoginError(null)
             }}
           />
-          <input
-            placeholder="Password"
+          <Field
+            label="Password"
             type="password"
+            autoComplete="current-password"
             value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
+            onText={(v) => {
+              setPassword(v)
               setLoginError(null)
             }}
           />
@@ -701,32 +727,44 @@ export default function App() {
                   ? 'Steam sent a guard code to your email — enter it below.'
                   : 'Enter the current Steam Guard code from the Steam Mobile app.'}
               </p>
-              <input
-                placeholder="Steam Guard code"
+              <Field
+                label="Steam Guard code"
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
+                autoFocus
                 value={twoFactorCode}
-                onChange={(e) => {
-                  setTwoFactorCode(e.target.value)
+                onText={(v) => {
+                  setTwoFactorCode(v)
                   setLoginError(null)
                 }}
               />
-              <button className="btn btn-primary" onClick={() => void submitCode()} disabled={!twoFactorCode.trim()}>
-                Sign in with code
+              {loginProblem}
+              <button type="submit" className="btn btn-primary" disabled={signingIn || !twoFactorCode.trim()}>
+                {signingIn ? 'Signing in…' : 'Sign in with code'}
+              </button>
+              {/* Not while Steam checks the code: the server's answer to that would never come. */}
+              <button type="button" className="btn btn-ghost" disabled={signingIn} onClick={() => void doLogout()}>
+                Cancel
               </button>
             </>
           ) : pendingApproval ? (
             <>
               <p className="hint">Approve the sign-in prompt in your Steam Mobile app.</p>
-              <button className="btn btn-primary" disabled>
+              <button type="submit" className="btn btn-primary" disabled>
                 Waiting for approval…
               </button>
-              <button className="btn btn-ghost" onClick={() => void doLogout()}>
+              <button type="button" className="btn btn-ghost" onClick={() => void doLogout()}>
                 Cancel
               </button>
             </>
           ) : (
-            <button className="btn btn-primary" onClick={() => void doLogin()} disabled={!accountName || !password}>
-              Sign in
-            </button>
+            <>
+              {loginProblem}
+              <button type="submit" className="btn btn-primary" disabled={signingIn || !accountName || !password}>
+                {signingIn ? 'Signing in…' : 'Sign in'}
+              </button>
+            </>
           )}
           {/* For a new user, so the styles are found; not when an old session ran out. */}
           {status.session?.state !== 'dead' && (
@@ -736,7 +774,7 @@ export default function App() {
               <p className="hint">You can change it later in Settings.</p>
             </div>
           )}
-        </section>
+        </form>
       )}
 
       {status?.loggedIn && syncDisplay && syncErrors.length > 0 && (
