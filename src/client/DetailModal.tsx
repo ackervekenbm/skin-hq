@@ -17,6 +17,7 @@ import {
   formatEuro,
   formatClock,
   formatFloat,
+  formatMoment,
   formatUnlock,
   isStatTrak,
   marketIcon,
@@ -62,7 +63,7 @@ interface Props {
   log: (kind: 'ok' | 'warn' | 'err', text: string) => void
 }
 
-/** One item's prices, purchase and selling. Render it with the asset id as key: everything it keeps is about that item. */
+/** One item's prices, purchase and selling. Rendered with the asset id as key on its Overlay: everything it keeps is about that item. */
 export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist, onCancel, onDumped, onSaved, onClose, refreshGrid, log }: Props) {
   const [compare, setCompare] = useState<CompareRow | null>(null)
   const [compareLoading, setCompareLoading] = useState(true)
@@ -134,13 +135,13 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
   }
   if (stickerCount === 0) stickerCount = parseStickers(item.prices.csfloat?.stickers).length
   return (
-    <div className="modal-panel" role="dialog" aria-modal="true" aria-label={item.name} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-panel">
       <div className="detail-head">
         <div className="detail-img">
           <img src={marketIcon(item)} alt="" loading="lazy" />
         </div>
         <div className="detail-title">
-          <h2>{item.name}</h2>
+          <h2 tabIndex={-1}>{item.name}</h2>
           <div className="detail-meta">
             {wear && <span className="wear-badge">{wear}</span>}
             {st && <span className="stat-badge">StatTrak</span>}
@@ -287,7 +288,7 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
           <p className="hint">
             Steam doesn't let you sell this on the Market yet
             {current.unlocks_at
-              ? `: it unlocks ${formatUnlock(current.unlocks_at)} (${new Date(current.unlocks_at).toLocaleString()}).`
+              ? `: it unlocks ${formatUnlock(current.unlocks_at)} (${formatMoment(current.unlocks_at)}).`
               : '.'}
           </p>
         )}
