@@ -253,6 +253,52 @@ describe('inventory', () => {
     expect(persisted.map((r) => r.contextid)).toEqual(Array(6).fill('2'))
   })
 
+  it.each([
+    ['read as listed before the cancel', true],
+    ['missed by both reads', false],
+  ])('keeps an item that a cancel put back during the read: %s', async (_, seenAsListed) => {
+    vi.useFakeTimers()
+    const steam = await load()
+    const row = (pages as unknown as Record<string, Array<{ assets: Array<{ assetid: string }>; descriptions: object[] }>>)['16'][0]
+    const id = row.assets[0].assetid
+    let cancelled = false
+    const back = { ...row, assets: row.assets.map((a) => ({ ...a, contextid: '2' })), descriptions: row.descriptions.map((d) => ({ ...d, tradable: 1, marketable: 1 })) }
+    const EMPTY = { success: 1, total_inventory_count: 0 }
+    routes['https://steamcommunity.com/inventory/'] = (url) => {
+      if (url.searchParams.get('count') !== '1000') return json(EMPTY) // the float pass
+      if (url.pathname.endsWith('/16')) return json(cancelled || !seenAsListed ? EMPTY : row)
+      return json(cancelled ? back : EMPTY)
+    }
+    const pending = steam.getInventory()
+    await vi.advanceTimersByTimeAsync(100) // in the float pass now
+    cancelled = true
+    await steam.refreshInventoryContexts()
+    await vi.runAllTimersAsync()
+    await pending
+    const last = db.upsertItems.mock.calls.flatMap(([rows]) => rows as Array<{ assetid: string }>).filter((r) => r.assetid === id).pop()
+    expect(last).toMatchObject({ contextid: '2', tradable: 1, marketable: 1 })
+    expect(db.pruneItemsExcept).toHaveBeenCalledWith([id])
+  })
+
+  it('does not take "still listed" from a refresh that could not read the inventory itself', async () => {
+    vi.useFakeTimers()
+    const steam = await load()
+    const row = (pages as unknown as Record<string, Array<{ assets: Array<{ assetid: string }> }>>)['16'][0]
+    const EMPTY = { success: 1, total_inventory_count: 0 }
+    let behind = false
+    routes['https://steamcommunity.com/inventory/'] = (url) => {
+      if (url.searchParams.get('count') !== '1000') return json(EMPTY)
+      if (url.pathname.endsWith('/16')) return json(behind ? row : EMPTY)
+      return behind ? new Response('', { status: 429 }) : json({ ...row, assets: row.assets.map((a) => ({ ...a, contextid: '2' })) })
+    }
+    const pending = steam.getInventory()
+    await vi.advanceTimersByTimeAsync(100)
+    behind = true
+    await steam.refreshInventoryContexts()
+    await vi.runAllTimersAsync()
+    expect((await pending).items).toMatchObject([{ assetid: row.assets[0].assetid, contextid: '2' }])
+  })
+
   describe('an empty answer (#132)', () => {
     const EMPTY = { success: 1, total_inventory_count: 0 }
     // Context `ctx` answers empty for its first `empties` reads (count=1000: not the float pass).

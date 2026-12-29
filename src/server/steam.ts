@@ -412,8 +412,12 @@ export function lastFullInventoryRead(): string | null {
   return fullReadAt
 }
 
+// The items refreshInventoryContexts found back in the inventory since the running getInventory started, which takes seconds: newer than what that has.
+const refreshed = new Map<string, InventoryItem>()
+
 export async function getInventory(): Promise<{ items: InventoryItem[]; total: number }> {
   requireSession()
+  refreshed.clear()
   const startedAt = new Date().toISOString()
   const owner = steamWeb.steamId()
   const byId = new Map<string, InventoryItem>()
@@ -434,6 +438,8 @@ export async function getInventory(): Promise<{ items: InventoryItem[]; total: n
 
   await attachOwnFloats(byId)
 
+  // A listing cancelled meanwhile put its item back: saving the older answer would hide it, or drop it when neither read saw it.
+  for (const [assetid, now] of refreshed) byId.set(assetid, { ...byId.get(assetid), ...now })
   const items = [...byId.values()]
   persistItems(items)
   // Only a read that saw both contexts knows what left (empty answers were
@@ -474,6 +480,8 @@ export async function refreshInventoryContexts(): Promise<{ total: number }> {
       console.warn(`[inventory] context ${contextid} refresh failed:`, (err as Error).message)
     }
   }
+  // Only what is back: Steam's list of items on the market can run behind.
+  for (const [assetid, item] of byId) if (item.contextid === CONTEXTID) refreshed.set(assetid, item)
   const items = [...byId.values()]
   // Persist the context/marketable fields only, and only for assets that moved,
   // so this can never clear stored own-item floats (see upsertItems' COALESCE).
