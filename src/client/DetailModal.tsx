@@ -1,7 +1,7 @@
 // Copyright © 2026 Bram Van Den Ackerveken (https://github.com/ackervekenbm)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DUMP_MAX, type DumpResult } from '../shared/dump'
 import { steamBuyerPriceFromSeller, VENUE_LABEL, type BestCashOut } from '../shared/fees'
 import type { CompareRow } from '../server/compare'
@@ -44,6 +44,12 @@ function verdictText(best: BestCashOut | null): string | null {
     : `${VENUE_LABEL[best.venue]} nets ${best.deltaPercent.toFixed(1)}% more than ${VENUE_LABEL[best.runnerUp]}${wallet}.`
 }
 
+/** What a sell button is doing. */
+export type SellAction = 'sell' | 'relist' | 'cancel'
+
+// Retry is above the message: on a small screen that would be out of sight.
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
+
 interface Props {
   /** The item as it was when opened; its current state comes from the grid. */
   item: GridItem
@@ -51,11 +57,14 @@ interface Props {
   /** The typed ask, kept per asset by the app so it survives closing the view. */
   ask: string
   onAsk: (text: string) => void
-  /** A sell or relist of this item is on its way to Steam. */
-  sending: boolean
+  /** A sell, relist or cancel of this item is on its way to Steam. */
+  sending?: SellAction
   onSell: (item: GridItem, retryCents?: number) => void
   onRelist: (item: GridItem) => void
-  onCancel: (listingid: string) => void
+  onCancel: (item: GridItem) => void
+  /** Why the last sell, relist or cancel of this item failed. */
+  refused?: string
+  clearRefused: () => void
   onDumped: (results: DumpResult[], name: string) => void
   onSaved: () => void
   onClose: () => void
@@ -64,7 +73,7 @@ interface Props {
 }
 
 /** One item's prices, purchase and selling. Rendered with the asset id as key on its Overlay: everything it keeps is about that item. */
-export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist, onCancel, onDumped, onSaved, onClose, refreshGrid, log }: Props) {
+export function DetailModal({ item, grid, ask, onAsk, sending, refused, clearRefused, onSell, onRelist, onCancel, onDumped, onSaved, onClose, refreshGrid, log }: Props) {
   const [compare, setCompare] = useState<CompareRow | null>(null)
   const [compareLoading, setCompareLoading] = useState(true)
   const [refreshingPrices, setRefreshingPrices] = useState(false)
@@ -108,11 +117,27 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
     }
   }
 
+  const busy = sending != null
+  // A disabled button loses the focus: give it back once Steam has answered.
+  const pressed = useRef<HTMLElement | null>(null)
+  const run = (action: () => void) => {
+    pressed.current = document.activeElement as HTMLElement | null
+    action()
+  }
+  useEffect(() => {
+    if (busy || !pressed.current) return
+    const from = pressed.current
+    pressed.current = null
+    if (document.activeElement?.closest('.modal-panel')) return
+    if (from.isConnected) from.focus()
+    if (document.activeElement !== from) document.querySelector<HTMLElement>('.modal-panel h2')?.focus()
+  }, [busy])
+
   const state = itemState(current)
   const sellable = canSell(current)
   const listed = canCancel(current) && current.listing != null
   const priceable = sellable || listed
-  const submit = () => (listed ? onRelist(current) : onSell(current))
+  const submit = () => run(() => (listed ? onRelist(current) : onSell(current)))
   const onCsfloat = state.startsWith('csfloat_')
   const shownVenue = onCsfloat ? 'csfloat' : sellable ? venue : 'steam'
   const steamBox = shownVenue === 'steam'
@@ -301,8 +326,8 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
             {current.pending?.price_cents != null && (
               <button
                 className="btn btn-primary btn-sm"
-                onClick={() => onSell(current, current.pending?.price_cents ?? undefined)}
-                disabled={sending}
+                onClick={() => run(() => onSell(current, current.pending?.price_cents ?? undefined))}
+                disabled={busy}
               >
                 Retry at {formatEuro(current.pending.price_cents)}
               </button>
@@ -319,7 +344,10 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
                 className={`btn btn-sm ${shownVenue === v ? 'btn-primary' : 'btn-ghost'}`}
                 aria-pressed={shownVenue === v}
                 disabled={v === 'steam' ? onCsfloat : !grid.csfloat}
-                onClick={() => setVenue(v)}
+                onClick={() => {
+                  clearRefused()
+                  setVenue(v)
+                }}
               >
                 {v === 'steam' ? 'Steam' : 'CSFloat'}
               </button>
@@ -367,7 +395,8 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
             onKeyDown={(e) => {
               if (e.key === 'Enter') submit()
             }}
-            disabled={!priceable || sending}
+            disabled={!priceable}
+            readOnly={busy}
             inputMode="decimal"
             autoComplete="off"
             aria-label="Your ask price in euros"
@@ -376,18 +405,23 @@ export function DetailModal({ item, grid, ask, onAsk, sending, onSell, onRelist,
             <button
               className="btn btn-primary"
               onClick={submit}
-              disabled={sending}
+              disabled={busy}
               title={listed ? 'Cancel the current listing and list it again at this price' : undefined}
             >
-              {sending ? 'Sending…' : listed ? 'Relist' : state === 'rejected' ? 'Try again' : 'Sell'}
+              {sending && sending !== 'cancel' ? 'Sending…' : listed ? 'Relist' : state === 'rejected' ? 'Try again' : 'Sell'}
             </button>
           )}
           {canCancel(current) && current.listing && (
-            <button className="btn btn-ghost" onClick={() => onCancel(current.listing?.listingid ?? '')}>
-              Cancel listing
+            <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => onCancel(current))}>
+              {sending === 'cancel' ? 'Cancelling…' : 'Cancel listing'}
             </button>
           )}
         </div>
+        )}
+        {refused && (
+          <p ref={intoView} className="hint hint-err" role="alert">
+            {refused}
+          </p>
         )}
         {(() => {
           // The box stays open after the dump, when the copies are no longer sellable, to show the outcome.
